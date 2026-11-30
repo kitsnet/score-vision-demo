@@ -1,0 +1,63 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_python//python:defs.bzl", "py_library")
+load("@score_tooling//third_party/format:macros.bzl", "use_format_targets")
+
+use_format_targets(languages = [
+    "cpp",
+    "python",
+    "starlark",
+])
+
+_ITF_PACKAGES = [
+    "//tests/linux:__pkg__",
+    "//tests/qnx:__pkg__",
+]
+
+py_library(
+    name = "manifests",
+    srcs = ["generate_manifests.py"],
+    data = ["config/mw_com_config.json"],
+    visibility = ["//tests:__subpackages__"],
+)
+
+cc_library(
+    name = "application",
+    hdrs = [
+        "src/application.h",
+        "src/frame_time.h",
+        "src/score_transport.h",
+        "src/types.h",
+    ],
+    deps = ["@score_communication//score/mw/com"],
+)
+
+cc_binary(
+    name = "camera_provider",
+    srcs = [
+        "src/camera_provider.cpp",
+        "src/synthetic_scene.h",
+    ],
+    visibility = _ITF_PACKAGES,
+    deps = [":application"],
+)
+
+cc_binary(
+    name = "pose_estimator",
+    srcs = [
+        "src/pose_estimator.cpp",
+        "src/synthetic_scene.h",
+    ],
+    visibility = _ITF_PACKAGES,
+    deps = [":application"],
+)
+
+cc_binary(
+    name = "pose_viewer",
+    srcs = [
+        "src/matcher.h",
+        "src/pose_viewer.cpp",
+        "src/render.h",
+    ],
+    visibility = _ITF_PACKAGES,
+    deps = [":application"],
+)

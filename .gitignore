@@ -1,0 +1,6 @@
+/build*/
+/bazel-*
+*.ppm
+*.tmp
+__pycache__/
+score-vision-demo.code-workspace

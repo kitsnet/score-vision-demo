@@ -1,0 +1,62 @@
+diff --git a/MODULE.bazel b/MODULE.bazel
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -381,7 +381,7 @@
+ use_repo(pip, "review_checklists_dependencies")
+ 
+ bazel_dep(name = "rules_oci", version = "2.2.7", dev_dependency = True)
+-bazel_dep(name = "rules_pkg", version = "1.2.0", dev_dependency = True)
++bazel_dep(name = "rules_pkg", version = "1.2.0")
+ 
+ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+ 
+diff --git a/quality/integration_testing/environments/qnx8_qemu/BUILD b/quality/integration_testing/environments/qnx8_qemu/BUILD
+--- a/quality/integration_testing/environments/qnx8_qemu/BUILD
++++ b/quality/integration_testing/environments/qnx8_qemu/BUILD
+@@ -16,7 +16,7 @@
+ filegroup(
+     name = "init_build",
+     srcs = ["init_x86_64.build"],
+-    visibility = ["//:__subpackages__"],
++    visibility = ["//visibility:public"],
+ )
+ 
+ exports_files(
+@@ -27,12 +27,12 @@
+ filegroup(
+     name = "qemu_config",
+     srcs = ["qemu_config.json"],
+-    visibility = ["//:__subpackages__"],
++    visibility = ["//visibility:public"],
+ )
+ 
+ pkg_files(
+     name = "qnx_config",
+     srcs = ["qcrypto.conf"],
+     prefix = "/etc",
+-    visibility = ["//:__subpackages__"],
++    visibility = ["//visibility:public"],
+ )
+diff --git a/quality/integration_testing/environments/qnx8_qemu/init_x86_64.build b/quality/integration_testing/environments/qnx8_qemu/init_x86_64.build
+--- a/quality/integration_testing/environments/qnx8_qemu/init_x86_64.build
++++ b/quality/integration_testing/environments/qnx8_qemu/init_x86_64.build
+@@ -110,7 +110,8 @@
+ 
+     # SSH daemon - ITF test harness communicates via SSH
+     echo "---> Starting SSH daemon"
+-    /proc/boot/sshd -f /var/ssh/sshd_config
++    # Host-key loading can fault with OpenSSL CPU optimizations under QEMU TCG.
++    OPENSSL_ia32cap=0:0 /proc/boot/sshd -f /var/ssh/sshd_config
+ }
+ 
+ # dynamic loader
+@@ -416,4 +417,7 @@
+ UseDNS no
+ MaxAuthTries 3
+-LoginGraceTime 30
+-}
++# Allow time for SSH authentication under software emulation.
++LoginGraceTime 120
++# ITF preflight probes and test sessions share one source inside the test namespace.
++PerSourcePenalties no
++}

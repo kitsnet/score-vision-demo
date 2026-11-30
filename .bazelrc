@@ -1,0 +1,22 @@
+common --registry=https://raw.githubusercontent.com/eclipse-score/bazel_registry/main/
+common --registry=https://bcr.bazel.build
+build:_common --@score_communication//score/memory/shared/flags:use_typedshmd=False
+build:_common --@score_baselibs//score/analysis/tracing/generic_trace_library:implementation=@score_baselibs//score/analysis/tracing/generic_trace_library/stub_implementation
+build:host --config=_common
+build:host --cxxopt=-std=c++17
+build:host --cxxopt=-Wno-error=deprecated-declarations
+build:host --cxxopt=-Wno-error=mismatched-new-delete
+test:itf-linux --config=host
+test:itf-linux --@rules_python//python/config_settings:bootstrap_impl=script
+
+build:qnx-x86_64 --config=_common
+build:qnx-x86_64 --platforms=@score_bazel_platforms//:x86_64-qnx-sdp_8.0.0-posix
+build:qnx-x86_64 --extra_toolchains=@score_qcc_x86_64_toolchain//:x86_64-qnx-sdp_8.0.0
+build:qnx-x86_64 --extra_toolchains=@score_qnx_x86_64_ifs_toolchain//:ifs-x86_64-qnx-sdp_8.0.0
+build:qnx-x86_64 --@rules_python//python/config_settings:bootstrap_impl=script
+build:qnx-x86_64 --cxxopt=-std=c++17
+build:qnx-x86_64 --sandbox_writable_path=/var/tmp
+build:qnx-x86_64 --strip=always
+build:qnx-x86_64 --compilation_mode=opt
+test:qnx-x86_64 --run_under=//tests/qnx:isolated_network
+test:itf-qnx-x86_64 --config=qnx-x86_64

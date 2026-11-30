@@ -1,0 +1,14 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "restart_scenario",
+    srcs = [
+        "__init__.py",
+        "restart.py",
+    ],
+    visibility = [
+        "//tests/linux:__pkg__",
+        "//tests/qnx:__pkg__",
+    ],
+    deps = ["//:manifests"],
+)

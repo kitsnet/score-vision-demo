@@ -1,20 +1,97 @@
 # Verification status
 
-## Verified on 30 November 2026
+## Directory refactor verification · 1 December 2026
+
+| Environment | Transport | Check rerun after the move |
+| --- | --- | --- |
+| Linux x86_64 host | Bazel, typed mw::com over LoLa | Built the three app packages with the checked-in lockfile. Passed the SIGKILL restart scenario and the README launch and estimator relaunch. |
+| Linux x86_64 in Docker | Bazel, typed mw::com over LoLa | Passed the ITF restart scenario using the new runfiles paths. |
+| QNX 8 x86_64 in QEMU | Bazel, typed mw::com over LoLa | Cross-built all three apps and the guest image with SDP 8.0.4. The ITF restart scenario passed with KVM in 14.8 seconds and with TCG in 48.9 seconds. |
+| Linux x86_64 host | CMake, file snapshots | Passed both CTest cases, the development restart scenario and matcher unit test. |
+
+MoveNet replay produced matching two-person overlays on native Linux with both LoLa and file snapshots and in the QNX KVM guest with LoLa. On Linux, the same camera and viewer processes recovered through MoveNet-to-dummy and dummy-to-MoveNet estimator swaps. The standalone backend also cross-compiled for QNX AArch64. The S-CORE format checks passed for C++, Python, and Starlark. [Test guide](testing.md)
+
+## Earlier integration verification · 30 November 2026
 
 | Environment | Transport | Check |
 | --- | --- | --- |
 | Linux x86_64 host | Bazel, typed mw::com over LoLa | Built all three applications with Bazel 8.8.2 and the checked-in module lockfile. Ran the three-process restart scenario with local IPC enabled. |
 | Linux x86_64 in Docker | Bazel, typed mw::com over LoLa | Ran the same restart scenario inside ITF’s disposable container. |
-| QNX 8 x86_64 in QEMU | Bazel, typed mw::com over LoLa | Cross-built the applications and guest image using SDP 8.0.4. Passed the same restart scenario in the guest under software emulation. |
+| QNX 8 x86_64 in QEMU | Bazel, typed mw::com over LoLa | Cross-built the applications and guest image using SDP 8.0.4. Passed the same restart scenario under software emulation with `itf-qnx-x86_64` and a cached SDK. Bazel picked up the credential helper from the config. |
 | Linux x86_64 host | CMake, file snapshots | Passed the development restart scenario and matcher unit test. |
 
 The manual Linux launch also produced the image shown in the README. The S-CORE C++, Python and Starlark format checks passed. See the [test guide](testing.md) for the commands and the observations each restart test checks.
 
+### QNX restart-test timing
+
+The 53.3-second Bazel test run took 5.8 host seconds from QEMU launch to starting the guest SSH daemon, then 6.1 seconds to finish the SSH and SFTP readiness checks. The scenario and its cleanup took 39.6 seconds.
+
+A separate instrumented ITF run used the same Bazel-built image and restart scenario. Of 38.8 host seconds in the scenario, six remote process launches took 15.6 seconds, 11 SSH commands took 10.4 seconds, and 72 SFTP reads took 6.4 seconds. Both runs used TCG after QEMU received `Permission denied` for KVM. The measurements cover the dummy-estimator LoLa restart test.
+
+After the account was added to the `kvm` group, the existing Bazel server still had its original group list. The same Bazel test passed in 15.0 seconds with KVM when launched in a fresh Bazel process under `sg kvm`.
+
+## MoveNet MultiPose replay
+
+The measurements below and the alternative detector benchmarks predate the directory refactor.
+
+| Environment | Transport | Check |
+| --- | --- | --- |
+| Linux x86_64 host | Bazel, typed mw::com over LoLa | MoveNet MultiPose Lightning FP16 v1 with TensorFlow Lite 2.16.1 published two people on a matching replay frame. After SIGKILL, the viewer showed raw video. It accepted a dummy estimator and then a new MoveNet process with the same manifest. The camera and viewer kept their PIDs and the camera kept its epoch. |
+| Linux x86_64 host | CMake, file snapshots | The same recording produced a matching multi-person overlay. Both estimator swaps recovered with the original camera and viewer PIDs. |
+| QNX 8 x86_64 in QEMU | Bazel, typed mw::com over LoLa | With KVM, the same model and QNX TensorFlow Lite 2.21.0-r1 produced about six matching overlays per second during a 20-second replay, including 31 matching results with two or more people. Capture-to-pose latency measured 172 ms median and 203 ms p95 after five warm-up results. |
+
+The replay used stock footage of two people passing each other. The viewer showed both poses when the people were visible and briefly showed one pose during overlap. The model and recording are supplied separately from the build. [Replay instructions](../README.md#replay-a-recording-with-movenet-multipose) · [Test footage](https://www.pexels.com/video/a-man-and-a-woman-walking-past-at-each-other-9155182/)
+
+The MoveNet backend also cross-compiled with QNX SDP 8.0.4 for AArch64. Raspberry Pi execution still needs verification.
+
+### Timing probes
+
+The MoveNet probes launched the Bazel-built guest image directly through ITF with two TensorFlow Lite threads. With KVM, 40 warm calls on the two-person frame took 144 ms median and 158 ms p95 for `Invoke()` on the host stopwatch. The full estimate took 145 ms median and 160 ms p95 including preprocessing and postprocessing. An idle two-second guest sleep took 2.04 seconds on the host.
+
+Under TCG, the standalone probe measured three MoveNet invocations at 9.1–9.9 seconds on the host stopwatch and 92–101 seconds on the guest monotonic clock. A two-second guest sleep took about 0.20 seconds on the host. The guest clock in this setup ran roughly ten times fast. In the TCG replay, the viewer showed raw video after poses missed its freshness window.
+
+On Linux x86_64, a model-only test used the same two-person frame, two CPU threads, five warm-up calls and 40 measured calls. With LiteRT 2.1.4, MoveNet at 256 pixels on the long edge measured 65.7 ms median and 73.6 ms p95 with built-in kernels, and 14.9 ms median and 18.1 ms p95 with XNNPACK. The published 416 × 416 RTMO-t export with ONNX Runtime 1.23.2 measured 72.8 ms median and 83.9 ms p95.
+
+### MoveNet input size
+
+The QNX LoLa replay looped the same 640 × 360 two-person frame and relaunched only the estimator. In the isolated 1 GiB KVM guest, a 256-pixel long edge measured 174 ms median and 192 ms p95 capture-to-pose, with two people detected. At 224 pixels the timings were 137 / 169 ms, and at 192 pixels they were 121 / 181 ms. Both smaller sizes detected one person on that frame. A separate run during a concurrent benchmark saw two samples above one second at 192 pixels.
+
+The viewer matched poses at each tested size and kept producing 640 × 360 images. The camera epoch and the camera and viewer PIDs stayed fixed across the relaunches. The CMake snapshot smoke test also matched a pose at each of the eight allowed long-edge settings and rejected malformed and out-of-range values. [Resize setting](../README.md#replay-a-recording-with-movenet-multipose)
+
+## Alternative pose detectors
+
+The x86_64 CPU comparison used two inference threads, five warm-up calls and 40 timed calls on the same prepared two-person frame. Timing covers model calls and output retrieval. A separate count check sampled 16 frames from the recorded NV12 clip, including six with two visible people. All models used a 0.25 person score cutoff. YOLOv8s used host non-maximum suppression with a 0.45 IoU cutoff. The count check covers this clip only. Landmark accuracy needs labelled keypoints.
+
+| Model | Input size | Linux CPU median / p95 | QNX KVM CPU median / p95 | Person counts matched on Linux |
+| --- | --- | --- | --- | --- |
+| MoveNet MultiPose Lightning FP16 v1 | 256 × 160 | 16.6 / 21.2 ms | 141.0 / 155.3 ms | 14/16 |
+| RTMO-t | 416 × 416 | 74.4 / 96.8 ms | 75.5 / 97.3 ms | 15/16 |
+| YOLO26n-pose | 640 × 640 | 89.1 / 121.9 ms | 98.3 / 129.6 ms | 16/16 |
+| YOLOv8s-pose | 640 × 640 | 277.8 / 307.5 ms | 297.8 / 372.9 ms | 15/16 |
+
+Linux used LiteRT 2.1.4 with XNNPACK for MoveNet and ONNX Runtime 1.23.2 for the alternatives. Both YOLO models returned two detections on all six two-person samples. On the fixed timing frame, RTMO-t returned four detections for two people on both platforms. All four models returned 17 keypoints per detection. [RTMO-t ONNX export](https://download.openmmlab.com/mmpose/v1/projects/rtmo/onnx_sdk/rtmo-t_8xb32-600e_body7-416x416-f48f75cb_20231219.zip) · [Ultralytics model assets](https://github.com/ultralytics/assets/releases/tag/v8.4.0)
+
+The QNX numbers use the guest monotonic clock. The standalone ONNX C API probe ran all three alternatives with two threads and 40 measured calls after five warm-ups. It staged ONNX Runtime 1.24.4 from the QNX 8.0.5 package repository in the existing SDP 8.0.4 guest. The release printed duplicate ONNX schema registration warnings at startup and completed inference. The alternative models still need end-to-end testing as LoLa estimator processes. [QNX ONNX Runtime package listing](https://repo.oss.qnx.com/8.0.5/extra/x86_64/)
+
+Hailo publishes a 640 × 640 YOLOv8s-pose HEF for Hailo-8L and reports 107 FPS at batch size one on its PCIe test host. The Pi application still has to resize and convert NV12, transfer the tensors, decode poses, and publish them. QNX publicly announced Hailo-8 support on SDP 8.0 and tested it on a Pi 5. The Hailo-8L driver, firmware and HailoRT combination still needs verification on the project’s QNX image. [Hailo-8L model table](https://github.com/hailo-ai/hailo_model_zoo/blob/v2.19.0/docs/public_models/HAILO8L/HAILO8L_pose_estimation.rst) · [QNX and Hailo announcement](https://qnx.software/en/press-release/2026/qnx-and-hailo-join-forces-to-advance-reliable-physical-ai-at-the-edge)
+
+### YOLOv7 W6 and the Hailo Model Zoo graph
+
+The official YOLOv7 W6 Pose checkpoint was exported to FP32 ONNX at three input sizes. The 960-pixel run uses the upstream notebook’s 64-pixel stride-aware letterbox on our 640 × 360 footage. Hailo’s published FP32 ONNX graph was also run at its fixed 640 × 640 input size. These probes used the same frame sample, two inference threads, five warm-up calls and 40 measured calls. YOLOv7 and YOLOv8s used a 0.25 score cutoff and 0.45 IoU suppression for the count check. [YOLOv7 weights and notebook](https://github.com/WongKinYiu/yolov7#pose-estimation) · [Hailo Model Zoo graph config](https://github.com/hailo-ai/hailo_model_zoo/blob/v2.19.0/hailo_model_zoo/cfg/networks/yolov8s_pose.yaml)
+
+| Model | Input size | Linux CPU median / p95 | QNX KVM CPU median / p95 | Person counts matched on Linux |
+| --- | --- | --- | --- | --- |
+| Hailo Model Zoo YOLOv8s-pose, FP32 ONNX | 640 × 640 | 287.7 / 325.8 ms | 368.8 / 413.6 ms | 15/16 |
+| YOLOv7 W6 Pose | 960 × 576 | 1,628.6 / 1,851.3 ms | 1,737.8 / 2,331.7 ms | 15/16 |
+| YOLOv7 W6 Pose | 640 × 384 | 605.8 / 744.7 ms | 763.9 / 876.2 ms | 16/16 |
+| YOLOv7 W6 Pose | 384 × 256 | 245.2 / 307.4 ms | 253.8 / 326.0 ms | 15/16 |
+
+The 384-pixel YOLOv7 export missed the second person on the most occluded sample. The QNX timing probe used 3 GiB of guest RAM to stage the large FP32 exports. The Hailo graph’s nine raw output tensors were decoded on CPU, reproducing the full graph’s bounding boxes, scores, and 17 keypoints on the timing frame. Hailo-8L execution still needs verification.
+
 ## Open work
 
 - **Raspberry Pi 5.** Cross-build and deploy to QNX 8 on AArch64. Verify Camera Module 3 image layout, strides and capture timestamps, then add QNX Screen output.
-- **Inference.** Select a model and runtime, establish distribution rights, and measure latency and memory on the Pi. Keep deterministic inputs for integration tests.
+- **Inference.** Verify the full pipeline on the Pi. Measure latency, memory, and detection quality on footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.
 - **CI.** The Linux workflow defines separate LoLa and development jobs. Remote execution is unverified.
 

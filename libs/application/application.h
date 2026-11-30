@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-#ifdef VISION_DEVELOPMENT_TRANSPORT
-#include "dev_transport.h"
-#else
-#include "score_transport.h"
-#endif
+#include "interfaces/types.h"
+#include "libs/transport/transport.h"
 #include <csignal>
 #include <exception>
 #include <iostream>
@@ -25,13 +22,13 @@ inline void log_frame(const char* kind, FrameId id, uint64_t estimator_epoch = 0
 }
 
 template <class Run>
-int run_application(int argc, char** argv, Run run, const char* optional_argument = nullptr)
+int run_application(int argc, char** argv, Run run, const char* optional_arguments = nullptr, int optional_count = 1)
 {
-    if (argc < 2 || argc > (optional_argument ? 3 : 2))
+    if (argc != 2 && (!optional_arguments || argc != 2 + optional_count))
     {
         std::cerr << "usage: " << argv[0] << ' ' << transport_argument;
-        if (optional_argument)
-            std::cerr << ' ' << optional_argument;
+        if (optional_arguments)
+            std::cerr << ' ' << optional_arguments;
         std::cerr << '\n';
         return 2;
     }

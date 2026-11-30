@@ -1,0 +1,11 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "image",
+    hdrs = ["nv12.h"],
+    visibility = [
+        "//apps/pose_estimator:__pkg__",
+        "//apps/pose_viewer:__pkg__",
+    ],
+    deps = ["//interfaces"],
+)

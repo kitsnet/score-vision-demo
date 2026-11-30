@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "application.h"
-#include "matcher.h"
-#include "render.h"
+#include "apps/pose_viewer/matcher.h"
+#include "apps/pose_viewer/render.h"
+#include "interfaces/types.h"
+#include "libs/application/application.h"
+#include "libs/application/frame_time.h"
+#include "libs/transport/transport.h"
 #include <chrono>
+#include <filesystem>
+#include <iostream>
 #include <thread>
 
 using namespace vision;

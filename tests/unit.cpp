@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "matcher.h"
-#include "synthetic_scene.h"
+#include "apps/pose_viewer/matcher.h"
+#include "interfaces/types.h"
+#include "libs/application/frame_time.h"
+#include "libs/synthetic_scene/synthetic_scene.h"
 #include <iostream>
+#include <memory>
 using namespace vision;
 #define CHECK(x)                             \
     do                                       \

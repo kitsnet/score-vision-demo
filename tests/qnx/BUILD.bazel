@@ -1,4 +1,4 @@
-load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@score_itf//:defs.bzl", "py_itf_test")
 load("@score_rules_imagefs//rules/qnx:ifs.bzl", "qnx_ifs")
@@ -21,12 +21,13 @@ sh_binary(
 pkg_files(
     name = "applications",
     srcs = [
-        "//:camera_provider",
-        "//:pose_estimator",
-        "//:pose_viewer",
+        "//apps/camera_provider",
+        "//apps/pose_estimator",
+        "//apps/pose_viewer",
     ],
     attributes = pkg_attributes(mode = "0755"),
     prefix = "/opt/score-vision/bin",
+    strip_prefix = strip_prefix.files_only(),
     tags = ["manual"],
     target_compatible_with = _QNX_X86_64,
 )

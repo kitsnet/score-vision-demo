@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 // CMake development transport. Each channel holds its latest sample as a file.
-#include "types.h"
+#include "interfaces/types.h"
 #include <unistd.h>
 #include <filesystem>
 #include <fstream>

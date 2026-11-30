@@ -1,0 +1,27 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "pose_estimator",
+    srcs = [
+        "main.cpp",
+        "movenet.cpp",
+        "movenet.h",
+    ],
+    linkopts = select({
+        "@platforms//os:qnx": [],
+        "//conditions:default": ["-ldl"],
+    }),
+    visibility = [
+        "//:__pkg__",
+        "//tests/linux:__pkg__",
+        "//tests/qnx:__pkg__",
+    ],
+    deps = [
+        "//interfaces",
+        "//libs/application",
+        "//libs/application:frame_time",
+        "//libs/image",
+        "//libs/synthetic_scene",
+        "//libs/transport",
+    ],
+)

@@ -1,0 +1,20 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "application",
+    hdrs = ["application.h"],
+    visibility = ["//apps:__subpackages__"],
+    deps = [
+        "//interfaces",
+        "//libs/transport",
+    ],
+)
+
+cc_library(
+    name = "frame_time",
+    hdrs = ["frame_time.h"],
+    visibility = [
+        "//apps:__subpackages__",
+        "//libs/synthetic_scene:__pkg__",
+    ],
+)

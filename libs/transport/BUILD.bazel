@@ -1,0 +1,17 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "transport",
+    hdrs = [
+        "score_transport.h",
+        "transport.h",
+    ],
+    visibility = [
+        "//apps:__subpackages__",
+        "//libs/application:__pkg__",
+    ],
+    deps = [
+        "//interfaces",
+        "@score_communication//score/mw/com",
+    ],
+)

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include "interfaces/types.h"
 #include "score/mw/com/runtime.h"
 #include "score/mw/com/types.h"
-#include "types.h"
 #include <array>
 #include <memory>
 #include <stdexcept>

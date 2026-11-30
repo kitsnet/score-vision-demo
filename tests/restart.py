@@ -48,9 +48,9 @@ class LocalTarget:
 
 
 class RestartScenario:
-    def __init__(self, target, bin_dir, directory, manifest_path):
+    def __init__(self, target, executables, directory, manifest_path):
         self.target = target
-        self.bin_dir = bin_dir
+        self.executables = executables
         self.directory = directory
         self.output = directory / "latest.ppm"
         self.processes = {}
@@ -65,7 +65,7 @@ class RestartScenario:
     def start(self, role):
         log = self.directory / f"{role}-{len(self.logs[role])}.log"
         self.logs[role].append(log)
-        argv = [str(self.bin_dir / role), str(self.configs[role])]
+        argv = [str(self.executables[role]), str(self.configs[role])]
         if role == "pose_viewer":
             argv.append(str(self.output))
         self.processes[role] = self.target.start(argv, log)
@@ -210,8 +210,9 @@ class RestartScenario:
         self.wait_for(published, "each recovered overlay matches a published camera frame and pose")
 
 
-def verify_restarts(target, bin_dir, directory, manifest=SERVICE_TEMPLATE):
-    scenario = RestartScenario(target, bin_dir, directory, manifest)
+def verify_restarts(target, bin_dir, directory, manifest=SERVICE_TEMPLATE, *, bazel_layout=False):
+    executables = {role: bin_dir / "apps" / role / role if bazel_layout else bin_dir / role for role in APPLICATION_IDS}
+    scenario = RestartScenario(target, executables, directory, manifest)
     try:
         scenario.run()
     except Exception:
@@ -226,11 +227,19 @@ def verify_restarts(target, bin_dir, directory, manifest=SERVICE_TEMPLATE):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin-dir", required=True, type=Path)
+    binaries = parser.add_mutually_exclusive_group(required=True)
+    binaries.add_argument("--bin-dir", type=Path, help="directory with the three executables")
+    binaries.add_argument("--bazel-bin", type=Path, help="Bazel output directory containing the apps subtree")
     parser.add_argument("--manifest", type=Path, help="LoLa deployment template (omit for the CMake snapshot binaries)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="vision-test-") as directory:
-        verify_restarts(LocalTarget(), args.bin_dir.resolve(), Path(directory), args.manifest)
+        verify_restarts(
+            LocalTarget(),
+            (args.bazel_bin or args.bin_dir).resolve(),
+            Path(directory),
+            args.manifest,
+            bazel_layout=args.bazel_bin is not None,
+        )
 
 
 if __name__ == "__main__":

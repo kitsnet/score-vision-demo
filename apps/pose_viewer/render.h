@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-#include "types.h"
+#include "libs/image/nv12.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -16,21 +16,12 @@ inline void render(const VideoFrame& frame, const PoseFrame* pose, const std::fi
     if (!valid(frame))
         return;
     std::vector<uint8_t> rgb(frame.width * frame.height * 3);
-    auto clamp = [](int x) {
-        return uint8_t(std::clamp(x, 0, 255));
-    };
     for (unsigned y = 0; y < frame.height; ++y)
         for (unsigned x = 0; x < frame.width; ++x)
         {
-            // Limited-range BT.601. Each 2 × 2 luma block shares an interleaved UV pair.
-            const auto uv = frame.uv_offset + (y / 2) * frame.uv_stride + (x & ~1u);
-            const int Y = std::max(0, int(frame.pixels[y * frame.y_stride + x]) - 16);
-            const int U = int(frame.pixels[uv]) - 128;
-            const int V = int(frame.pixels[uv + 1]) - 128;
             const auto i = (y * frame.width + x) * 3;
-            rgb[i] = clamp((298 * Y + 409 * V + 128) >> 8);
-            rgb[i + 1] = clamp((298 * Y - 100 * U - 208 * V + 128) >> 8);
-            rgb[i + 2] = clamp((298 * Y + 516 * U + 128) >> 8);
+            const auto pixel = nv12_rgb(frame, x, y);
+            std::copy(pixel.begin(), pixel.end(), rgb.data() + i);
         }
     auto draw_pixel = [&](int x, int y) {
         if (x >= 0 && y >= 0 && x < int(frame.width) && y < int(frame.height))

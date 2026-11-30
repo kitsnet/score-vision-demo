@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-#include "frame_time.h"
-#include "types.h"
+#include "interfaces/types.h"
+#include "libs/application/frame_time.h"
 #include <algorithm>
 #include <cmath>
 

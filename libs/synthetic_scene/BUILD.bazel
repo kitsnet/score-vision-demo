@@ -1,0 +1,14 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "synthetic_scene",
+    hdrs = ["synthetic_scene.h"],
+    visibility = [
+        "//apps/camera_provider:__pkg__",
+        "//apps/pose_estimator:__pkg__",
+    ],
+    deps = [
+        "//interfaces",
+        "//libs/application:frame_time",
+    ],
+)

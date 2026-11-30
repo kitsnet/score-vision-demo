@@ -9,6 +9,16 @@ build:host --cxxopt=-Wno-error=mismatched-new-delete
 test:itf-linux --config=host
 test:itf-linux --@rules_python//python/config_settings:bootstrap_impl=script
 
+# QNX builds need a myQNX account with a QNX 8 license. For eligible personal
+# non-commercial use, see https://www.qnx.com/products/everywhere/.
+# Install QNX SDP 8 through QNX Software Center, then copy the license files
+# from ~/.qnx/license/licenses/ into /opt/score_qnx/license/licenses/.
+# For SDK downloads, add a machine qnx.com entry with your myQNX login and
+# password to ~/.netrc and set its permissions to 0600. If prompted to accept
+# the Download Center Usage Policy, sign in and open the SDK download in a
+# browser once. See docs/testing.md for the setup and local archive option.
+common:qnx-x86_64 --credential_helper_timeout=60s
+common:qnx-x86_64 --credential_helper=*.qnx.com=%workspace%/third_party/qnx_credential_helper.py
 build:qnx-x86_64 --config=_common
 build:qnx-x86_64 --platforms=@score_bazel_platforms//:x86_64-qnx-sdp_8.0.0-posix
 build:qnx-x86_64 --extra_toolchains=@score_qcc_x86_64_toolchain//:x86_64-qnx-sdp_8.0.0
@@ -20,3 +30,5 @@ build:qnx-x86_64 --strip=always
 build:qnx-x86_64 --compilation_mode=opt
 test:qnx-x86_64 --run_under=//tests/qnx:isolated_network
 test:itf-qnx-x86_64 --config=qnx-x86_64
+# Show the QEMU acceleration warning even when the restart test passes.
+test:itf-qnx-x86_64 --test_output=all

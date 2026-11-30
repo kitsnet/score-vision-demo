@@ -1,8 +1,8 @@
 # Eclipse S-CORE vision demo
 
-A camera publishes an image of a moving target. A pose estimator publishes 17 keypoints for each frame it processes. A viewer draws those points as a stick figure on the matching frame and writes an image you can open. Stop the estimator and the picture keeps moving. Start it again and the figure comes back.
+A camera publishes video. A pose estimator publishes 17 keypoints per person. A viewer draws the detected poses on the matching frame and writes an image you can open. Stop the estimator and the picture keeps moving. Start it again and the overlays come back.
 
-The three programs communicate through S-CORE’s typed `mw::com` events over LoLa shared memory. The demo runs on Linux and in a QNX 8 x86_64 guest. The camera and poses are synthetic. Raspberry Pi 5 capture, model inference and display output are future work.
+The three programs communicate through S-CORE’s typed `mw::com` events over LoLa shared memory. The default demo uses synthetic video and poses on Linux and in a QNX 8 x86_64 guest. Recorded NV12 and MoveNet MultiPose are available as opt-in modes. See the [verification status](docs/status.md) for platform results.
 
 ![Viewer output showing the synthetic target with its green 17-keypoint pose](docs/viewer-output.png)
 
@@ -11,7 +11,7 @@ The three programs communicate through S-CORE’s typed `mw::com` events over Lo
 Use an x86_64 Linux host with a C++17 compiler, Python 3 and Bazelisk. The repository selects Bazel 8.8.2 and pins the S-CORE modules. The first build downloads the dependencies. Run these commands from the repository root.
 
 ```sh
-bazel build --lockfile_mode=error --config=host //:camera_provider //:pose_estimator //:pose_viewer
+bazel build --lockfile_mode=error --config=host //apps/camera_provider //apps/pose_estimator //apps/pose_viewer
 python3 generate_manifests.py build/demo
 ```
 
@@ -21,20 +21,59 @@ Start each command in a separate terminal, from the repository root. You can sta
 
 | Terminal | Command |
 | --- | --- |
-| Viewer | `bazel-bin/pose_viewer build/demo/pose_viewer.json build/demo/latest.ppm` |
-| Estimator | `bazel-bin/pose_estimator build/demo/pose_estimator.json` |
-| Camera | `bazel-bin/camera_provider build/demo/camera_provider.json` |
+| Viewer | `bazel-bin/apps/pose_viewer/pose_viewer build/demo/pose_viewer.json build/demo/latest.ppm` |
+| Estimator | `bazel-bin/apps/pose_estimator/pose_estimator build/demo/pose_estimator.json` |
+| Camera | `bazel-bin/apps/camera_provider/camera_provider build/demo/camera_provider.json` |
 
 Open `build/demo/latest.ppm` in an image viewer. Reload it to see a later frame. The viewer prints `OVERLAY` when it draws a pose and `RAW` when it shows the camera alone. Press Ctrl-C in the estimator terminal, watch for `RAW`, then rerun the estimator command. The camera and viewer keep their PIDs. When finished, stop the viewer, then the estimator, then the camera.
+
+## Replay a recording with MoveNet MultiPose
+
+Follow the Linux build and manifest steps above. Download Google’s MoveNet MultiPose Lightning FP16 v1 model and convert your recording to tightly packed, limited-range BT.601 NV12 at 30 fps. This example uses a 640 × 360 frame. The camera loops the recording until you stop it. [TensorFlow’s model reference](https://github.com/tensorflow/examples/blob/master/lite/examples/pose_estimation/raspberry_pi/setup.sh#L32-L36)
+
+```sh
+curl -fL 'https://www.kaggle.com/api/v1/models/google/movenet/tflite/multipose-lightning-tflite-float16/1/download/1.tflite' \
+  -o build/demo/movenet-multipose.tflite
+sha256sum build/demo/movenet-multipose.tflite
+ffmpeg -i recording.mp4 -an \
+  -vf 'fps=30,scale=640:360:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt601:out_range=tv,pad=640:360:(ow-iw)/2:(oh-ih)/2' \
+  -pix_fmt nv12 -f rawvideo build/demo/recording.nv12
+```
+
+The model’s SHA-256 is `d4489f89e6bd6777a8b9a1a16189832131f84ff90d82fae729e670b84d7948dd`. Use a native TensorFlow Lite shared library that exports the `TfLite*` C API. For example, from a TensorFlow v2.16.1 source checkout, build with the commands below. [TensorFlow Lite C build guide](https://github.com/tensorflow/tensorflow/blob/v2.16.1/tensorflow/lite/g3doc/guide/build_cmake.md#build-tensorflow-lite-c-library)
+
+```sh
+cmake -S /path/to/tensorflow/tensorflow/lite/c -B build/tflite -DCMAKE_BUILD_TYPE=Release \
+  -DTFLITE_ENABLE_XNNPACK=OFF -DTFLITE_ENABLE_RUY=OFF
+cmake --build build/tflite --parallel
+```
+
+Start these in separate terminals.
+
+| Terminal | Command |
+| --- | --- |
+| Viewer | `bazel-bin/apps/pose_viewer/pose_viewer build/demo/pose_viewer.json build/demo/latest.ppm` |
+| Estimator | `VISION_TFLITE_LIBRARY="$PWD/build/tflite/libtensorflowlite_c.so" bazel-bin/apps/pose_estimator/pose_estimator build/demo/pose_estimator.json build/demo/movenet-multipose.tflite` |
+| Camera | `bazel-bin/apps/camera_provider/camera_provider build/demo/camera_provider.json build/demo/recording.nv12 640 360` |
+
+The estimator logs the number of people and capture-to-pose latency for each published result. To swap back to dummy inference, stop the estimator and relaunch it with the same manifest and no model argument. Leave the camera and viewer running. The same optional arguments work for the CMake binaries using their snapshot directory in place of each manifest.
+
+Set `VISION_MOVENET_LONG_EDGE=192` when launching the estimator to try a smaller model input. The default is 256 pixels. Choose a multiple of 32 from 32 to 256. The estimator preserves aspect ratio, and the viewer draws the result on the original camera frame. Smaller inputs can lose people and keypoints, especially near the image edges.
+
+On QNX, set `VISION_TFLITE_LIBRARY` to the target’s `libtensorflow-lite.so` and make its dependencies available to the guest’s dynamic loader. Supply the same model file. [QNX TensorFlow Lite port](https://github.com/qnx-ports/build-files/tree/main/ports/tensorflow)
 
 ## Check crash recovery
 
 After the Linux build, run the following in a shell that permits local IPC and shared memory. The test starts its own processes and prepares a fresh set of manifests. It kills each role in turn and checks that the viewer recovers a matching frame and pose.
 
 ```sh
-python3 tests/restart.py --bin-dir bazel-bin --manifest config/mw_com_config.json
+python3 tests/restart.py --bazel-bin bazel-bin --manifest config/mw_com_config.json
 ```
 
 For the Docker and QNX integration tests, the lightweight CMake development build, and formatting commands, see the [test guide](docs/testing.md). The [architecture](docs/architecture.md) explains the code and sample lifetimes. The [verification status](docs/status.md) records which platforms have passed.
+
+## Source layout
+
+Each process has its own package under `apps/`. The Camera and Pose contracts live in `interfaces/`. Shared application support, transport adapters, NV12 conversion, and the synthetic scene live in `libs/`.
 
 Licensed under [Apache 2.0](LICENSE).

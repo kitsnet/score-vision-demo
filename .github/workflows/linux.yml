@@ -13,5 +13,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bazel --version
-      - run: bazel build --lockfile_mode=error --config=host //:camera_provider //:pose_estimator //:pose_viewer
-      - run: python3 tests/restart.py --bin-dir bazel-bin --manifest config/mw_com_config.json
+      - run: bazel build --lockfile_mode=error --config=host //apps/camera_provider //apps/pose_estimator //apps/pose_viewer
+      - run: python3 tests/restart.py --bazel-bin bazel-bin --manifest config/mw_com_config.json

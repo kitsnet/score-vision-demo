@@ -145,6 +145,8 @@ An intermittent Launch Manager shutdown abort was previously observed under TCG.
 
 Linux and internal QNX validation now run before merge. Fork PRs use a maintainer-dispatched QNX run from `main`. The required `qnx/validation` commit status applies to the tested prospective merge SHA. Both workflows still allow manual regression runs. [Test configuration](testing.md#github-actions-qnx-ci) · [Owner setup and rollout](../CONTRIBUTING.md#owner-setup-for-branch-protection)
 
-GitHub returned HTTP 403 for the `main` branch-protection endpoint on the current private repository plan. The settings and merge enforcement need verification on a plan or visibility that supports them.
+On the first internal PR run after the trigger change, Actions resolved the prospective merge SHA and published `qnx/validation` as pending there. The SDK download connection timed out before the build and tests. The reporting job published failure on the same merge SHA. [QNX PR run, first attempt](https://github.com/kitsnet/score-vision-demo/actions/runs/46719299559/attempts/1)
+
+GitHub returned HTTP 403 for the `main` branch-protection endpoint on the current private repository plan. Private fork PR workflows are currently disabled, with secret forwarding and write tokens also disabled. The fork workflow and merge enforcement need hosted verification after rollout and owner configuration.
 
 The demo has no production safety qualification.

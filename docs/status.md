@@ -1,5 +1,20 @@
 # Verification status
 
+## Bazel-only cleanup · 1 December 2026
+
+The viewer matcher unit test now runs under Bazel without middleware. All multiprocess integration tests use typed `mw::com` over LoLa. The standalone restart test is available both as a Bazel target and as a direct Python command. [Test guide](testing.md)
+
+| Environment | Transport | Verification after cleanup |
+| --- | --- | --- |
+| Native Linux x86_64 under WSL2 | None | Matcher unit test and C++, Python and Starlark formatting checks passed. |
+| Native Linux x86_64 under WSL2 | Typed mw::com over LoLa | Built all three vision apps, Launch Manager, the State Manager and the Linux bundle. Both standalone SIGKILL entry points passed. The README shell launch and estimator relaunch passed. MoveNet replay matched two-person poses and recovered through swaps in both directions. |
+| Linux x86_64 Docker / ITF | Typed mw::com over LoLa | Standalone restart and managed lifecycle passed, including explicit Run Target transitions, bounded recovery after estimator initialization failure, and shutdown. |
+| QNX 8 x86_64 QEMU / ITF with KVM | Typed mw::com over LoLa | Standalone restart, managed recovery, explicit Run Target transitions, bounded estimator initialization failure, and shutdown passed. MoveNet replay matched a two-person pose to the published video. |
+| QNX 8 x86_64 QEMU / ITF with TCG | Typed mw::com over LoLa | Standalone restart, managed recovery, explicit Run Target transitions, bounded estimator initialization failure, and shutdown passed. |
+| QNX 8 AArch64 | Typed mw::com over LoLa | Cross-built all three vision apps, the State Manager, Launch Manager, and the compiled deployment config with QNX SDP 8.0.4. Runtime verification remains open. |
+
+The Linux lifecycle bundle unpacked and prepared its manifests on the native host. Starting Launch Manager with the deployed credentials requires sudo, which requires a password on this host. The managed Linux launch ran in Docker.
+
 ## Managed lifecycle verification · 1 December 2026
 
 The demo pins S-CORE Lifecycle 0.10.1, the release closest to the reference integration baseline that introduced this repository’s communication pin. The communication commit, baselibs 0.2.19, Bazel C++ toolchains 1.0.5 and ITF 0.7.0 remain selected. The local patches make console logging work with C++17 and give the QNX readiness handshake more time under emulation. [Dependency pins](../MODULE.bazel) · [Earlier reference baseline](https://github.com/eclipse-score/reference_integration/blob/379151e17062/known_good.json) · [Registry entry](https://github.com/eclipse-score/bazel_registry/tree/main/modules/score_lifecycle/0.10.1)
@@ -10,7 +25,7 @@ The demo pins S-CORE Lifecycle 0.10.1, the release closest to the reference inte
 | Linux x86_64 Docker / ITF | Typed mw::com over LoLa | Lifecycle and standalone LoLa restart tests passed. |
 | QNX 8 x86_64 QEMU / ITF | Typed mw::com over LoLa | KVM and TCG passed FullVision, repeated estimator recovery, explicit transitions, camera and viewer recovery, bounded estimator initialization failure, and clean shutdown. The standalone LoLa restart test passed under both accelerators. |
 | QNX 8 AArch64 | Typed mw::com over LoLa | Cross-built Launch Manager, the State Manager, all three applications and the compiled deployment config with QNX SDP 8.0.4. Recompiled the final State Manager source with the AArch64 toolchain after adding its discovery retry. Runtime verification on AArch64 remains open. |
-| Linux x86_64 CMake | File snapshots | Development restart and matcher tests passed. |
+| Linux x86_64 CMake (removed) | File snapshots | Development restart and matcher tests passed. |
 
 Across estimator recovery, the camera and viewer retained their PIDs, the camera retained its epoch, and the viewer kept one Camera and one Pose subscription. The replacement estimator reported readiness with a new PID and produced poses with a new estimator epoch. The test matched recovered overlays against publisher records and checked pixels in the rendered PPM. Camera or viewer recovery preserved the other video process and relaunched the estimator when FullVision resumed. A native Linux check also killed the camera during an explicit RawVision activation. The viewer received a new camera epoch on its original subscription and the estimator stayed stopped.
 
@@ -30,9 +45,9 @@ These are test-observed times from SIGKILL submission. The QNX measurements incl
 | Linux x86_64 host | Bazel, typed mw::com over LoLa | Built the three app packages with the checked-in lockfile. Passed the SIGKILL restart scenario and the README launch and estimator relaunch. |
 | Linux x86_64 in Docker | Bazel, typed mw::com over LoLa | Passed the ITF restart scenario using the new runfiles paths. |
 | QNX 8 x86_64 in QEMU | Bazel, typed mw::com over LoLa | Cross-built all three apps and the guest image with SDP 8.0.4. The ITF restart scenario passed with KVM in 14.8 seconds and with TCG in 48.9 seconds. |
-| Linux x86_64 host | CMake, file snapshots | Passed both CTest cases, the development restart scenario and matcher unit test. |
+| Linux x86_64 host | CMake and file snapshots (removed) | Passed the development restart scenario and matcher unit test. |
 
-MoveNet replay produced matching two-person overlays on native Linux with both LoLa and file snapshots and in the QNX KVM guest with LoLa. On Linux, the same camera and viewer processes recovered through MoveNet-to-dummy and dummy-to-MoveNet estimator swaps. The standalone backend also cross-compiled for QNX AArch64. The S-CORE format checks passed for C++, Python, and Starlark. [Test guide](testing.md)
+MoveNet replay produced matching two-person overlays on native Linux and in the QNX KVM guest with LoLa. The same replay passed in the now-removed file snapshot build. On Linux, the same camera and viewer processes recovered through MoveNet-to-dummy and dummy-to-MoveNet estimator swaps. The standalone backend also cross-compiled for QNX AArch64. The S-CORE format checks passed for C++, Python, and Starlark. [Test guide](testing.md)
 
 ## Earlier integration verification · 30 November 2026
 
@@ -41,7 +56,7 @@ MoveNet replay produced matching two-person overlays on native Linux with both L
 | Linux x86_64 host | Bazel, typed mw::com over LoLa | Built all three applications with Bazel 8.8.2 and the checked-in module lockfile. Ran the three-process restart scenario with local IPC enabled. |
 | Linux x86_64 in Docker | Bazel, typed mw::com over LoLa | Ran the same restart scenario inside ITF’s disposable container. |
 | QNX 8 x86_64 in QEMU | Bazel, typed mw::com over LoLa | Cross-built the applications and guest image using SDP 8.0.4. Passed the same restart scenario under software emulation with `itf-qnx-x86_64` and a cached SDK. Bazel picked up the credential helper from the config. |
-| Linux x86_64 host | CMake, file snapshots | Passed the development restart scenario and matcher unit test. |
+| Linux x86_64 host | CMake and file snapshots (removed) | Passed the development restart scenario and matcher unit test. |
 
 The manual Linux launch also produced the image shown in the README. The S-CORE C++, Python and Starlark format checks passed. See the [test guide](testing.md) for the commands and the observations each restart test checks.
 
@@ -60,7 +75,7 @@ The measurements below and the alternative detector benchmarks predate the direc
 | Environment | Transport | Check |
 | --- | --- | --- |
 | Linux x86_64 host | Bazel, typed mw::com over LoLa | MoveNet MultiPose Lightning FP16 v1 with TensorFlow Lite 2.16.1 published two people on a matching replay frame. After SIGKILL, the viewer showed raw video. It accepted a dummy estimator and then a new MoveNet process with the same manifest. The camera and viewer kept their PIDs and the camera kept its epoch. |
-| Linux x86_64 host | CMake, file snapshots | The same recording produced a matching multi-person overlay. Both estimator swaps recovered with the original camera and viewer PIDs. |
+| Linux x86_64 host | CMake and file snapshots (removed) | The same recording produced a matching multi-person overlay. Both estimator swaps recovered with the original camera and viewer PIDs. |
 | QNX 8 x86_64 in QEMU | Bazel, typed mw::com over LoLa | With KVM, the same model and QNX TensorFlow Lite 2.21.0-r1 produced about six matching overlays per second during a 20-second replay, including 31 matching results with two or more people. Capture-to-pose latency measured 172 ms median and 203 ms p95 after five warm-up results. |
 
 The replay used stock footage of two people passing each other. The viewer showed both poses when the people were visible and briefly showed one pose during overlap. The model and recording are supplied separately from the build. [Replay instructions](../README.md#replay-a-recording-with-movenet-multipose) · [Test footage](https://www.pexels.com/video/a-man-and-a-woman-walking-past-at-each-other-9155182/)
@@ -79,7 +94,7 @@ On Linux x86_64, a model-only test used the same two-person frame, two CPU threa
 
 The QNX LoLa replay looped the same 640 × 360 two-person frame and relaunched only the estimator. In the isolated 1 GiB KVM guest, a 256-pixel long edge measured 174 ms median and 192 ms p95 capture-to-pose, with two people detected. At 224 pixels the timings were 137 / 169 ms, and at 192 pixels they were 121 / 181 ms. Both smaller sizes detected one person on that frame. A separate run during a concurrent benchmark saw two samples above one second at 192 pixels.
 
-The viewer matched poses at each tested size and kept producing 640 × 360 images. The camera epoch and the camera and viewer PIDs stayed fixed across the relaunches. The CMake snapshot smoke test also matched a pose at each of the eight allowed long-edge settings and rejected malformed and out-of-range values. [Resize setting](../README.md#replay-a-recording-with-movenet-multipose)
+The viewer matched poses at each tested size and kept producing 640 × 360 images. The camera epoch and the camera and viewer PIDs stayed fixed across the relaunches. A smoke test in the now-removed CMake snapshot build matched a pose at each of the eight allowed long-edge settings and rejected malformed and out-of-range values. [Resize setting](../README.md#replay-a-recording-with-movenet-multipose)
 
 ## Alternative pose detectors
 
@@ -117,6 +132,6 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 - **Raspberry Pi 5.** Cross-build and deploy to QNX 8 on AArch64. Verify Camera Module 3 image layout, strides and capture timestamps, then add QNX Screen output.
 - **Inference.** Verify the full pipeline on the Pi. Measure latency, memory, and detection quality on footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.
-- **CI.** The Linux workflow defines separate LoLa and development jobs. Remote execution is unverified.
+- **CI.** The Linux workflow defines Bazel unit checks, Python and Starlark formatting checks, a lifecycle bundle build, and native LoLa restart and lifecycle scenarios. GitHub-hosted execution of the updated workflow remains to be verified.
 
 The demo has no production safety qualification.

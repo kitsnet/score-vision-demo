@@ -1,17 +1,16 @@
 name: Linux
 on: [push, pull_request, workflow_dispatch]
 jobs:
-  development:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build -j2
-      - run: ctest --test-dir build --output-on-failure
   lola:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: bazel --version
-      - run: bazel build --lockfile_mode=error --config=host //apps/camera_provider //apps/pose_estimator //apps/pose_viewer
-      - run: python3 tests/restart.py --bazel-bin bazel-bin --manifest config/mw_com_config.json
+      - run: >
+          bazel test --lockfile_mode=error --test_output=errors
+          //apps/pose_viewer:matcher_test
+          //:format.check_Python_with_ruff
+          //:format.check_Starlark_with_buildifier
+      - run: bazel build --lockfile_mode=error --config=host //deploy/lifecycle:bundle
+      - run: bazel test --lockfile_mode=error --config=host --test_output=errors //tests:native_restart
+      - run: sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar

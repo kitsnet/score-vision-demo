@@ -4,7 +4,7 @@
 #include "libs/application/application.h"
 #include "libs/application/frame_time.h"
 #include "libs/synthetic_scene/synthetic_scene.h"
-#include "libs/transport/transport.h"
+#include "libs/transport/score_transport.h"
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
@@ -20,10 +20,10 @@ using namespace std::chrono_literals;
 
 namespace
 {
-void estimator(const char* config, MoveNet* model)
+void estimator(MoveNet* model)
 {
-    Subscriber<Camera> camera_service(config);
-    Publisher<Pose> pose_service(config);
+    Subscriber<Camera> camera_service;
+    Publisher<Pose> pose_service;
     const auto estimator_epoch = new_epoch();
     auto latest = std::make_unique<VideoFrame>();
     FrameId last_processed{};
@@ -76,7 +76,7 @@ int main(int argc, char** argv)
     return run_application(
         argc,
         argv,
-        [&](const char* config) {
+        [&]() {
             std::optional<MoveNet> model;
             if (argc == 3)
             {
@@ -93,7 +93,7 @@ int main(int argc, char** argv)
                 model.emplace(library ? library : "libtensorflowlite_c.so", argv[2], long_edge);
                 std::cout << "MOVENET long_edge=" << long_edge << std::endl;
             }
-            estimator(config, model ? &*model : nullptr);
+            estimator(model ? &*model : nullptr);
         },
         "[model.tflite]");
 }

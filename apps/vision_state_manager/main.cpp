@@ -160,7 +160,7 @@ int main(int argc, char** argv)
     return vision::run_application(
         argc,
         argv,
-        [&](const char*) {
+        [&]() {
             run(argc == 3 ? argv[2] : nullptr);
         },
         "[FullVision|RawVision]");

@@ -6,6 +6,7 @@ cc_library(
     visibility = [
         "//apps/camera_provider:__pkg__",
         "//apps/pose_estimator:__pkg__",
+        "//apps/pose_viewer:__pkg__",
     ],
     deps = [
         "//interfaces",

@@ -3,7 +3,7 @@
 #include "libs/application/application.h"
 #include "libs/application/frame_time.h"
 #include "libs/synthetic_scene/synthetic_scene.h"
-#include "libs/transport/transport.h"
+#include "libs/transport/score_transport.h"
 #include <charconv>
 #include <chrono>
 #include <cstring>
@@ -60,9 +60,9 @@ class Recording
     std::unique_ptr<VideoFrame> frame_;
 };
 
-void camera(const char* config, Recording* recording)
+void camera(Recording* recording)
 {
-    Publisher<Camera> camera_service(config);
+    Publisher<Camera> camera_service;
     const auto producer_epoch = new_epoch();
     uint64_t sequence = 0;
     report_ready("camera_provider");
@@ -89,11 +89,11 @@ int main(int argc, char** argv)
     return run_application(
         argc,
         argv,
-        [&](const char* config) {
+        [&]() {
             std::unique_ptr<Recording> recording;
             if (argc == 5)
                 recording = std::make_unique<Recording>(argv[2], argv[3], argv[4]);
-            camera(config, recording.get());
+            camera(recording.get());
         },
         "[recording.nv12 width height]",
         3);

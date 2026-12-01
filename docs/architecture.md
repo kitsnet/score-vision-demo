@@ -22,7 +22,7 @@ Each executable owns its implementation in `apps/<role>/`. The Camera and Pose t
 | Library | Responsibility |
 | --- | --- |
 | [`application`](../libs/application/) | Signal handling, command-line startup and logging. Frame timing and epoch generation have their own target so other libraries can use them independently of transport. |
-| [`transport`](../libs/transport/) | Publisher and subscriber adapters. A shared header selects LoLa in Bazel and file snapshots in CMake. |
+| [`transport`](../libs/transport/) | Typed LoLa publisher and subscriber adapters shared by the vision applications. |
 | [`image`](../libs/image/) | NV12-to-RGB conversion shared by MoveNet and the viewer. |
 | [`synthetic_scene`](../libs/synthetic_scene/) | Generated NV12 frames and corresponding deterministic poses for the demo. |
 
@@ -50,11 +50,11 @@ A publisher offers a typed skeleton. A subscriber polls for the service until it
 
 The two services share one deployment template. The manifest generator assigns the same service IDs to all participants in a run and a distinct, stable `global.applicationID` to each role. LoLa uses the application ID to track a consumer’s state, including when multiple consumers share a Unix UID. [Deployment template](../config/mw_com_config.json) · [Generator](../generate_manifests.py) · [Upstream configuration tutorial](https://github.com/eclipse-score/communication/blob/2b964fd93436b59839c017822fefbc9138083298/score/mw/com/doc/tutorial/chapter_2/README.rst)
 
-CMake explicitly selects the development transport. Each publisher atomically replaces one snapshot file, and a slow reader can skip intermediate frames. This build exercises the application logic with ordinary filesystem access. LoLa allocation, discovery and reconnection are exercised by the Bazel builds. [Development adapter](../libs/transport/dev_transport.h)
+Application logic such as frame matching can be unit tested without starting S-CORE middleware. Multiprocess integration tests exercise LoLa allocation, discovery and reconnection through the applications’ normal entry points. [Test guide](testing.md)
 
 ## Managed lifecycle
 
-Launch Manager owns process creation, termination and Run Target transitions. Its reporting handshake uses the public `score_mw_lifecycle_report_running()` API, which returns whether readiness was acknowledged. The deployment sets `VISION_LIFECYCLE_MANAGED=1` for managed children. Applications have their own SIGTERM handlers. [Launch configuration](../deploy/lifecycle/launch_manager_config.json) · [Readiness API](https://github.com/eclipse-score/lifecycle/blob/v0.10.1/score/launch_manager/src/lifecycle_client/src/report_running.h)
+Launch Manager owns process creation, termination and Run Target transitions. Its reporting handshake uses the public `score_mw_lifecycle_report_running()` API, which returns whether readiness was acknowledged. The same binaries run in either mode. The deployment sets `VISION_LIFECYCLE_MANAGED=1` to enable readiness reporting for managed children. Direct shell launches leave it unset. Applications have their own SIGTERM handlers. [Launch configuration](../deploy/lifecycle/launch_manager_config.json) · [Readiness API](https://github.com/eclipse-score/lifecycle/blob/v0.10.1/score/launch_manager/src/lifecycle_client/src/report_running.h)
 
 | Application | Reports ready when |
 | --- | --- |

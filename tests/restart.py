@@ -55,12 +55,11 @@ class RestartScenario:
         self.output = directory / "latest.ppm"
         self.processes = {}
         self.logs = {role: [] for role in APPLICATION_IDS}
-        self.configs = dict.fromkeys(APPLICATION_IDS, directory)
-        if manifest_path is not None:
-            for role, content in role_manifests(manifest_path, target.uid):
-                path = directory / f"{role}.json"
-                target.write(path, content)
-                self.configs[role] = path
+        self.configs = {}
+        for role, content in role_manifests(manifest_path, target.uid):
+            path = directory / f"{role}.json"
+            target.write(path, content)
+            self.configs[role] = path
 
     def start(self, role):
         log = self.directory / f"{role}-{len(self.logs[role])}.log"
@@ -230,7 +229,7 @@ def main():
     binaries = parser.add_mutually_exclusive_group(required=True)
     binaries.add_argument("--bin-dir", type=Path, help="directory with the three executables")
     binaries.add_argument("--bazel-bin", type=Path, help="Bazel output directory containing the apps subtree")
-    parser.add_argument("--manifest", type=Path, help="LoLa deployment template (omit for the CMake snapshot binaries)")
+    parser.add_argument("--manifest", type=Path, default=SERVICE_TEMPLATE, help="override the LoLa deployment template")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="vision-test-") as directory:
         verify_restarts(

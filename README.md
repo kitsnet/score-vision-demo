@@ -2,7 +2,7 @@
 
 A camera publishes video. A pose estimator publishes 17 keypoints per person. A viewer draws the detected poses on the matching frame and writes an image you can open. Stop the estimator and the picture keeps moving. Start it again and the overlays come back.
 
-The three programs communicate through S-CORE’s typed `mw::com` events over LoLa shared memory. The default demo uses synthetic video and poses on Linux and in a QNX 8 x86_64 guest. Recorded NV12 and MoveNet MultiPose are available as opt-in modes. See the [verification status](docs/status.md) for platform results.
+The three programs build with Bazel and communicate through S-CORE’s typed `mw::com` events over LoLa shared memory. The default demo uses synthetic video and poses on Linux and in a QNX 8 x86_64 guest. Recorded NV12 and MoveNet MultiPose are available as opt-in modes. See the [verification status](docs/status.md) for platform results.
 
 ![Viewer output showing the synthetic target with its green 17-keypoint pose](docs/viewer-output.png)
 
@@ -73,7 +73,7 @@ Start these in separate terminals.
 | Estimator | `VISION_TFLITE_LIBRARY="$PWD/build/tflite/libtensorflowlite_c.so" bazel-bin/apps/pose_estimator/pose_estimator build/demo/pose_estimator.json build/demo/movenet-multipose.tflite` |
 | Camera | `bazel-bin/apps/camera_provider/camera_provider build/demo/camera_provider.json build/demo/recording.nv12 640 360` |
 
-The estimator logs the number of people and capture-to-pose latency for each published result. To swap back to dummy inference, stop the estimator and relaunch it with the same manifest and no model argument. Leave the camera and viewer running. The same optional arguments work for the CMake binaries using their snapshot directory in place of each manifest.
+The estimator logs the number of people and capture-to-pose latency for each published result. To swap back to dummy inference, stop the estimator and relaunch it with the same manifest and no model argument. Leave the camera and viewer running.
 
 Set `VISION_MOVENET_LONG_EDGE=192` when launching the estimator to try a smaller model input. The default is 256 pixels. Choose a multiple of 32 from 32 to 256. The estimator preserves aspect ratio, and the viewer draws the result on the original camera frame. Smaller inputs can lose people and keypoints, especially near the image edges.
 
@@ -87,7 +87,7 @@ After the standalone Linux build, run the following in a shell that permits loca
 python3 tests/restart.py --bazel-bin bazel-bin --manifest config/mw_com_config.json
 ```
 
-For the Docker and QNX integration tests, the lightweight CMake development build, and formatting commands, see the [test guide](docs/testing.md). The [architecture](docs/architecture.md) explains the code and sample lifetimes. The [verification status](docs/status.md) records which platforms have passed.
+For matcher unit tests, Docker and QNX integration tests, and formatting commands, see the [test guide](docs/testing.md). The [architecture](docs/architecture.md) explains the code and sample lifetimes. The [verification status](docs/status.md) records which platforms have passed.
 
 ## Source layout
 

@@ -53,7 +53,7 @@ class Publisher
     std::unique_ptr<Skeleton> skeleton_;
 
   public:
-    explicit Publisher(const char*)
+    Publisher()
     {
         auto result = Skeleton::Create(specifier(Service::name));
         if (!result.has_value())
@@ -85,7 +85,7 @@ class Subscriber
     std::unique_ptr<Proxy> proxy_;
 
   public:
-    explicit Subscriber(const char*) : spec_(specifier(Service::name)) {}
+    Subscriber() : spec_(specifier(Service::name)) {}
     ~Subscriber()
     {
         if (proxy_)

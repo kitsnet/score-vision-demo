@@ -1,6 +1,18 @@
 # Running the tests
 
-Run commands from the repository root. The [restart scenario](../tests/restart.py) starts both consumers before the camera. It waits for a synchronized overlay and checks the PPM header, then exercises three interruptions.
+Run commands from the repository root.
+
+## Matcher unit test
+
+The viewer's matcher test covers video frame validation, frame matching, freshness and epoch changes with synthetic frames and poses. It runs without middleware, Launch Manager, QEMU or model files.
+
+```sh
+bazel test --lockfile_mode=error //apps/pose_viewer:matcher_test
+```
+
+## Standalone LoLa recovery
+
+The [restart scenario](../tests/restart.py) starts both consumers before the camera. It waits for a synchronized overlay and checks the PPM header, then exercises three interruptions.
 
 | Process killed with SIGKILL | What the test observes |
 | --- | --- |
@@ -33,7 +45,13 @@ The timing output measures from the test’s SIGKILL submission to observation o
 
 ## Linux with LoLa
 
-For a direct run, build the three binaries and use the restart command in the [quick start](../README.md#check-crash-recovery). Keep the binaries in the same Linux IPC environment. For repeated crash tests, the S-CORE Integration Test Framework (ITF) can run the same scenario in a disposable Docker container. This target requires a local Docker daemon.
+Run the standalone restart test on native Linux in an environment that permits local IPC and shared memory.
+
+```sh
+bazel test --lockfile_mode=error --config=host --test_output=errors //tests:native_restart
+```
+
+For interactive debugging, build the three binaries and use the Python command in the [quick start](../README.md#check-crash-recovery). The S-CORE Integration Test Framework (ITF) runs the same scenario in a disposable Docker container and requires access to a local Docker daemon.
 
 Bazel places the executables at `bazel-bin/apps/<role>/<role>`, including builds requested through the root compatibility aliases. Pass `--bazel-bin bazel-bin` to the direct runner. ITF uploads the application runfiles into a single executable directory in the Docker container.
 
@@ -75,23 +93,15 @@ To cross-build the lifecycle deployment payload for QNX 8 AArch64, use the same 
 bazel build --lockfile_mode=error --config=qnx-aarch64 //deploy/lifecycle:qnx_binaries //deploy/lifecycle:qnx_config
 ```
 
-## Linux development build with CMake
+## Linux CI
 
-A C++17 compiler, CMake and Python 3 are sufficient for the snapshot transport. CTest runs a matcher unit test and the three-process restart scenario.
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-ctest --test-dir build --output-on-failure
-```
-
-To run these binaries by hand, create a fresh private directory with `mktemp -d`. Pass its path to each executable in `build/` as the first argument. Give the viewer a second argument for the output PPM. Use one publisher per service in that directory.
+The GitHub-hosted Ubuntu job runs the matcher, Python and Starlark checks, builds the lifecycle bundle, and runs standalone LoLa and managed lifecycle scenarios on the host. The managed step uses the runner's passwordless sudo to apply process credentials. The C++ format check runs through the full formatting target below, whose LLVM toolchain takes about 11 GiB of disk space after extraction. Docker and QNX ITF tests have separate targets with the environment requirements above. Linux CI needs no QNX SDK or license.
 
 ## Formatting
 
 The repository-wide S-CORE format targets cover C++, Starlark and Python across all packages. The root `.clang-format` mirrors the pinned communication module’s style so editors and Bazel can both discover it.
 
 ```sh
-bazel run //:format.fix
-bazel test //:format.check
+bazel run --lockfile_mode=error //:format.fix
+bazel test --lockfile_mode=error //:format.check
 ```

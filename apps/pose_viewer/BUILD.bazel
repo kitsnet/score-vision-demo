@@ -1,19 +1,41 @@
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+
+cc_library(
+    name = "matcher",
+    hdrs = ["matcher.h"],
+    deps = [
+        "//interfaces",
+        "//libs/application:frame_time",
+    ],
+)
+
+cc_test(
+    name = "matcher_test",
+    size = "small",
+    srcs = ["matcher_test.cpp"],
+    deps = [
+        ":matcher",
+        "//interfaces",
+        "//libs/application:frame_time",
+        "//libs/synthetic_scene",
+    ],
+)
 
 cc_binary(
     name = "pose_viewer",
     srcs = [
         "main.cpp",
-        "matcher.h",
         "render.h",
     ],
     visibility = [
         "//:__pkg__",
         "//deploy/lifecycle:__pkg__",
+        "//tests:__pkg__",
         "//tests/linux:__pkg__",
         "//tests/qnx:__pkg__",
     ],
     deps = [
+        ":matcher",
         "//interfaces",
         "//libs/application",
         "//libs/application:frame_time",

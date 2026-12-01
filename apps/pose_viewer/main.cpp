@@ -4,7 +4,7 @@
 #include "interfaces/types.h"
 #include "libs/application/application.h"
 #include "libs/application/frame_time.h"
-#include "libs/transport/transport.h"
+#include "libs/transport/score_transport.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -18,10 +18,10 @@ using namespace std::chrono_literals;
 
 namespace
 {
-void viewer(const char* config, const char* output)
+void viewer(const char* output)
 {
-    Subscriber<Camera> camera_service(config);
-    Subscriber<Pose> pose_service(config);
+    Subscriber<Camera> camera_service;
+    Subscriber<Pose> pose_service;
     Matcher matcher;
     std::vector<uint8_t> rgb;
     rgb.reserve(max_width * max_height * 3);
@@ -92,8 +92,8 @@ int main(int argc, char** argv)
     return run_application(
         argc,
         argv,
-        [&](const char* config) {
-            viewer(config, argc > 2 ? argv[2] : "latest.ppm");
+        [&]() {
+            viewer(argc > 2 ? argv[2] : "latest.ppm");
         },
         "[output.ppm]");
 }

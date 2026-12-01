@@ -1,26 +1,31 @@
 """Generate the role and control manifests for one lifecycle deployment."""
 
 import argparse
+import grp
 import json
+import os
+import pwd
 from pathlib import Path
 import secrets
 
-from generate_manifests import role_manifests
+from generate_manifests import authorize, role_manifests
 
 DEPLOYMENT_VISION_IDS = {"/Vision/Camera": 50001, "/Vision/Pose": 50002}
 DEPLOYMENT_CONTROL_ID = 50003
+IDENTITIES = Path(__file__).with_name("identities.json")
 
 
-def lifecycle_manifests(vision_template, control_template, uid, *, deterministic=False):
+def lifecycle_manifests(vision_template, control_template, identities, *, deterministic=False):
     """Use one service ID per service and a fixed application ID per participant."""
-    yield from role_manifests(vision_template, uid, service_ids=DEPLOYMENT_VISION_IDS if deterministic else None)
+    uids = {role: credentials["uid"] for role, credentials in identities.items()}
+    service_ids = DEPLOYMENT_VISION_IDS if deterministic else None
+    yield from role_manifests(vision_template, service_ids=service_ids, role_uids=uids)
     deployment = json.loads(control_template.read_text())
     control_id = DEPLOYMENT_CONTROL_ID if deterministic else 51000 + secrets.randbelow(8000)
     deployment["serviceTypes"][0]["bindings"][0]["serviceId"] = control_id
     provider, consumer = deployment.pop("serviceInstances")
     for instance in (provider, consumer):
-        instance["instances"][0]["allowedConsumer"] = {"QM": [uid]}
-        instance["instances"][0]["allowedProvider"] = {"QM": [uid]}
+        authorize(instance["instances"][0], 0, (uids["vision_state_manager"], uids["vision_control"]))
     provider["instances"][0]["events"][0]["maxSubscribers"] = 2
     for role, application_id, instance in (
         ("mw_com_config", 11004, provider),
@@ -36,18 +41,43 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path, default=Path(__file__).parent)
     args = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error("run as root to provision the managed bundle")
     directory = args.directory
+    identities = json.loads((directory / IDENTITIES.name).read_text())
+    for role, identity in identities.items():
+        for number, lookup in ((identity["uid"], pwd.getpwuid), (identity["gid"], grp.getgrgid)):
+            try:
+                lookup(number)
+            except KeyError:
+                continue
+            parser.error(f"{role}: deployment ID {number} is already assigned on this host")
     filenames = lifecycle_manifests(
         directory / "templates/vision.json",
         directory / "templates/lifecycle_control.json",
-        0,
+        identities,
     )
     files = [(directory / "etc" / (role + ".json"), content) for role, content in filenames]
-    if any(path.exists() for path, _ in files):
-        parser.error("this deployment already has manifests")
+    render = directory / "render"
+    if render.exists() or any(path.exists() for path, _ in files):
+        parser.error("this deployment has already been prepared")
+    for path in (directory, directory / "bin", directory / "etc"):
+        os.chown(path, 0, 0)
+        path.chmod(0o755)
+    for folder, mode in (("bin", 0o555), ("etc", 0o444)):
+        for path in (directory / folder).iterdir():
+            os.chown(path, 0, 0)
+            path.chmod(mode)
+    identity_file = directory / IDENTITIES.name
+    os.chown(identity_file, 0, 0)
+    identity_file.chmod(0o444)
+    render.mkdir(mode=0o700)
+    viewer = identities["pose_viewer"]
+    os.chown(render, viewer["uid"], viewer["gid"])
     for path, content in files:
         with path.open("x") as stream:
             stream.write(content)
+        path.chmod(0o444)
 
 
 if __name__ == "__main__":

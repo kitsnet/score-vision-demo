@@ -1,56 +1,90 @@
-"""Check the actual deployment manifests and the isolated test mode."""
+"""Check the generated manifests and managed process identities without middleware."""
 
 import json
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from deploy.lifecycle.prepare import lifecycle_manifests
+from deploy.lifecycle.prepare import IDENTITIES, lifecycle_manifests
 from generate_manifests import SERVICE_TEMPLATE
 
 DIRECTORY = Path(__file__).parent
 CONTROL_TEMPLATE = DIRECTORY / "templates/lifecycle_control.json"
 ROLES = ("camera_provider", "pose_estimator", "pose_viewer", "mw_com_config", "vision_state_manager", "vision_control")
+CAMERA = "Vision/Camera"
+POSE = "Vision/Pose"
+OFFER_CONTROL = "LaunchManager/StateManager/Instance"
+USE_CONTROL = "StateManager/LaunchManager/Instance"
 
 
 class ManifestTest(unittest.TestCase):
+    def setUp(self):
+        self.identities = json.loads(IDENTITIES.read_text())
+
+    def check_manifests(self, manifests, camera_id, control_id):
+        self.assertEqual(set(manifests), set(ROLES))
+        uids = {role: identity["uid"] for role, identity in self.identities.items()}
+        expected_access = {
+            CAMERA: ([uids["camera_provider"]], [uids["pose_estimator"], uids["pose_viewer"]]),
+            POSE: ([uids["pose_estimator"]], [uids["pose_viewer"]]),
+            OFFER_CONTROL: ([0], [uids["vision_state_manager"], uids["vision_control"]]),
+            USE_CONTROL: ([0], [uids["vision_state_manager"], uids["vision_control"]]),
+        }
+        expected_instances = [
+            (CAMERA,),
+            (CAMERA, POSE),
+            (CAMERA, POSE),
+            (OFFER_CONTROL,),
+            (USE_CONTROL,),
+            (USE_CONTROL,),
+        ]
+        for role, application_id, instances in zip(ROLES, range(11001, 11007), expected_instances):
+            with self.subTest(role=role):
+                manifest = json.loads(manifests[role])
+                self.assertEqual(manifest["global"], {"asil-level": "QM", "applicationID": application_id})
+                types = {
+                    entry["serviceTypeName"]: entry["bindings"][0]["serviceId"] for entry in manifest["serviceTypes"]
+                }
+                if role in ROLES[:3]:
+                    self.assertEqual(types, {"/Vision/Camera": camera_id, "/Vision/Pose": camera_id + 1})
+                else:
+                    self.assertEqual(types, {"/score/mw/lifecycle/LmControlService": control_id})
+                entries = {entry["instanceSpecifier"]: entry for entry in manifest["serviceInstances"]}
+                self.assertEqual(tuple(entries), instances)
+                for specifier, entry in entries.items():
+                    provider, consumers = expected_access[specifier]
+                    (instance,) = entry["instances"]
+                    self.assertEqual(instance["instanceId"], 1)
+                    self.assertEqual(instance["permission-checks"], "strict")
+                    self.assertEqual(instance["allowedProvider"], {"QM": provider})
+                    self.assertCountEqual(instance["allowedConsumer"]["QM"], consumers)
+
     def test_build_outputs(self):
         with patch("secrets.randbelow", side_effect=AssertionError("deployment generator used randomness")):
-            expected = dict(lifecycle_manifests(SERVICE_TEMPLATE, CONTROL_TEMPLATE, 0, deterministic=True))
-        self.assertEqual(set(expected), set(ROLES))
-
-        services = {}
-        applications = {}
-        for role, content in sorted(expected.items()):
+            manifests = dict(
+                lifecycle_manifests(SERVICE_TEMPLATE, CONTROL_TEMPLATE, self.identities, deterministic=True)
+            )
+        self.check_manifests(manifests, 50001, 50003)
+        for role, content in manifests.items():
             self.assertEqual((DIRECTORY / "manifests" / f"{role}.json").read_text(), content)
-            manifest = json.loads(content)
-            applications[role] = manifest["global"]["applicationID"]
-            services[role] = {
-                entry["serviceTypeName"]: entry["bindings"][0]["serviceId"] for entry in manifest["serviceTypes"]
-            }
-            for entry in manifest["serviceInstances"]:
-                for instance in entry["instances"]:
-                    self.assertEqual(instance["allowedProvider"], {"QM": [0]})
-                    self.assertEqual(instance["allowedConsumer"], {"QM": [0]})
-        self.assertEqual(applications, dict(zip(ROLES, range(11001, 11007))))
-        for role in ROLES[:3]:
-            self.assertEqual(services[role], {"/Vision/Camera": 50001, "/Vision/Pose": 50002})
-        for role in ROLES[3:]:
-            self.assertEqual(list(services[role].values()), [50003])
-            self.assertEqual(services[role], services["mw_com_config"])
 
-    def test_isolated_mode(self):
+    def test_randomized_managed_mode(self):
         with patch("secrets.randbelow", side_effect=[13, 57]):
-            manifests = {
-                role: json.loads(content)
-                for role, content in lifecycle_manifests(SERVICE_TEMPLATE, CONTROL_TEMPLATE, 42)
-            }
-        self.assertEqual(manifests["camera_provider"]["serviceTypes"][0]["bindings"][0]["serviceId"], 60013)
-        self.assertEqual(manifests["mw_com_config"]["serviceTypes"][0]["bindings"][0]["serviceId"], 51057)
-        for manifest in manifests.values():
-            instance = manifest["serviceInstances"][0]["instances"][0]
-            self.assertEqual(instance["allowedProvider"], {"QM": [42]})
-            self.assertEqual(instance["allowedConsumer"], {"QM": [42]})
+            manifests = dict(lifecycle_manifests(SERVICE_TEMPLATE, CONTROL_TEMPLATE, self.identities))
+        self.check_manifests(manifests, 60013, 51057)
+
+    def test_launch_config(self):
+        self.assertEqual(set(self.identities), set(ROLES) - {"mw_com_config"})
+        for key in ("uid", "gid"):
+            ids = [identity[key] for identity in self.identities.values()]
+            self.assertTrue(all(1024 <= value < 65534 for value in ids), ids)
+            self.assertEqual(len(set(ids)), len(ids))
+        config = json.loads((DIRECTORY / "platform/launch_manager_config.json").read_text())
+        self.assertEqual(set(config["components"]), set(self.identities) - {"vision_control"})
+        for role, component in config["components"].items():
+            sandbox = component["deployment_config"]["sandbox"]
+            self.assertEqual({field: sandbox[field] for field in ("uid", "gid")}, self.identities[role])
+            self.assertEqual(sandbox["supplementary_group_ids"], [])
 
 
 if __name__ == "__main__":

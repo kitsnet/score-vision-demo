@@ -1,3 +1,4 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_python//python:defs.bzl", "py_library")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
@@ -77,6 +78,7 @@ qnx_ifs(
     srcs = [
         "//deploy/lifecycle:qnx_binaries",
         "//deploy/lifecycle:qnx_config",
+        "//deploy/qnx:lola_abilities",
         _ENVIRONMENT + ":qnx_config",
     ],
     out = "vision_lifecycle_qnx.ifs",
@@ -143,17 +145,33 @@ py_itf_test(
     deps = _LIFECYCLE_DEPS,
 )
 
+cc_binary(
+    name = "authorization_probe",
+    testonly = True,
+    srcs = ["authorization_probe.cpp"],
+    target_compatible_with = _QNX_X86_64,
+    deps = [
+        "//interfaces",
+        "//libs/transport",
+        "@score_lifecycle//score/launch_manager:control_cc",
+    ],
+)
+
 py_itf_test(
     name = "deployment",
     size = "enormous",
     timeout = "long",
-    srcs = ["test_deployment.py"],
+    srcs = [
+        "authorization.py",
+        "test_deployment.py",
+    ],
     args = [
         "-s",
         "--qemu-config=$(location " + _ENVIRONMENT + ":qemu_config)",
         "--qemu-kernel=$(location //deploy/qnx:image)",
     ],
     data = [
+        ":authorization_probe",
         "//deploy/qnx:image",
         _ENVIRONMENT + ":qemu_config",
     ],
@@ -162,6 +180,7 @@ py_itf_test(
     target_compatible_with = _QNX_X86_64,
     deps = [
         ":qnx_test_support",
+        "//deploy/lifecycle:prepare",
         "//tests:lifecycle_scenario",
     ],
 )

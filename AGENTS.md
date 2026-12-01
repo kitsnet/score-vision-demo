@@ -9,6 +9,7 @@ Read the [quick start](README.md) for the runnable demo and the [architecture](d
 - Keep Launch Manager configuration and packaging in `deploy/lifecycle/`, autonomous QNX image assembly in `deploy/qnx/`, and recovery policy in `apps/vision_state_manager/`. Preserve direct shell startup. Report readiness after local initialization, independent of data-service availability.
 - Test application logic with middleware-free unit tests. Use genuine S-CORE middleware with synthetic frames and dummy inference for multiprocess integration. Keep managed lifecycle and standalone LoLa SIGKILL tests separate, and name the transport when reporting results.
 - Generate the autonomous image's manifests at build time. Keep ITF an external observer and fault injector for the booted image, and keep the separate test that stages randomized manifests and launches Lifecycle manually. [QNX deployment](docs/deployment.md)
+- Derive managed credentials, LoLa authorization and runtime ownership from `deploy/lifecycle/identities.json`. Keep standalone development unprivileged. Record tested authorization separately from configuration in the [authorization model](docs/security.md).
 - Update [architecture](docs/architecture.md) for changed design decisions and [status](docs/status.md) for verified behavior and open work. Raspberry Pi 5 deployment on QNX 8, physical capture and neural-network inference are later milestones. Safety qualification is outside the project scope.
 - Scope changes to the task and preserve unrelated user work.
 

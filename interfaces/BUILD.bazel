@@ -6,5 +6,6 @@ cc_library(
     visibility = [
         "//apps:__subpackages__",
         "//libs:__subpackages__",
+        "//tests/qnx:__pkg__",
     ],
 )

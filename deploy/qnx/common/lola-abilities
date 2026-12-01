@@ -1,0 +1,3 @@
+#!/bin/sh
+# QNX dispatch registers each LoLa message endpoint in the path manager.
+exec on -A nonroot,allow,inherit,pathspace "$@"

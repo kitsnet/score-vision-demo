@@ -15,7 +15,19 @@ APPLICATION_IDS = {
 }
 
 
-def role_manifests(template, uid, *, service_ids=None):
+VISION_ACCESS = {
+    "Vision/Camera": ("camera_provider", ("pose_estimator", "pose_viewer")),
+    "Vision/Pose": ("pose_estimator", ("pose_viewer",)),
+}
+
+
+def authorize(instance, provider, consumers):
+    instance["permission-checks"] = "strict"
+    instance["allowedProvider"] = {"QM": [provider]}
+    instance["allowedConsumer"] = {"QM": sorted(set(consumers))}
+
+
+def role_manifests(template, uid=None, *, service_ids=None, role_uids=None):
     """Yield (role, JSON) pairs sharing service IDs and using distinct application IDs."""
     deployment = json.loads(template.read_text())
     services = deployment["serviceTypes"]
@@ -26,11 +38,18 @@ def role_manifests(template, uid, *, service_ids=None):
         for binding in service["bindings"]:
             if binding["binding"] == "SHM":
                 binding["serviceId"] = service_ids[service["serviceTypeName"]]
-    for service in deployment["serviceInstances"]:
+    if role_uids is None:
+        role_uids = dict.fromkeys(APPLICATION_IDS, uid)
+    instances = deployment.pop("serviceInstances")
+    role_instances = {role: [] for role in APPLICATION_IDS}
+    for service in instances:
+        provider, consumers = VISION_ACCESS[service["instanceSpecifier"]]
         for instance in service["instances"]:
-            instance["allowedConsumer"] = {"QM": [uid]}
-            instance["allowedProvider"] = {"QM": [uid]}
+            authorize(instance, role_uids[provider], (role_uids[role] for role in consumers))
+        for role in (provider, *consumers):
+            role_instances[role].append(service)
     for role, application_id in APPLICATION_IDS.items():
+        deployment["serviceInstances"] = role_instances[role]
         deployment["global"] = {"asil-level": "QM", "applicationID": application_id}
         yield role, json.dumps(deployment, indent=2) + "\n"
 

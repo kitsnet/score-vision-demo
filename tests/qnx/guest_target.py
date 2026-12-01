@@ -5,6 +5,8 @@ import signal
 import subprocess
 import time
 
+LOLA_ABILITIES = "/opt/score-vision/lifecycle/bin/lola-abilities"
+
 
 class GuestProcess:
     """Adapt ITF's async command to the subprocess interface used by the scenario."""
@@ -69,10 +71,14 @@ class GuestTarget:
         self.sftp = sftp
         self.uid = int(self.command("id -u"))
 
-    def command(self, command):
+    def command_result(self, command):
         status, output, errors = self.ssh.execute_command_output(command, verbose=False)
-        assert status == 0, f"Guest command {command!r} exited {status}: {''.join(errors)}"
-        return "".join(output)
+        return status, "".join(output), "".join(errors)
+
+    def command(self, command):
+        status, output, errors = self.command_result(command)
+        assert status == 0, f"Guest command {command!r} exited {status}: {errors}"
+        return output
 
     def start(self, argv, log):
         # ITF reports its shell's PID. Replace that shell and log in the guest
@@ -80,6 +86,27 @@ class GuestTarget:
         command = f"exec {shlex.join(argv)} >{shlex.quote(str(log))} 2>&1"
         process = self.target.execute_async("exec", ["/bin/sh", "-c", command])
         return GuestProcess(process, self)
+
+    def start_manager(self, argv, log):
+        pidfile = log.with_name("test_manager.pid")
+        command = f"echo $$ > {shlex.quote(str(pidfile))} && exec {shlex.join(argv)}"
+        process = self.start([LOLA_ABILITIES, "/bin/sh", "-c", command], log)
+        self.command(f"waitfor {shlex.quote(str(pidfile))} 30")
+        process.pid = int(self.read(pidfile))
+        return process
+
+    @staticmethod
+    def identity_command(argv, identity):
+        return [LOLA_ABILITIES, "on", "-u", f"{identity['uid']}:{identity['gid']}", *argv]
+
+    def start_as(self, argv, log, identity):
+        return self.start(self.identity_command(argv, identity), log)
+
+    def verify_credentials(self, pid, uid, gid):
+        lines = self.command(f"pidin -p {pid} users").splitlines()
+        records = [line.split() for line in lines if line.split() and line.split()[0] == str(pid)]
+        assert len(records) == 1, lines
+        assert records[0][2:] == [str(uid), str(gid)] * 3, lines
 
     def write(self, path, content):
         with self.sftp.open(str(path), "w") as stream:

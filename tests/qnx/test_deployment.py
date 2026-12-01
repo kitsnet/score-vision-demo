@@ -1,6 +1,8 @@
 """Observe and fault-inject the autonomous QNX deployment over ITF."""
 
+import json
 import logging
+import os
 from pathlib import Path
 import re
 import threading
@@ -9,6 +11,8 @@ import time
 import pytest
 from score.itf.plugins.qemu.qemu_target import qemu_target
 
+from deploy.lifecycle.prepare import IDENTITIES
+from tests.qnx.authorization import Authorization
 from tests.lifecycle import LifecycleScenario, observed_lifecycle, verify_recovery
 from tests.qnx.guest_target import BootProcess, GuestTarget
 from tests.qnx.qemu_diagnostics import report_qemu_acceleration_fallback as report_qemu_acceleration_fallback
@@ -65,7 +69,8 @@ def test_autonomous_deployment(deployment_target, boot_console):
         ssh_started = next((i for i, (_, line) in enumerate(boot) if "Starting SSH daemon" in line), None)
         assert manager_started is not None and ssh_started is not None and manager_started < ssh_started, boot
 
-        scenario = LifecycleScenario(guest, RUNTIME, "QNX 8 x86_64 autonomous LoLa")
+        identities = json.loads(IDENTITIES.read_text())
+        scenario = LifecycleScenario(guest, RUNTIME, "QNX 8 x86_64 autonomous LoLa", identities)
         scenario.manager = BootProcess(guest, pid, RUNTIME / "launch_manager.exit")
         with observed_lifecycle(scenario):
             overlay = scenario.initial_overlay()
@@ -79,4 +84,13 @@ def test_autonomous_deployment(deployment_target, boot_console):
             elapsed = time.monotonic() - boot[0][0]
             print(f"Boot-to-observed FullVision overlay on host: {elapsed:.2f}s, {overlay}", flush=True)
             print(guest.command("df -k /tmp_discovery"), flush=True)
+            runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
+            authorization = Authorization(guest, identities, runfiles / "tests/qnx/authorization_probe")
+            authorization.filesystem(scenario, pid)
+            authorization.consumer()
+            authorization.control()
+            authorization.provider()
+            scenario.update()
             verify_recovery(scenario, BIN / "vision_state_manager", overlay)
+            authorization.consumer()
+            authorization.control()

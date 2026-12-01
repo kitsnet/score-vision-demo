@@ -24,6 +24,29 @@ py_binary(
     main = "x86_64/adapt_init.py",
 )
 
+py_binary(
+    name = "generate_identity_settings",
+    srcs = ["common/generate_identity_settings.py"],
+    main = "common/generate_identity_settings.py",
+    deps = ["//deploy/lifecycle:prepare"],
+)
+
+genrule(
+    name = "identity_settings",
+    srcs = ["//deploy/lifecycle:identities.json"],
+    outs = ["identities.sh"],
+    cmd = "$(execpath :generate_identity_settings) $< $@",
+    tools = [":generate_identity_settings"],
+)
+
+pkg_files(
+    name = "runtime_config",
+    srcs = [":identity_settings"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/opt/score-vision/lifecycle/etc",
+    strip_prefix = strip_prefix.files_only(),
+)
+
 cc_binary(
     name = "bounded_log",
     srcs = ["common/bounded_log.cpp"],
@@ -31,9 +54,20 @@ cc_binary(
 )
 
 pkg_files(
+    name = "lola_abilities",
+    srcs = ["common/lola-abilities"],
+    attributes = pkg_attributes(mode = "0500"),
+    prefix = "/opt/score-vision/lifecycle/bin",
+    strip_prefix = strip_prefix.files_only(),
+    target_compatible_with = ["@platforms//os:qnx"],
+    visibility = ["//tests/qnx:__pkg__"],
+)
+
+pkg_files(
     name = "startup",
     srcs = [
         "common/startup.sh",
+        "common/vision-control",
         ":bounded_log",
     ],
     attributes = pkg_attributes(mode = "0555"),
@@ -44,6 +78,8 @@ pkg_files(
 qnx_ifs(
     name = "image",
     srcs = [
+        ":lola_abilities",
+        ":runtime_config",
         ":startup",
         "//deploy/lifecycle:qnx_binaries",
         "//deploy/lifecycle:qnx_config",

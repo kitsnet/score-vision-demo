@@ -15,7 +15,7 @@ bazel build --lockfile_mode=error --config=qnx-x86_64 //deploy/qnx:image
 ./deploy/qnx/run_qemu.sh bazel-bin/deploy/qnx/vision_deployment_x86_64.ifs
 ```
 
-The launcher opens the serial console with networking disabled. See the [deployment guide](docs/deployment.md) for SDK setup, development-only SSH, Run Target control and retrieving the rendered image.
+The launcher opens the serial console with networking disabled. See the [deployment guide](docs/deployment.md) for SDK setup, development-only SSH, Run Target control and retrieving the rendered image. The [authorization model](docs/security.md) documents Unix identities, LoLa access and the limits of this development image.
 
 ## Run with Launch Manager on Linux
 
@@ -25,14 +25,22 @@ The lifecycle demo starts in **FullVision** with synthetic NV12 video and dummy 
 bazel build --lockfile_mode=error --config=host //deploy/lifecycle:bundle
 demo=$(mktemp -d)
 tar -xf bazel-bin/deploy/lifecycle/vision_lifecycle.tar -C "$demo"
-python3 "$demo/prepare.py"
+sudo python3 "$demo/prepare.py"
 cd "$demo"
 sudo ./bin/launch_manager -c etc/launch_manager_config.bin
 ```
 
-Launch Manager 0.10.1 applies process credentials when spawning children. The demo uses the same root UID and GID for all processes. Keep the working directory at the unpacked bundle root. Open `latest.ppm` there and wait for an `OVERLAY`. In another terminal, take the estimator PID from the latest `READY pose_estimator PID` line and run `sudo kill -KILL PID`. Look for `RAW`, the fallback Run Target and the replacement estimator’s `READY` line. The camera and viewer keep their PIDs and overlays resume after about three seconds. Press Ctrl-C in the Launch Manager terminal for an orderly shutdown.
+Launch Manager 0.10.1 applies process credentials when spawning children. The four managed applications run with distinct unprivileged UIDs and GIDs. Keep the working directory at the unpacked bundle root. Wait for an `OVERLAY`, then copy the viewer image with `sudo cat render/latest.ppm > /tmp/vision-latest.ppm`. In another terminal, take the estimator PID from the latest `READY pose_estimator PID` line and run `sudo kill -KILL PID`. Look for `RAW`, the fallback Run Target and the replacement estimator’s `READY` line. The camera and viewer keep their PIDs and overlays resume after about three seconds. Press Ctrl-C in the Launch Manager terminal for an orderly shutdown.
 
-To switch explicitly, run `sudo ./bin/vision_state_manager etc/vision_control.json RawVision` from the bundle root. Use `FullVision` to restore inference. A deliberate switch to RawVision stays there until another request. The [architecture](docs/architecture.md#managed-lifecycle) describes readiness and the recovery limits.
+To switch explicitly, run this from the bundle root. Use `FullVision` to restore inference.
+
+```sh
+control=$(python3 -c 'import json; i = json.load(open("identities.json"))["vision_control"]; print("{}:{}".format(i["uid"], i["gid"]))')
+sudo setpriv --reuid="${control%:*}" --regid="${control#*:}" --clear-groups \
+  ./bin/vision_state_manager etc/vision_control.json RawVision
+```
+
+A deliberate switch to RawVision stays there until another request. The [architecture](docs/architecture.md#managed-lifecycle) describes readiness and the recovery limits.
 
 ## Run the three processes directly on Linux
 
@@ -43,7 +51,7 @@ bazel build --lockfile_mode=error --config=host //apps/camera_provider //apps/po
 python3 generate_manifests.py build/demo
 ```
 
-The second command creates a new directory with one manifest per process. Each has its own application ID and grants access to your user. Use the same three files throughout a run, including restarts.
+The second command creates a development directory with one manifest per process. Each has its own application ID and grants access to your user. Use the same three files throughout a run, including restarts.
 
 Start each command in a separate terminal, from the repository root. You can start them in any order.
 

@@ -112,5 +112,5 @@ jobs:
         uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
       - name: Build lifecycle bundle
         run: bazel build --lockfile_mode=error --config=host //deploy/lifecycle:bundle
-      - name: Run managed lifecycle and bounded initialization recovery
+      - name: Verify managed identities and lifecycle recovery
         run: sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar

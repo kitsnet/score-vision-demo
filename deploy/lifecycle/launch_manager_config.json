@@ -11,8 +11,6 @@
                 "VISION_LIFECYCLE_MANAGED": "1"
             },
             "sandbox": {
-                "uid": 0,
-                "gid": 0,
                 "scheduling_policy": "SCHED_OTHER",
                 "scheduling_priority": 0
             }
@@ -54,7 +52,7 @@
         "pose_viewer": {
             "component_properties": {
                 "binary_name": "pose_viewer",
-                "process_arguments": ["etc/pose_viewer.json", "latest.ppm"]
+                "process_arguments": ["etc/pose_viewer.json", "render/latest.ppm"]
             }
         }
     },

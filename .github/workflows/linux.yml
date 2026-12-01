@@ -1,16 +1,114 @@
-name: Linux
-on: [push, pull_request, workflow_dispatch]
+name: Linux CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: linux-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  lola:
+  matcher-and-format:
+    name: Matcher and formatting
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - run: bazel --version
-      - run: >
-          bazel test --lockfile_mode=error --test_output=errors
-          //apps/pose_viewer:matcher_test
-          //:format.check_Python_with_ruff
-          //:format.check_Starlark_with_buildifier
-      - run: bazel build --lockfile_mode=error --config=host //deploy/lifecycle:bundle
-      - run: bazel test --lockfile_mode=error --config=host --test_output=errors //tests:native_restart
-      - run: sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Free disk space for Bazel toolchains
+        run: |
+          for path in /usr/share/dotnet /opt/ghc \
+            /usr/local/share/powershell /usr/local/share/chromium \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
+            if [[ -d "$path" ]]; then
+              sudo rm -rf "$path"
+            fi
+          done
+          sudo apt-get clean
+          df -h /
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
+      - name: Run matcher unit tests
+        run: bazel test --lockfile_mode=error --test_output=errors //apps/pose_viewer:matcher_test
+      - name: Check C++, Python, and Starlark formatting
+        run: bazel test --lockfile_mode=error --test_output=errors //:format.check
+
+  application-build:
+    name: Build all applications
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Free disk space for Bazel toolchains
+        run: |
+          for path in /usr/share/dotnet /opt/ghc \
+            /usr/local/share/powershell /usr/local/share/chromium \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
+            if [[ -d "$path" ]]; then
+              sudo rm -rf "$path"
+            fi
+          done
+          sudo apt-get clean
+          df -h /
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
+      - name: Build camera, estimator, and viewer
+        run: bazel build --lockfile_mode=error --config=host //apps/camera_provider //apps/pose_estimator //apps/pose_viewer
+
+  standalone-lola-restart:
+    name: Standalone LoLa restart
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Free disk space for Bazel toolchains
+        run: |
+          for path in /usr/share/dotnet /opt/ghc \
+            /usr/local/share/powershell /usr/local/share/chromium \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
+            if [[ -d "$path" ]]; then
+              sudo rm -rf "$path"
+            fi
+          done
+          sudo apt-get clean
+          df -h /
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
+      - name: Run provider SIGKILL and LoLa reconnection test
+        run: bazel test --lockfile_mode=error --config=host --test_output=errors //tests:native_restart
+
+  lifecycle-managed-recovery:
+    name: Lifecycle managed recovery
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Free disk space for Bazel toolchains
+        run: |
+          for path in /usr/share/dotnet /opt/ghc \
+            /usr/local/share/powershell /usr/local/share/chromium \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
+            if [[ -d "$path" ]]; then
+              sudo rm -rf "$path"
+            fi
+          done
+          sudo apt-get clean
+          df -h /
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
+      - name: Build lifecycle bundle
+        run: bazel build --lockfile_mode=error --config=host //deploy/lifecycle:bundle
+      - name: Run managed lifecycle and bounded initialization recovery
+        run: sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar

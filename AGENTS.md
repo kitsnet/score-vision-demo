@@ -17,3 +17,10 @@ Read the [quick start](README.md) for the runnable demo and the [architecture](d
 - Keep shared event contracts and service types in `interfaces/`. This package has no project dependencies.
 - Use `libs/application/` for process helpers and frame timing, `libs/transport/` for LoLa adapters, `libs/image/` for NV12 utilities, and `libs/synthetic_scene/` for generated frames and poses. Shared libraries may use interfaces and other libraries they need. Keep reusable libraries independent of application code.
 - Keep headers beside their implementation and include them by repository-root-relative path. Define focused Bazel targets with explicit dependencies and restrict visibility to intended consumers.
+- Work on a dedicated branch from `main`, keep changes scoped to one logical task, run relevant tests before opening a PR, and target PRs at `main`. Do not merge without maintainer approval or bypass failing CI checks.
+
+## Pull request validation
+
+- Keep Linux CI unprivileged on all PRs to `main`. Run QNX automatically for same-repository PRs. For a fork PR, wait for a maintainer to review its exact head and dispatch QNX from `main`.
+- Test GitHub's prospective merge commit. Require the four Linux checks and `qnx/validation` on the current candidate before merging. Status jobs use trusted metadata and run without a source checkout. Keep status-writing permissions and QNX credentials out of the same job.
+- Follow the [contribution guide](CONTRIBUTING.md) for dispatch, retries and required branch protection. Keep routine CI pre-merge and retain manual regression runs.

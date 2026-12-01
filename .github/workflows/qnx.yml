@@ -1,0 +1,296 @@
+name: QNX CI
+
+on:
+  pull_request:
+    branches: [main]
+  # For forks, this event only publishes a pending status using the base workflow.
+  pull_request_target:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: External PR number (leave blank for a main regression run)
+        type: string
+      commit_sha:
+        description: Full reviewed PR head SHA (leave blank for a main regression run)
+        type: string
+
+concurrency:
+  group: >-
+    qnx-${{ github.event_name }}-${{
+      github.event.pull_request.number ||
+      ((inputs.pr_number || inputs.commit_sha) && format('pr-{0}-head-{1}', inputs.pr_number, inputs.commit_sha)) ||
+      format('regression-{0}', github.ref)
+    }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  resolve:
+    name: Resolve QNX validation target
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id) ||
+      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.id != github.event.repository.id)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      mode: ${{ steps.target.outputs.mode }}
+      pr_number: ${{ steps.target.outputs.pr_number }}
+      head: ${{ steps.target.outputs.head }}
+      base: ${{ steps.target.outputs.base }}
+      commit: ${{ steps.target.outputs.commit }}
+    steps:
+      - name: Verify the PR and pin its test merge commit
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch)
+              [[ "$GITHUB_REF" == refs/heads/main ]] || fail "Dispatch QNX CI from main."
+              if [[ -z "$PR_NUMBER" && -z "$HEAD_SHA" ]]; then
+                printf 'mode=regression\ncommit=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              mode=validate
+              ;;
+            pull_request) mode=validate ;;
+            pull_request_target) mode=await-review ;;
+          esac
+
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || fail "Supply a positive PR number."
+          HEAD_SHA=${HEAD_SHA,,}
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "Supply the full reviewed PR head SHA."
+          repo="repos/$GITHUB_REPOSITORY"
+
+          # GitHub may compute mergeability asynchronously after GET /pulls/{number}.
+          for attempt in {1..12}; do
+            pr=$(gh api "$repo/pulls/$PR_NUMBER") || fail "Could not read the PR from GitHub."
+            jq -e --arg repo "$GITHUB_REPOSITORY_ID" '
+              .state == "open" and .base.ref == "main" and (.base.repo.id | tostring) == $repo
+            ' <<< "$pr" >/dev/null || fail "The PR must be open and target main in this repository."
+            [[ $(jq -r '.head.sha' <<< "$pr") == "$HEAD_SHA" ]] ||
+              fail "The PR head changed. Review the current head SHA before validating again."
+            head_repo=$(jq -r '.head.repo.id' <<< "$pr")
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              [[ "$head_repo" == "$GITHUB_REPOSITORY_ID" ]] || fail "Automatic QNX validation requires an internal PR."
+            else
+              [[ "$head_repo" != null && "$head_repo" != "$GITHUB_REPOSITORY_ID" ]] ||
+                fail "This validation path requires a PR from a fork."
+            fi
+
+            mergeable=$(jq -r '.mergeable' <<< "$pr")
+            [[ "$mergeable" != false ]] || fail "GitHub cannot merge this PR. Resolve the conflicts and try again."
+            merge=$(jq -r '.merge_commit_sha' <<< "$pr")
+            if [[ "$mergeable" == true && "$merge" =~ ^[0-9a-f]{40}$ ]]; then
+              base=$(gh api "$repo/git/ref/heads/main" --jq .object.sha)
+              if merge_ref=$(gh api "$repo/git/ref/pull/$PR_NUMBER/merge" --jq .object.sha) &&
+                 [[ "$merge_ref" == "$merge" ]]; then
+                parents=$(gh api "$repo/git/commits/$merge" --jq '[.parents[].sha] | join(" ")')
+                if [[ "$parents" == "$base $HEAD_SHA" ]]; then
+                  if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_SHA" != "$merge" ]]; then
+                    fail "The PR event's merge commit was superseded. Run CI for the current PR revision."
+                  fi
+                  printf 'mode=%s\npr_number=%s\nhead=%s\nbase=%s\ncommit=%s\n' \
+                    "$mode" "$PR_NUMBER" "$HEAD_SHA" "$base" "$merge" >> "$GITHUB_OUTPUT"
+                  printf 'PR #%s merge candidate %s (main %s, head %s)\n' "$PR_NUMBER" "$merge" "$base" "$HEAD_SHA"
+                  exit 0
+                fi
+              fi
+            fi
+            if [[ "$attempt" != 12 ]]; then sleep 5; fi
+          done
+          fail "GitHub did not provide a verifiable merge commit for this head and current main."
+
+  pending:
+    name: Publish pending QNX status
+    needs: resolve
+    if: needs.resolve.outputs.pr_number != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    concurrency:
+      group: qnx-status-${{ needs.resolve.outputs.commit }}
+      cancel-in-progress: false
+    steps:
+      - name: Mark this merge candidate pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ needs.resolve.outputs.mode }}
+          MERGE_SHA: ${{ needs.resolve.outputs.commit }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          description="QNX validation in progress"
+          if [[ "$MODE" == await-review ]]; then
+            # A late fork announcement must preserve any result already recorded for this SHA.
+            existing=$(gh api --paginate "$repo/commits/$MERGE_SHA/status" \
+              --jq '.statuses[] | select(.context == "qnx/validation") | .state')
+            if [[ -n "$existing" ]]; then exit 0; fi
+            description="Awaiting maintainer QNX validation of the reviewed fork revision"
+          fi
+          gh api --method POST "$repo/statuses/$MERGE_SHA" --silent \
+            -f context=qnx/validation -f state=pending -f description="$description" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+
+  qnx-validation:
+    name: QNX x86_64 integration and AArch64 build
+    needs: [resolve, pending]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      github.event_name != 'pull_request_target' &&
+      (needs.resolve.outputs.mode == 'regression' ||
+       (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    environment: ci
+    timeout-minutes: 180
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+          persist-credentials: false
+      - name: Free disk space for QNX toolchains
+        run: |
+          for path in /usr/share/dotnet /opt/ghc \
+            /usr/local/share/powershell /usr/local/share/chromium \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
+            if [[ -d "$path" ]]; then
+              sudo rm -rf "$path"
+            fi
+          done
+          sudo apt-get clean
+          df -h /
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
+      - name: Install QEMU and networking utilities
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            iproute2 iputils-ping openssh-client qemu-system-x86 qemu-utils util-linux
+      - name: Enable KVM acceleration
+        run: |
+          if [[ -c /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+              | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle
+
+            ls -l /dev/kvm
+          fi
+
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM device is accessible."
+          else
+            echo "::warning::KVM unavailable; retaining TCG fallback."
+          fi
+      - name: Configure and verify user namespaces
+        run: |
+          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+          unshare --user --map-root-user --net -- sh -ec '
+            ip link set lo up
+            ip addr show lo
+          '
+      - name: Prepare optional Bazel distribution directory
+        run: mkdir -p "${RUNNER_TEMP}/qnx-distdir"
+      - name: Set up QNX client license and download authentication
+        uses: eclipse-score/cicd-actions/setup-qnx-sdp@92604d910af1122f9df441d94138759c8255ffaf # reviewed commit on main, 2026-12-01
+        with:
+          qnx-license: ${{ secrets.SCORE_QNX_LICENSE }}
+          qnx-license-dir: /opt/score_qnx/license
+          qnx-user: ${{ secrets.SCORE_QNX_USER }}
+          qnx-password: ${{ secrets.SCORE_QNX_PASSWORD }}
+          qnx-credential-helper: third_party/qnx_credential_helper.py
+          # QNX Everywhere client licenses do not use a floating license server.
+      - name: Run QNX x86_64 LoLa integration tests
+        run: >-
+          bazel test --lockfile_mode=error --config=itf-qnx-x86_64
+          --local_test_jobs=1 --distdir="${RUNNER_TEMP}/qnx-distdir"
+          --test_output=all
+          //tests/qnx:restart
+          //tests/qnx:lifecycle
+          //tests/qnx:lifecycle_init_failure
+      - name: Cross-build QNX AArch64 deployment payload
+        run: >-
+          bazel build --lockfile_mode=error --config=qnx-aarch64
+          --distdir="${RUNNER_TEMP}/qnx-distdir"
+          //deploy/lifecycle:qnx_binaries
+          //deploy/lifecycle:qnx_config
+
+  report:
+    name: Report QNX validation
+    needs: [resolve, pending, qnx-validation]
+    if: >-
+      !cancelled() && needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success' &&
+      (needs.qnx-validation.result == 'success' || needs.qnx-validation.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    concurrency:
+      group: qnx-status-${{ needs.resolve.outputs.commit }}
+      cancel-in-progress: false
+    steps:
+      - name: Publish the result for the current merge candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+          BASE_SHA: ${{ needs.resolve.outputs.base }}
+          MERGE_SHA: ${{ needs.resolve.outputs.commit }}
+          VALIDATION_RESULT: ${{ needs.qnx-validation.result }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+
+          owner=$(gh api --paginate "$repo/commits/$MERGE_SHA/status" \
+            --jq '.statuses[] | select(.context == "qnx/validation" and .state == "pending") | .target_url')
+          if [[ "$owner" != "$run_url" ]]; then
+            echo "::error::This attempt no longer owns the pending QNX status. If retrying, re-run all jobs."
+            exit 1
+          fi
+
+          pr=$(gh api "$repo/pulls/$PR_NUMBER")
+          base=$(gh api "$repo/git/ref/heads/main" --jq .object.sha)
+          merge=$(gh api "$repo/git/ref/pull/$PR_NUMBER/merge" --jq .object.sha)
+          if [[ "$BASE_SHA" != "$base" || "$MERGE_SHA" != "$merge" ]] ||
+             ! jq -e --arg head "$HEAD_SHA" --arg merge "$MERGE_SHA" '
+               .state == "open" and .base.ref == "main" and .head.sha == $head and
+               .mergeable == true and .merge_commit_sha == $merge
+             ' <<< "$pr" >/dev/null; then
+            echo "::error::The tested merge candidate is no longer current. Validate the new candidate."
+            exit 1
+          fi
+
+          if [[ "$VALIDATION_RESULT" == success ]]; then
+            description="QNX x86_64 integration and AArch64 build passed"
+          else
+            description="QNX x86_64 integration or AArch64 build failed"
+          fi
+          gh api --method POST "$repo/statuses/$MERGE_SHA" --silent \
+            -f context=qnx/validation -f state="$VALIDATION_RESULT" \
+            -f description="$description" -f target_url="$run_url"

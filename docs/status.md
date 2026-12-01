@@ -132,6 +132,21 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 - **Raspberry Pi 5.** Cross-build and deploy to QNX 8 on AArch64. Verify Camera Module 3 image layout, strides and capture timestamps, then add QNX Screen output.
 - **Inference.** Verify the full pipeline on the Pi. Measure latency, memory, and detection quality on footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.
-- **CI.** The Linux workflow defines Bazel unit checks, Python and Starlark formatting checks, a lifecycle bundle build, and native LoLa restart and lifecycle scenarios. GitHub-hosted execution of the updated workflow remains to be verified.
+- **CI.** Verify reviewed fork dispatch and merge enforcement after the workflows reach `main` and the repository plan supports branch protection.
+
+## Pull request and CI workflow
+
+| GitHub-hosted workflow | Transport | Verification before the trigger change |
+| --- | --- | --- |
+| Linux x86_64 | Typed `mw::com` over LoLa for integration | Matcher and formatting, all application builds, standalone LoLa restart, and managed lifecycle recovery passed. [Linux run](https://github.com/kitsnet/score-vision-demo/actions/runs/46685351804) |
+| Licensed QNX 8 x86_64 QEMU / ITF with KVM | Typed `mw::com` over LoLa | Runner license and SDK provisioning, standalone LoLa restart, normal lifecycle recovery and bounded initialization failure passed. The same run cross-built the AArch64 lifecycle binaries and compiled configuration. [QNX run](https://github.com/kitsnet/score-vision-demo/actions/runs/46706742789) |
+
+An intermittent Launch Manager shutdown abort was previously observed under TCG. The existing assertion that Launch Manager exits successfully on shutdown remains in the test. The QNX SDP, S-CORE modules and lockfile pins remain in use.
+
+Linux and internal QNX validation now run before merge. Fork PRs use a maintainer-dispatched QNX run from `main`. The required `qnx/validation` commit status applies to the tested prospective merge SHA. Both workflows still allow manual regression runs. [Test configuration](testing.md#github-actions-qnx-ci) · [Owner setup and rollout](../CONTRIBUTING.md#owner-setup-for-branch-protection)
+
+On the first internal PR run after the trigger change, Actions resolved the prospective merge SHA and published `qnx/validation` as pending there. The SDK download connection timed out before the build and tests. The reporting job published failure on the same merge SHA. [QNX PR run, first attempt](https://github.com/kitsnet/score-vision-demo/actions/runs/46719299559/attempts/1)
+
+GitHub returned HTTP 403 for the `main` branch-protection endpoint on the current private repository plan. Private fork PR workflows are currently disabled, with secret forwarding and write tokens also disabled. The fork workflow and merge enforcement need hosted verification after rollout and owner configuration.
 
 The demo has no production safety qualification.

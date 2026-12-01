@@ -1,0 +1,74 @@
+# Contributing
+
+1. Start from the latest `main` and make one logical change on a dedicated branch.
+2. Keep the change scoped to that task and preserve unrelated work.
+3. Run the relevant Bazel tests and formatting checks locally. Record the commands and actual results in the pull request.
+4. Open a pull request against `main` using the checklist in the pull request template.
+5. Wait for the four Linux checks and `qnx/validation` to pass for the current merge candidate. The maintainer reviews the PR before merging.
+
+## Pre-merge CI
+
+| Event | Linux CI | QNX CI |
+| --- | --- | --- |
+| Push to a branch without an open PR | — | — |
+| Open, reopen, or push to a same-repository PR against `main` | Automatic | Automatic |
+| Open, reopen, or push to a fork PR against `main` | Automatic, subject to GitHub's fork workflow approval policy | Pending maintainer validation |
+| Merge into `main` | — | — |
+| Manual regression | Available on a selected branch | Available on `main`, with both inputs blank |
+
+PR validation tests GitHub's prospective merge commit. `qnx/validation` is a commit status on that SHA. Pending means validation is running, waiting for a maintainer, or stopped before publishing a result. Failure links to a QNX run that failed. Success means the x86_64 QEMU tests and AArch64 cross-build passed for that candidate. A skipped QNX job or a manual regression run cannot satisfy the gate.
+
+A new PR head or a new revision of `main` changes the merge candidate. Update the PR branch with current `main` when GitHub reports it is behind, then let Linux and internal QNX CI run for the new head. For a fork, review the new head before dispatching QNX again. If a candidate is missing because the PR has conflicts, resolve them first. If you retarget an existing PR to `main`, reopen it or push an update to trigger CI.
+
+## Maintainer validation of fork PRs
+
+1. Review the exact PR head you intend to run. Copy its full SHA from the PR's **Commits** tab or get it with `gh pr view 42 --json headRefOid --jq .headRefOid`. Confirm that the SHA belongs to the revision you reviewed before dispatching.
+2. In GitHub, open **Actions → QNX CI → Run workflow**, select **main**, enter the PR number and reviewed SHA, and select **Run workflow**. The workflow verifies the current PR head and main revision through GitHub's API, then checks out the pinned merge candidate in the QNX job.
+3. Follow the run linked from `qnx/validation`. If the reviewed SHA is stale, review the new revision. For a transient failure on the same candidate, dispatch again with the same inputs. For internal QNX failures, choose **Re-run all jobs** so the new attempt publishes its own pending status. Linux jobs can be retried with **Re-run failed jobs** while their original candidate is current.
+
+```bash
+gh workflow run qnx.yml --ref main \
+    -f pr_number=42 \
+    -f commit_sha="$REVIEWED_SHA"
+```
+
+For an ordinary QNX regression, select `main` and leave both fields blank, or run `gh workflow run qnx.yml --ref main`.
+
+## Credentials and trust
+
+Write access to the repository is part of the CI trust boundary. Internal PR workflow definitions come from the PR merge commit. Restrict write access to people trusted with the QNX credentials and status gate. Keep fork PR workflows read-only and keep secret forwarding to fork PR workflows disabled in the repository and organization Actions settings.
+
+To run Linux CI for fork PRs while the repository is private, enable **Run workflows from fork pull requests** in **Settings → Actions → General** where supported. Leave **Send write tokens to workflows from pull requests** and **Send secrets and variables to workflows from pull requests** disabled. For public forks, GitHub may require an initial Actions approval depending on the repository policy. [GitHub fork workflow settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#enabling-workflows-for-forks-of-private-repositories)
+
+Dispatching a fork PR for QNX means the maintainer trusts the exact revision to run with licensed resources and download credentials. Review the full change. Bazel repository and build rules, test scripts, compiler wrappers, and dependencies can all run commands or read the execution environment. Reviewing workflow YAML alone is insufficient. Environment approval controls when a job receives secrets and provides no runtime isolation.
+
+Keep the three QNX credentials in the `ci` Actions environment only.
+
+| Secret | Value |
+| --- | --- |
+| `SCORE_QNX_LICENSE` | Base64-encoded QNX client license file contents |
+| `SCORE_QNX_USER` | myQNX SDK download account |
+| `SCORE_QNX_PASSWORD` | myQNX SDK download password |
+
+Only the QNX build and test job uses that environment. The pinned setup action provisions the license and authentication immediately before the Bazel steps. Both Bazel invocations can use the credential helper when downloading the pinned SDK. Keep license files, credentials, the SDK archive, and proprietary build contents out of logs, artifacts and Actions caches. [QNX test configuration](docs/testing.md#github-actions-qnx-ci)
+
+For a public repository, consider selected deployment refs `main` and `refs/pull/*/merge` for `ci` where supported. The latter is needed for automatic internal PR runs and also matches fork merge refs, so GitHub's fork secret restriction remains essential. Required environment reviewers can add a checkpoint, but they would also hold internal QNX runs for approval. Keep reviewers optional while internal validation must run automatically, and keep the maintainer review before a manual fork dispatch. [GitHub environment rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags)
+
+## Owner setup for branch protection
+
+In **Settings → Branches**, add a protection rule for `main` when the repository plan supports enforcement. A ruleset with the equivalent requirements is also suitable.
+
+- Enable **Require a pull request before merging** with zero required approving reviews while the project has one human maintainer.
+- Enable **Require status checks to pass before merging** and **Require branches to be up to date before merging**. Select **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, **Lifecycle managed recovery**, and **qnx/validation**. Select GitHub Actions as the expected source where GitHub offers it. Keep the QNX build job out of the required check list.
+- Keep force pushes and branch deletions disallowed. Enable **Do not allow bypassing the above settings** or keep the ruleset bypass list empty.
+- Under **Settings → General → Pull Requests**, enable **Allow squash merging**.
+
+GitHub can evaluate statuses on the prospective merge commit and falls back to the head when the merge commit has no status. This project publishes `qnx/validation` only on the tested merge SHA, so a head or base update needs a fresh result. The native Linux checks are listed on the PR head by the API, even though the jobs test the merge candidate. The head-only view from `gh pr checks` may omit the QNX status. To inspect that status directly, run the following from the repository. [GitHub required status semantics](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)
+
+```bash
+merge_sha=$(gh api 'repos/{owner}/{repo}/git/ref/pull/42/merge' --jq '.object.sha')
+gh api "repos/{owner}/{repo}/commits/$merge_sha/status" \
+    --jq '.statuses[] | select(.context == "qnx/validation")'
+```
+
+For the first rollout, the maintainer should review and verify the introductory PR with its available checks before squash merging it. GitHub requires the workflow on the default branch for manual dispatch and the trusted fork announcement. After rollout, exercise a disposable fork PR against `main` without merging it. Confirm Linux runs, QNX waits, a stale SHA fails, and a reviewed dispatch posts `qnx/validation` on the same SHA as `refs/pull/<number>/merge`. Once the contexts have recent successful runs, enable the required checks and verify that the merge box blocks pending or stale candidates and accepts a current candidate with all five checks green. [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)

@@ -94,3 +94,5 @@ For matcher unit tests, Docker and QNX integration tests, and formatting command
 Each process has its own package under `apps/`. The Camera and Pose contracts live in `interfaces/`. Shared application support, transport adapters, NV12 conversion, and the synthetic scene live in `libs/`. The managed deployment and manifest preparation live in `deploy/lifecycle/`.
 
 Licensed under [Apache 2.0](LICENSE).
+
+See [contributor instructions](CONTRIBUTING.md) for the branch and pull request workflow and the maintainer-only QNX CI setup.

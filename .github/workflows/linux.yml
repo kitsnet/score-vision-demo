@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Free disk space for Bazel toolchains
         run: |
-          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+          for path in /usr/share/dotnet /opt/ghc \
             /usr/local/share/powershell /usr/local/share/chromium \
             /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
             if [[ -d "$path" ]]; then
@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Free disk space for Bazel toolchains
         run: |
-          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+          for path in /usr/share/dotnet /opt/ghc \
             /usr/local/share/powershell /usr/local/share/chromium \
             /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
             if [[ -d "$path" ]]; then
@@ -64,7 +64,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Free disk space for Bazel toolchains
         run: |
-          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+          for path in /usr/share/dotnet /opt/ghc \
             /usr/local/share/powershell /usr/local/share/chromium \
             /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
             if [[ -d "$path" ]]; then
@@ -86,7 +86,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Free disk space for Bazel toolchains
         run: |
-          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+          for path in /usr/share/dotnet /opt/ghc \
             /usr/local/share/powershell /usr/local/share/chromium \
             /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
             if [[ -d "$path" ]]; then

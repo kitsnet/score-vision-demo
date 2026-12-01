@@ -2,7 +2,9 @@ name: QNX CI
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - ci/qnx-and-pr-workflow
   workflow_dispatch:
 
 permissions:
@@ -36,13 +38,33 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
             iproute2 iputils-ping openssh-client qemu-system-x86 qemu-utils util-linux
-      - name: Check KVM access and retain TCG fallback
+      - name: Enable KVM acceleration
         run: |
-          if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
-            echo "KVM is available and readable/writable by the runner."
-          else
-            echo "KVM is unavailable or not permitted; QEMU will use its TCG fallback."
+          if [[ -c /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+              | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle
+
+            ls -l /dev/kvm
           fi
+
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM device is accessible."
+          else
+            echo "::warning::KVM unavailable; retaining TCG fallback."
+          fi
+      - name: Configure and verify user namespaces
+        run: |
+          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+          unshare --user --map-root-user --net -- sh -ec '
+            ip link set lo up
+            ip addr show lo
+          '
       - name: Set up QNX client license and download authentication
         uses: eclipse-score/cicd-actions/setup-qnx-sdp@92604d910af1122f9df441d94138759c8255ffaf # reviewed commit on main, 2026-12-01
         with:

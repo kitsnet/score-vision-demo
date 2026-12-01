@@ -9,30 +9,34 @@ cd "$runtime"
 ln -s "$deployment/etc" etc
 ulimit -c 0
 
+publish_exit() {
+    mv launch_manager.exit.tmp launch_manager.exit
+    printf 'VISION_BOOT Launch Manager exited with status %s\n' "$(cat launch_manager.exit)" >&3
+}
+
 run_manager() {
-    "$deployment/bin/launch_manager" -c "$deployment/etc/launch_manager_config.bin" </dev/null &
+    "$deployment/bin/launch_manager" -c "$deployment/etc/launch_manager_config.bin" </dev/null 3>&- &
     pid=$!
     printf '%s\n' "$pid" > launch_manager.pid.tmp
     mv launch_manager.pid.tmp launch_manager.pid
     if wait "$pid"; then
-        status=0
+        printf '0\n' > launch_manager.exit.tmp
     else
-        status=$?
+        printf '%s\n' "$?" > launch_manager.exit.tmp
+        # A surviving child can still hold the log pipe after a manager failure.
+        publish_exit
     fi
-    printf '%s\n' "$status" > launch_manager.exit.tmp
 }
 
 (
-    if run_manager 2>&1 | "$deployment/bin/bounded_log"; then
-        mv launch_manager.exit.tmp launch_manager.exit
-        echo "VISION_BOOT Launch Manager exited with status $(cat launch_manager.exit)"
-    else
+    if ! run_manager 2>&1 | "$deployment/bin/bounded_log" 3>&-; then
         echo "VISION_BOOT lifecycle log writer failed" >&2
-        if [ -f launch_manager.exit.tmp ]; then
-            mv launch_manager.exit.tmp launch_manager.exit
-        fi
     fi
-) </dev/null 2>&1 &
+    # On a clean exit, finish draining the shutdown diagnostics before reporting.
+    if [ -f launch_manager.exit.tmp ]; then
+        publish_exit
+    fi
+) </dev/null 3>&1 2>&1 &
 
 waitfor "$runtime/launch_manager.pid" 120
 echo "VISION_BOOT launch_manager pid=$(cat launch_manager.pid)"

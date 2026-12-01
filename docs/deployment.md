@@ -56,6 +56,6 @@ ssh -p 2222 root@127.0.0.1
 scp -P 2222 root@127.0.0.1:/var/score-vision/latest.ppm ./latest.ppm
 ```
 
-Launch Manager owns application shutdown. The development wrapper records its actual wait status and reports it on serial. QNX platform messages are available separately from the application console logs through `slog2info`. The deployment disables application core dumps to keep volatile usage bounded.
+Launch Manager owns application shutdown. The boot wrapper records its actual wait status and reports it on serial. On failure it publishes the status immediately, even if a surviving child still holds the log pipe open. On a clean exit it drains the shutdown log first. QNX platform messages are available through `slog2info`. The deployment disables application core dumps to keep volatile usage bounded.
 
 The autonomous ITF test uses the same IFS as the direct launcher. It connects after boot to inspect the running system, issue control requests, and inject faults. The separate standalone and manually started lifecycle tests continue to use their existing fixture images and per-run service IDs. [Test commands](testing.md#autonomous-boot) · [Verification status](status.md)

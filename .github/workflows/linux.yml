@@ -16,6 +16,17 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Free disk space for Bazel toolchains
+        run: |
+          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /usr/local/share/powershell /usr/local/share/chromium \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
+            if [[ -d "$path" ]]; then
+              sudo rm -rf "$path"
+            fi
+          done
+          sudo apt-get clean
+          df -h /
       - name: Set up Bazel
         uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
       - name: Run matcher unit tests
@@ -29,6 +40,17 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Free disk space for Bazel toolchains
+        run: |
+          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /usr/local/share/powershell /usr/local/share/chromium \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
+            if [[ -d "$path" ]]; then
+              sudo rm -rf "$path"
+            fi
+          done
+          sudo apt-get clean
+          df -h /
       - name: Set up Bazel
         uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
       - name: Build camera, estimator, and viewer
@@ -40,6 +62,17 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Free disk space for Bazel toolchains
+        run: |
+          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /usr/local/share/powershell /usr/local/share/chromium \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
+            if [[ -d "$path" ]]; then
+              sudo rm -rf "$path"
+            fi
+          done
+          sudo apt-get clean
+          df -h /
       - name: Set up Bazel
         uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
       - name: Run provider SIGKILL and LoLa reconnection test
@@ -51,6 +84,17 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Free disk space for Bazel toolchains
+        run: |
+          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /usr/local/share/powershell /usr/local/share/chromium \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
+            if [[ -d "$path" ]]; then
+              sudo rm -rf "$path"
+            fi
+          done
+          sudo apt-get clean
+          df -h /
       - name: Set up Bazel
         uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
       - name: Build lifecycle bundle

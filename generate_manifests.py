@@ -15,15 +15,17 @@ APPLICATION_IDS = {
 }
 
 
-def role_manifests(template, uid):
+def role_manifests(template, uid, *, service_ids=None):
     """Yield (role, JSON) pairs sharing service IDs and using distinct application IDs."""
     deployment = json.loads(template.read_text())
     services = deployment["serviceTypes"]
-    base_id = 60000 + secrets.randbelow(5001 - len(services))
-    for index, service in enumerate(services):
+    if service_ids is None:
+        base_id = 60000 + secrets.randbelow(5001 - len(services))
+        service_ids = {service["serviceTypeName"]: base_id + index for index, service in enumerate(services)}
+    for service in services:
         for binding in service["bindings"]:
             if binding["binding"] == "SHM":
-                binding["serviceId"] = base_id + index
+                binding["serviceId"] = service_ids[service["serviceTypeName"]]
     for service in deployment["serviceInstances"]:
         for instance in service["instances"]:
             instance["allowedConsumer"] = {"QM": [uid]}

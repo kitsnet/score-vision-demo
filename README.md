@@ -6,6 +6,17 @@ The three programs build with Bazel and communicate through S-CORE’s typed `mw
 
 ![Viewer output showing the synthetic target with its green 17-keypoint pose](docs/viewer-output.png)
 
+## Boot the QNX 8 x86_64 deployment
+
+Build the IFS with the licensed QNX SDK and boot it directly in QEMU. The guest starts Launch Manager and reaches **FullVision** with synthetic NV12, dummy inference and PPM rendering.
+
+```sh
+bazel build --lockfile_mode=error --config=qnx-x86_64 //deploy/qnx:image
+./deploy/qnx/run_qemu.sh bazel-bin/deploy/qnx/vision_deployment_x86_64.ifs
+```
+
+The launcher opens the serial console with networking disabled. See the [deployment guide](docs/deployment.md) for SDK setup, development-only SSH, Run Target control and retrieving the rendered image.
+
 ## Run with Launch Manager on Linux
 
 The lifecycle demo starts in **FullVision** with synthetic NV12 video and dummy poses. The bundle contains Launch Manager, the three vision applications, the State Manager, and the compiled Run Target configuration. The preparation step creates role manifests for this session. Use an x86_64 Linux host with Python 3, a C++17 compiler and Bazelisk.

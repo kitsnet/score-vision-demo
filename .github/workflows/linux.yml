@@ -34,8 +34,10 @@ jobs:
           df -h /
       - name: Set up Bazel
         uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
-      - name: Run matcher unit tests
-        run: bazel test --lockfile_mode=error --test_output=errors //apps/pose_viewer:matcher_test
+      - name: Run matcher and manifest unit tests
+        run: >-
+          bazel test --lockfile_mode=error --test_output=errors
+          //apps/pose_viewer:matcher_test //deploy/lifecycle:manifest_test
       - name: Check C++, Python, and Starlark formatting
         run: bazel test --lockfile_mode=error --test_output=errors //:format.check
 

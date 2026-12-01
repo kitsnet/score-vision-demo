@@ -1,5 +1,17 @@
 # Verification status
 
+## Autonomous QNX 8 x86_64 deployment · 1 December 2026
+
+The Bazel IFS is approximately 70.7 MiB. Direct QEMU boot with KVM and TCG and guest networking disabled reached FullVision, produced the 921,615-byte PPM, and shut down Launch Manager with status zero. An in-guest KVM reboot of the same IFS recreated volatile state and reached FullVision again. Development SFTP retrieved the PPM with the green overlay through a loopback-only socket. [Deployment guide](deployment.md)
+
+The autonomous KVM ITF test used typed `mw::com` over genuine LoLa shared memory. It observed Launch Manager starting before SSH, verified the parentage and readiness of all four components, matched the rendered overlay against Camera and Pose records, and exercised two estimator kills, camera and viewer recovery, RawVision and FullVision transitions, and graceful shutdown. The estimator recovered with a new PID and epoch. The camera and viewer kept their PIDs, and the viewer kept its LoLa subscriptions. [Autonomous integration test](testing.md#autonomous-boot)
+
+The autonomous TCG ITF run passed the same recovery, transition and shutdown checks. An earlier run reached the boot PID but exceeded the pinned ITF preflight's five-second SSH connection timeout while the workload was active. The autonomous test now waits for the SSH startup marker on serial and gives authentication a longer connection budget. A separate direct TCG shutdown trial produced no exit status within 120 host seconds. A forced Launch Manager SIGKILL confirmed that surviving children could keep the log pipe open and delay reporting. The wrapper now publishes abnormal exits immediately, and a KVM probe observed status 137 in the runtime file and on serial before the children closed the pipe.
+
+In the direct KVM sample, readiness and the first overlay were observed at 4.4 and 4.6 host seconds after QEMU launch. The reboot sample took 4.0 and 4.2 seconds. A direct TCG run during a parallel build reached those observations at 65.7 and 71.4 host seconds. ITF observed restored overlays about 15.3 host seconds after each estimator SIGKILL with KVM and 4.5–4.7 seconds with TCG, including polling and SSH. The recovery timer is 15 guest seconds, and the guest clock can advance faster under TCG. The normal QNX6 filesystem sample used about 2.9 MiB of 32 MiB. A separate QNX6 probe verified log rotation at the 8 MiB limit.
+
+The existing QNX standalone restart and manually started Lifecycle cases passed with KVM and LoLa, including bounded initialization failure. The AArch64 lifecycle binaries and compiled configuration cross-built with the pinned QNX SDP. The matcher, deterministic manifest test, C++, Python and Starlark formatting checks and native Linux standalone LoLa restart passed locally. Linux Docker with LoLa passed managed recovery, explicit transitions, bounded initialization failure and graceful shutdown.
+
 ## Bazel-only cleanup · 1 December 2026
 
 The viewer matcher unit test now runs under Bazel without middleware. All multiprocess integration tests use typed `mw::com` over LoLa. The standalone restart test is available both as a Bazel target and as a direct Python command. [Test guide](testing.md)
@@ -128,7 +140,7 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 
 ## Open work
 
-- **Standalone QNX image.** Stage the lifecycle payload with the QNX runtime libraries on the Pi 5 image. Start Launch Manager at boot with a writable working directory for the manifests and PPM, verify shared-memory and IPC setup, and repeat the recovery and shutdown scenarios on hardware.
+- **Hardware boot image.** Stage the lifecycle payload and required QNX runtime libraries on a board-specific image. Verify boot, discovery, writable state, IPC and the recovery and shutdown scenarios on hardware.
 - **Raspberry Pi 5.** Cross-build and deploy to QNX 8 on AArch64. Verify Camera Module 3 image layout, strides and capture timestamps, then add QNX Screen output.
 - **Inference.** Verify the full pipeline on the Pi. Measure latency, memory, and detection quality on footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.

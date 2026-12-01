@@ -268,21 +268,24 @@ class LifecycleScenario:
 
 def verify_lifecycle(target, directory, binaries, config, platform, *, initialization_failure=False):
     scenario = LifecycleScenario(target, directory, platform)
-    with running(scenario, binaries / "launch_manager", config):
+    scenario.start(binaries / "launch_manager", config)
+    with observed_lifecycle(scenario):
         if initialization_failure:
             scenario.initialization_failure()
         else:
-            overlay = scenario.initial_overlay()
-            for _ in range(2):
-                overlay = scenario.kill_and_recover(ESTIMATOR, overlay)
-            overlay = scenario.explicit_transition(binaries / STATE_MANAGER, overlay)
-            overlay = scenario.kill_and_recover(CAMERA, overlay)
-            scenario.kill_and_recover(VIEWER, overlay)
+            verify_recovery(scenario, binaries / STATE_MANAGER, scenario.initial_overlay())
+
+
+def verify_recovery(scenario, controller, overlay):
+    for _ in range(2):
+        overlay = scenario.kill_and_recover(ESTIMATOR, overlay)
+    overlay = scenario.explicit_transition(controller, overlay)
+    overlay = scenario.kill_and_recover(CAMERA, overlay)
+    scenario.kill_and_recover(VIEWER, overlay)
 
 
 @contextmanager
-def running(scenario, launch_manager, config):
-    scenario.start(launch_manager, config)
+def observed_lifecycle(scenario):
     verified = False
     try:
         yield

@@ -2,3 +2,8 @@ The QNX credential helper is from Eclipse Safe Open Vehicle Core.
 Project home: https://projects.eclipse.org/projects/automotive.score
 Source: https://github.com/eclipse-score/communication/blob/2b964fd93436b59839c017822fefbc9138083298/third_party/qnx_credential_helper.py
 License: Apache License, Version 2.0 (see ../LICENSE).
+
+The QNX x86_64 deployment IFS adapts the S-CORE Communication QEMU build
+file. The generated build file retains the upstream copyright and license.
+Source: https://github.com/eclipse-score/communication/blob/2b964fd93436b59839c017822fefbc9138083298/quality/integration_testing/environments/qnx8_qemu/init_x86_64.build
+License: Apache License, Version 2.0 (see ../LICENSE).

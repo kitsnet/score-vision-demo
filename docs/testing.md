@@ -2,12 +2,14 @@
 
 Run commands from the repository root.
 
-## Matcher unit test
+## Middleware-independent unit tests
 
 The viewer's matcher test covers video frame validation, frame matching, freshness and epoch changes with synthetic frames and poses. It runs without middleware, Launch Manager, QEMU or model files.
 
+The manifest test checks the actual build-time JSON outputs, service and application IDs, and the randomized mode used by independent test runs.
+
 ```sh
-bazel test --lockfile_mode=error //apps/pose_viewer:matcher_test
+bazel test --lockfile_mode=error //apps/pose_viewer:matcher_test //deploy/lifecycle:manifest_test
 ```
 
 ## Standalone LoLa recovery
@@ -87,6 +89,15 @@ ITF boots the guest and manages commands over SSH. The test packages the three a
 
 The QNX ITF config displays the test output on a pass so you can see QEMU fallback in the warning summary. If you see `failed to initialize kvm: Permission denied` after being added to the `kvm` group, start a fresh login session and check that `id -nG` lists `kvm`. Run `bazel shutdown` from the repository root to retire any server started before the group change. Then rerun with `--nocache_test_results` to see the new runtime. [Bazel client and server](https://bazel.build/run/client-server) · [Verified timing](status.md#qnx-restart-test-timing)
 
+### Autonomous boot
+
+```sh
+bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --local_test_jobs=1 \
+  //tests/qnx:deployment
+```
+
+This target boots the same IFS as the direct launcher. ITF observes the boot PID on serial before the SSH daemon starts, then allows extra time for SSH authentication under TCG while the pipeline is already running. It confirms the four acknowledged components are children of the booted manager and checks FullVision against the actual Camera and Pose records and rendered PPM. It exercises SIGKILL recovery and Run Target requests and checks the exit status recorded by the guest's boot wrapper after SIGTERM. The QNX standalone test starts individual processes in the upstream-based image. The manual lifecycle tests stage randomized manifests and explicitly start Launch Manager. [Direct boot and guest paths](deployment.md)
+
 To cross-build the lifecycle deployment payload for QNX 8 AArch64, use the same SDK setup with the AArch64 toolchain config.
 
 ```sh
@@ -95,7 +106,7 @@ bazel build --lockfile_mode=error --config=qnx-aarch64 //deploy/lifecycle:qnx_bi
 
 ## Linux CI
 
-The Linux workflow exposes four stable checks: **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, and **Lifecycle managed recovery**. They run the matcher test, C++, Python and Starlark formatting checks, all three application builds, the standalone provider SIGKILL/restart scenario, and Launch Manager recovery including bounded initialization failure. The managed step uses the runner's passwordless sudo to apply process credentials. The C++ format check runs through the full formatting target below, whose LLVM toolchain takes about 11 GiB of disk space after extraction.
+The Linux workflow exposes four stable checks: **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, and **Lifecycle managed recovery**. They run the matcher and manifest tests, C++, Python and Starlark formatting checks, all three application builds, the standalone provider SIGKILL/restart scenario, and Launch Manager recovery including bounded initialization failure. The managed step uses the runner's passwordless sudo to apply process credentials. The C++ format check runs through the full formatting target below, whose LLVM toolchain takes about 11 GiB of disk space after extraction.
 
 The four jobs run on GitHub's prospective merge commit for internal and fork PRs targeting `main`, subject to GitHub's fork workflow approval policy. They use a read-only contents token and no QNX credentials. A manual regression can build a selected branch. A merge to `main` does not trigger a new run.
 
@@ -111,7 +122,7 @@ The existing toolchain declarations in `MODULE.bazel` remain the only SDP versio
 
 Newer `score_bazel_cpp_toolchains` development versions have added QNX 8.0.5/8.0.6 package options distributed as private GitHub release assets, which require a separate GitHub package-read credential; their current integration guide also documents `score_qnx_sdp` for building a project-supplied SDP package. This PR keeps the existing 1.0.5 module and 8.0.4 QNX.com download path. Reevaluate the newer provisioning options during a dedicated toolchain upgrade, without storing the SDK in this repository or adding a private package repository.
 
-The QNX workflow installs QEMU and networking utilities, configures runner access to `/dev/kvm` and verifies unprivileged user and network namespaces. It runs the standalone LoLa restart, normal lifecycle recovery and bounded initialization-failure tests serially in QNX x86_64 QEMU guests with network namespace isolation. It then cross-builds the AArch64 lifecycle binaries and compiled configuration. QEMU can fall back to TCG when KVM is unavailable. An intermittent Launch Manager shutdown abort has been observed under TCG. The lifecycle tests still require a successful Launch Manager exit during shutdown. [Verification history](status.md#pull-request-and-ci-workflow)
+The QNX workflow installs QEMU and networking utilities, configures runner access to `/dev/kvm` and verifies unprivileged user and network namespaces. It runs the standalone LoLa restart, manual lifecycle recovery, bounded initialization failure and autonomous deployment tests serially in QNX x86_64 QEMU guests with network namespace isolation. It then cross-builds the AArch64 lifecycle binaries and compiled configuration. The autonomous IFS is a build input to the new test and stays on the runner. QEMU can fall back to TCG when KVM is unavailable. An intermittent Launch Manager shutdown abort has been observed under TCG. The lifecycle tests still require a successful Launch Manager exit during shutdown. [Verification history](status.md#pull-request-and-ci-workflow)
 
 Run `actionlint` from the repository root after changing workflow YAML.
 

@@ -1,0 +1,5 @@
+# Runtime state lives on the QNX6 RAM disk mounted by startup.sh.
+[type=link] /var/score-vision=/tmp_discovery/score-vision
+
+df
+shutdown

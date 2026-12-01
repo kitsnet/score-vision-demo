@@ -1,6 +1,6 @@
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("@score_lifecycle//:defs.bzl", "launch_manager_config")
 
 _BINARIES = [
@@ -9,6 +9,15 @@ _BINARIES = [
     "//apps/pose_viewer",
     "//apps/vision_state_manager",
     "@score_lifecycle//score/launch_manager:launch_manager",
+]
+
+_MANIFESTS = [
+    "manifests/camera_provider.json",
+    "manifests/mw_com_config.json",
+    "manifests/pose_estimator.json",
+    "manifests/pose_viewer.json",
+    "manifests/vision_control.json",
+    "manifests/vision_state_manager.json",
 ]
 
 genrule(
@@ -101,7 +110,10 @@ pkg_files(
     prefix = "/opt/score-vision/lifecycle/bin",
     strip_prefix = strip_prefix.files_only(),
     target_compatible_with = ["@platforms//os:qnx"],
-    visibility = ["//tests/qnx:__pkg__"],
+    visibility = [
+        "//deploy/qnx:__pkg__",
+        "//tests/qnx:__pkg__",
+    ],
 )
 
 pkg_files(
@@ -113,7 +125,53 @@ pkg_files(
     prefix = "/opt/score-vision/lifecycle/etc",
     strip_prefix = strip_prefix.files_only(),
     target_compatible_with = ["@platforms//os:qnx"],
-    visibility = ["//tests/qnx:__pkg__"],
+    visibility = [
+        "//deploy/qnx:__pkg__",
+        "//tests/qnx:__pkg__",
+    ],
+)
+
+genrule(
+    name = "deployment_manifests",
+    srcs = [
+        ":control_manifest_template",
+        "//:vision_manifest_template",
+    ],
+    outs = _MANIFESTS,
+    cmd = "$(execpath :generate_deployment_manifests) " +
+          "$(location //:vision_manifest_template) $(location :control_manifest_template) " +
+          "$(RULEDIR)/manifests",
+    tools = [":generate_deployment_manifests"],
+)
+
+pkg_files(
+    name = "qnx_manifests",
+    srcs = [":deployment_manifests"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/opt/score-vision/lifecycle/etc",
+    strip_prefix = strip_prefix.files_only(),
+    target_compatible_with = ["@platforms//os:qnx"],
+    visibility = ["//deploy/qnx:__pkg__"],
+)
+
+py_binary(
+    name = "generate_deployment_manifests",
+    srcs = ["generate_deployment_manifests.py"],
+    deps = [":prepare"],
+)
+
+py_test(
+    name = "manifest_test",
+    size = "small",
+    srcs = ["manifest_test.py"],
+    data = [
+        ":control_manifest_template",
+        ":deployment_manifests",
+    ],
+    deps = [
+        ":prepare",
+        "//:manifests",
+    ],
 )
 
 exports_files(

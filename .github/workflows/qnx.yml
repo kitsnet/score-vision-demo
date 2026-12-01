@@ -231,6 +231,7 @@ jobs:
           //tests/qnx:restart
           //tests/qnx:lifecycle
           //tests/qnx:lifecycle_init_failure
+          //tests/qnx:deployment
       - name: Cross-build QNX AArch64 deployment payload
         run: >-
           bazel build --lockfile_mode=error --config=qnx-aarch64

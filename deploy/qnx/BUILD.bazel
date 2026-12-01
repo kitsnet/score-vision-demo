@@ -1,0 +1,59 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
+load("@rules_python//python:defs.bzl", "py_binary")
+load("@score_rules_imagefs//rules/qnx:ifs.bzl", "qnx_ifs")
+
+_COMMUNICATION_QEMU = "@score_communication//quality/integration_testing/environments/qnx8_qemu"
+
+_QNX_X86_64 = [
+    "@platforms//cpu:x86_64",
+    "@platforms//os:qnx",
+]
+
+genrule(
+    name = "platform_init",
+    srcs = [_COMMUNICATION_QEMU + ":init_build"],
+    outs = ["init.build"],
+    cmd = "$(execpath :adapt_init) $(location " + _COMMUNICATION_QEMU + ":init_build) $@",
+    tools = [":adapt_init"],
+)
+
+py_binary(
+    name = "adapt_init",
+    srcs = ["x86_64/adapt_init.py"],
+    main = "x86_64/adapt_init.py",
+)
+
+cc_binary(
+    name = "bounded_log",
+    srcs = ["common/bounded_log.cpp"],
+    target_compatible_with = ["@platforms//os:qnx"],
+)
+
+pkg_files(
+    name = "startup",
+    srcs = [
+        "common/startup.sh",
+        ":bounded_log",
+    ],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/opt/score-vision/lifecycle/bin",
+    strip_prefix = strip_prefix.files_only(),
+)
+
+qnx_ifs(
+    name = "image",
+    srcs = [
+        ":startup",
+        "//deploy/lifecycle:qnx_binaries",
+        "//deploy/lifecycle:qnx_config",
+        "//deploy/lifecycle:qnx_manifests",
+        _COMMUNICATION_QEMU + ":qnx_config",
+    ],
+    out = "vision_deployment_x86_64.ifs",
+    build_file = ":platform_init",
+    extra_build_files = ["x86_64/deployment.build"],
+    tags = ["manual"],
+    target_compatible_with = _QNX_X86_64,
+    visibility = ["//tests/qnx:__pkg__"],
+)

@@ -3,9 +3,11 @@
 import logging
 from pathlib import Path
 import re
+import threading
 import time
 
 import pytest
+from score.itf.plugins.qemu.qemu_target import qemu_target
 
 from tests.lifecycle import LifecycleScenario, observed_lifecycle, verify_recovery
 from tests.qnx.guest_target import BootProcess, GuestTarget
@@ -20,6 +22,7 @@ PROCESS = re.compile(r"^\s*(\d+)\s+(\d+)\s+(\S+)", re.MULTILINE)
 def boot_console():
     """Collect serial evidence before the ITF target starts."""
     messages = []
+    ssh_starting = threading.Event()
     logger = logging.getLogger("QEMU")
 
     def observe(record):
@@ -27,23 +30,35 @@ def boot_console():
         if "Welcome to QNX OS" in text:
             messages.clear()
         messages.append((time.monotonic(), text))
+        if "Starting SSH daemon" in text:
+            ssh_starting.set()
         return True
 
     logger.addFilter(observe)
     try:
-        yield messages
+        yield messages, ssh_starting
     finally:
         logger.removeFilter(observe)
 
 
-def test_autonomous_deployment(target, boot_console):
-    with target.ssh() as ssh, ssh.get_paramiko_client().open_sftp() as sftp:
+@pytest.fixture
+def deployment_target(config, boot_console):
+    _, ssh_starting = boot_console
+    with qemu_target(config) as target:
+        assert ssh_starting.wait(timeout=120), "the guest did not reach SSH startup on the serial console"
+        yield target
+
+
+def test_autonomous_deployment(deployment_target, boot_console):
+    target = deployment_target
+    # The vision processes are already drawing CPU time during SSH authentication.
+    with target.ssh(timeout=20, n_retries=6, retry_interval=2) as ssh, ssh.get_paramiko_client().open_sftp() as sftp:
         sftp.get_channel().settimeout(15)
         guest = GuestTarget(target, ssh, sftp)
         assert guest.command("uname -s").strip() == "QNX"
 
         pid = int(guest.read(RUNTIME / "launch_manager.pid"))
-        boot = list(boot_console)
+        boot = list(boot_console[0])
         manager_started = next(
             (i for i, (_, line) in enumerate(boot) if line == f"VISION_BOOT launch_manager pid={pid}"), None
         )

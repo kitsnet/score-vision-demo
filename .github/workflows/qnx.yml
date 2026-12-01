@@ -1,0 +1,59 @@
+name: QNX CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qnx-validation:
+    name: QNX x86_64 integration and AArch64 build
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    environment: ci
+    timeout-minutes: 180
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
+      - name: Install QEMU and networking utilities
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            iproute2 iputils-ping openssh-client qemu-system-x86 qemu-utils util-linux
+      - name: Check KVM access and retain TCG fallback
+        run: |
+          if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM is available and readable/writable by the runner."
+          else
+            echo "KVM is unavailable or not permitted; QEMU will use its TCG fallback."
+          fi
+      - name: Set up QNX client license and download authentication
+        uses: eclipse-score/cicd-actions/setup-qnx-sdp@92604d910af1122f9df441d94138759c8255ffaf # reviewed commit on main, 2026-12-01
+        with:
+          qnx-license: ${{ secrets.SCORE_QNX_LICENSE }}
+          qnx-license-dir: /opt/score_qnx/license
+          qnx-user: ${{ secrets.SCORE_QNX_USER }}
+          qnx-password: ${{ secrets.SCORE_QNX_PASSWORD }}
+          qnx-credential-helper: third_party/qnx_credential_helper.py
+          # QNX Everywhere client licenses do not use a floating license server.
+      - name: Prepare optional Bazel distribution directory
+        run: mkdir -p "${RUNNER_TEMP}/qnx-distdir"
+      - name: Run QNX x86_64 LoLa integration tests
+        run: >-
+          bazel test --lockfile_mode=error --config=itf-qnx-x86_64
+          --local_test_jobs=1 --distdir="${RUNNER_TEMP}/qnx-distdir"
+          --test_output=all
+          //tests/qnx:restart
+          //tests/qnx:lifecycle
+          //tests/qnx:lifecycle_init_failure
+      - name: Cross-build QNX AArch64 deployment payload
+        run: >-
+          bazel build --lockfile_mode=error --config=qnx-aarch64
+          --distdir="${RUNNER_TEMP}/qnx-distdir"
+          //deploy/lifecycle:qnx_binaries
+          //deploy/lifecycle:qnx_config

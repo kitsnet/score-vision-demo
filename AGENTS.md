@@ -17,3 +17,4 @@ Read the [quick start](README.md) for the runnable demo and the [architecture](d
 - Keep shared event contracts and service types in `interfaces/`. This package has no project dependencies.
 - Use `libs/application/` for process helpers and frame timing, `libs/transport/` for LoLa adapters, `libs/image/` for NV12 utilities, and `libs/synthetic_scene/` for generated frames and poses. Shared libraries may use interfaces and other libraries they need. Keep reusable libraries independent of application code.
 - Keep headers beside their implementation and include them by repository-root-relative path. Define focused Bazel targets with explicit dependencies and restrict visibility to intended consumers.
+- Work on a dedicated branch from `main`, keep changes scoped to one logical task, run relevant tests before opening a PR, and target PRs at `main`. Do not merge without maintainer approval or bypass failing CI checks.

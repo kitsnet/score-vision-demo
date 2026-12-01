@@ -132,6 +132,10 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 - **Raspberry Pi 5.** Cross-build and deploy to QNX 8 on AArch64. Verify Camera Module 3 image layout, strides and capture timestamps, then add QNX Screen output.
 - **Inference.** Verify the full pipeline on the Pi. Measure latency, memory, and detection quality on footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.
-- **CI.** The Linux workflow defines Bazel unit checks, Python and Starlark formatting checks, a lifecycle bundle build, and native LoLa restart and lifecycle scenarios. GitHub-hosted execution of the updated workflow remains to be verified.
+- **CI.** The Linux and QNX Actions workflows are configured as described below. GitHub-hosted execution of the updated workflows remains to be verified.
+
+## Pull request and CI workflow
+
+The Linux Actions workflow now has separate matcher/format, all-app build, standalone LoLa restart, and managed lifecycle recovery checks. A separate QNX workflow uses the `ci` environment on `main` pushes or maintainer-triggered dispatch, provisions the client license and QNX download authentication, runs x86_64 QEMU/ITF integration tests, and cross-builds the AArch64 lifecycle payload. The workflow definitions are in place, but GitHub-hosted CI results and QNX environment secret availability remain unverified until the branch is pushed and the workflows run. The QNX toolchain, S-CORE modules, and lockfile are unchanged.
 
 The demo has no production safety qualification.

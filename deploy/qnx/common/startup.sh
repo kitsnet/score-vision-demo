@@ -3,9 +3,25 @@ set -eu
 
 deployment=/opt/score-vision/lifecycle
 runtime=/var/score-vision
-umask 077
+. "$deployment/etc/identities.sh"
+
+# LoLa requires 0777 on its final discovery and partial-restart directories.
+# Only the fixed service leaves and the marker directory need shared writes.
+discovery=/tmp_discovery/mw_com_lola
+umask 022
+mkdir -p "$discovery/service_discovery" "$discovery/partial_restart"
+chmod 0777 "$discovery/partial_restart"
+for service in $vision_service_ids; do
+    leaf="$discovery/service_discovery/$service/1"
+    mkdir -p "$leaf"
+    chmod 0777 "$leaf"
+done
+
 mkdir /tmp_discovery/score-vision
 cd "$runtime"
+umask 077
+mkdir render
+chown "$pose_viewer_credentials" render
 ln -s "$deployment/etc" etc
 ulimit -c 0
 

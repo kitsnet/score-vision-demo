@@ -1,12 +1,13 @@
 """Run lifecycle recovery in the QNX 8 ITF guest."""
 
+import json
 import os
 from pathlib import Path
 import secrets
 
 import pytest
 
-from deploy.lifecycle.prepare import lifecycle_manifests
+from deploy.lifecycle.prepare import IDENTITIES, lifecycle_manifests
 from generate_manifests import SERVICE_TEMPLATE
 from tests.lifecycle import ESTIMATOR, verify_lifecycle, without_pose_service
 from tests.qnx.guest_target import GuestTarget
@@ -23,10 +24,12 @@ def test_lifecycle_recovery(target, initialization_failure):
         sftp.get_channel().settimeout(15)
         guest = GuestTarget(target, ssh, sftp)
         assert guest.command("uname -s").strip() == "QNX"
-        sftp.mkdir(str(directory))
-        sftp.mkdir(str(directory / "etc"))
+        identities = json.loads(IDENTITIES.read_text())
+        guest.command(f"mkdir -m 755 {directory} {directory}/etc && mkdir -m 700 {directory}/render")
+        viewer = identities["pose_viewer"]
+        guest.command(f"chown {viewer['uid']}:{viewer['gid']} {directory}/render")
         guest.write(directory / "etc/logging.json", (runfiles / "deploy/lifecycle/logging.json").read_text())
-        for role, content in lifecycle_manifests(SERVICE_TEMPLATE, control_template, guest.uid):
+        for role, content in lifecycle_manifests(SERVICE_TEMPLATE, control_template, identities):
             if initialization_failure and role == ESTIMATOR:
                 content = without_pose_service(content)
             guest.write(directory / "etc" / (role + ".json"), content)
@@ -36,5 +39,6 @@ def test_lifecycle_recovery(target, initialization_failure):
             deployment / "bin",
             deployment / "etc/launch_manager_config.bin",
             "QNX 8 x86_64 LoLa",
+            identities,
             initialization_failure=initialization_failure,
         )

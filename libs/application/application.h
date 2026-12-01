@@ -39,7 +39,10 @@ inline void report_ready(const char* role)
     {
         if (score_mw_lifecycle_report_running() != 0)
             throw std::runtime_error("Launch Manager did not acknowledge readiness");
-        log_process("READY", role);
+        std::cout << (std::string("READY ") + role + ' ' + std::to_string(getpid()) +
+                      " uid=" + std::to_string(geteuid()) + " gid=" + std::to_string(getegid()) +
+                      " supplementary_groups=" + std::to_string(getgroups(0, nullptr)) + '\n')
+                  << std::flush;
     }
 }
 

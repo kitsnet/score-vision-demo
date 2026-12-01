@@ -22,6 +22,7 @@ def main():
         "ramdisk=10m,cache=512k,vnode=256 2>/dev/null",
         "ramdisk=32m,cache=512k,vnode=256",
     )
+    build = replace_once(build, "chmod 777 /tmp_discovery", "chmod 755 /tmp_discovery")
     pci_startup = """    # PCI server required for virtio-net (QEMU networking)
     echo "---> Starting PCI Services"
     pci-server --config=/proc/boot/pci_server.cfg
@@ -32,7 +33,7 @@ def main():
     build = replace_once(
         build,
         "    # Pseudo-terminal driver needed by sshd\n",
-        f"""    /bin/sh /opt/score-vision/lifecycle/bin/startup.sh
+        f"""    /opt/score-vision/lifecycle/bin/lola-abilities /bin/sh /opt/score-vision/lifecycle/bin/startup.sh
     /bin/sh /proc/boot/development-access.sh </dev/null &
 }}
 

@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+deployment=/opt/score-vision/lifecycle
+. "$deployment/etc/identities.sh"
+cd /var/score-vision
+exec "$deployment/bin/lola-abilities" on -u "$vision_control_credentials" "$deployment/bin/vision_state_manager" etc/vision_control.json "$@"

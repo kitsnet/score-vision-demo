@@ -1,5 +1,25 @@
 # Verification status
 
+## Distinct application identities · 1 December 2026
+
+Native Linux standalone LoLa restart, matcher and identity/manifest unit tests, and C++, Python and Starlark formatting passed locally. Linux Docker with genuine LoLa passed the managed recovery and initialization-failure scenarios, including OS and application UID/GID checks, diagnostic Run Target transitions and graceful shutdown.
+
+The autonomous QNX 8 x86_64 TCG guest reached FullVision with genuine LoLa. The four managed applications reported the configured effective IDs and empty supplementary groups, corroborated by `pidin users`. The external probe verified its own assigned credentials and tested the following operations against the running image.
+
+| Operation | Observed result |
+| --- | --- |
+| Write executable, compiled Lifecycle configuration or role manifest | Denied for all five roles by the read-only IFS |
+| Open Launch Manager's PID record for writing or create its exit record | Denied for all five roles |
+| Open or unlink viewer output as Camera or Estimator | Denied. The viewer created files in the render directory and produced synchronized overlays. |
+| Signal 0 across roles | ID checks denied Camera and Estimator access to the viewer and all five roles access to Launch Manager. The viewer's same-UID check succeeded. |
+| Consume Camera or Pose as an unauthorized role | Discovery returned the active service. The OS denied opening its LoLa data and control SHM and the binding rejected proxy creation. |
+| Connect to Lifecycle Control with the diagnostic manifest as Camera | LoLa SHM access was denied during proxy creation for each attempted target, including Off. The diagnostic identity could read FullVision. |
+| Offer isolated Camera and Pose from a foreign UID | LoLa let both UIDs offer. The viewer received samples from the assigned UIDs and rejected the foreign SHM owners. |
+
+The same autonomous LoLa run passed two estimator SIGKILLs, camera and viewer SIGKILL recovery, diagnostic RawVision and FullVision transitions, and Launch Manager shutdown with status zero. Replacement processes kept their configured credentials. During estimator recovery, the camera and viewer kept their PIDs and existing subscriptions, the camera kept its epoch, and advancing raw video preceded restored synchronized overlays. Camera/Pose consumer denial and Lifecycle Control denial were repeated after recovery.
+
+The initial unprivileged QNX boot reached process creation but LoLa's named endpoint registration failed with EPERM. The deployment grants the required inheritable `pathspace` ability to the Launch Manager subtree. Shared LoLa discovery leaves and restart markers and this broad ability remain secpol work. [Authorization design and gaps](security.md)
+
 ## Autonomous QNX 8 x86_64 deployment · 1 December 2026
 
 The Bazel IFS is approximately 70.7 MiB. Direct QEMU boot with KVM and TCG and guest networking disabled reached FullVision, produced the 921,615-byte PPM, and shut down Launch Manager with status zero. An in-guest KVM reboot of the same IFS recreated volatile state and reached FullVision again. Development SFTP retrieved the PPM with the green overlay through a loopback-only socket. [Deployment guide](deployment.md)

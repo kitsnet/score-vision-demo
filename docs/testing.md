@@ -98,6 +98,8 @@ bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --local_test_jobs=1 \
 
 This target boots the same IFS as the direct launcher. ITF observes the boot PID on serial before the SSH daemon starts, then allows extra time for SSH authentication under TCG while the pipeline is already running. It confirms the four acknowledged components are children of the booted manager and checks FullVision against the actual Camera and Pose records and rendered PPM. It exercises SIGKILL recovery and Run Target requests and checks the exit status recorded by the guest's boot wrapper after SIGTERM. The QNX standalone test starts individual processes in the upstream-based image. The manual lifecycle tests stage randomized manifests and explicitly start Launch Manager. [Direct boot and guest paths](deployment.md)
 
+The managed Linux and manually staged QNX tests use randomized service IDs and the same distinct child credentials as the autonomous IFS. Both verify application-reported credentials and OS process credentials after startup and recovery. The autonomous ITF test also stages a test-only probe after boot and runs it under the intended identities. It checks Unix write and signal permissions, LoLa proxy authorization and Lifecycle Control using the deployed configuration. The [authorization model](security.md) describes the positive controls and middleware limitations.
+
 To cross-build the lifecycle deployment payload for QNX 8 AArch64, use the same SDK setup with the AArch64 toolchain config.
 
 ```sh

@@ -22,6 +22,7 @@ VIEWER = "pose_viewer"
 STATE_MANAGER = "vision_state_manager"
 ROLES = {CAMERA, ESTIMATOR, VIEWER, STATE_MANAGER}
 PROCESS = re.compile(r"\b(START|READY) (\w+) (\d+)\b")
+CREDENTIALS = re.compile(r"\bREADY (\w+) (\d+) uid=(\d+) gid=(\d+) supplementary_groups=(\d+)\b")
 FRAME = re.compile(r"\b(FRAME|POSE|RAW|OVERLAY) (\d+) (\d+) (\d+)\b")
 GREEN = b"\x14\xff\x32"
 # The synthetic head pose is between rows 85 and 100. Read a prefix to
@@ -38,11 +39,12 @@ def without_pose_service(manifest):
 
 
 class LifecycleScenario:
-    def __init__(self, target, directory, platform):
+    def __init__(self, target, directory, platform, identities):
         self.target = target
         self.directory = directory
         self.log = directory / "lifecycle.log"
-        self.output = directory / "latest.ppm"
+        self.output = directory / "render/latest.ppm"
+        self.identities = identities
         self.platform = platform
         self.lines = []
         self.ready = {}
@@ -52,7 +54,7 @@ class LifecycleScenario:
 
     def start(self, launch_manager, config):
         command = f"cd {shlex.quote(str(self.directory))} && ulimit -c 0 && exec {shlex.join([str(launch_manager), '-c', str(config)])}"
-        self.manager = self.target.start(["/bin/sh", "-c", command], self.log)
+        self.manager = self.target.start_manager(["/bin/sh", "-c", command], self.log)
 
     def update(self):
         content = self.target.read(self.log) or b""
@@ -87,6 +89,19 @@ class LifecycleScenario:
     def latest_pids(self):
         return {role: events[-1][1] for role, events in self.ready.items()}
 
+    def verify_credentials(self):
+        logged = {
+            (role, int(pid)): tuple(map(int, (uid, gid, groups)))
+            for line in self.lines
+            for role, pid, uid, gid, groups in CREDENTIALS.findall(line)
+        }
+        for role, pid in self.latest_pids().items():
+            identity = self.identities[role]
+            uid, gid = identity["uid"], identity["gid"]
+            assert logged[role, pid] == (uid, gid, 0), (role, pid, logged[role, pid])
+            self.target.verify_credentials(pid, uid, gid)
+            print(f"PASS: {role} PID {pid} has UID {uid}, GID {gid}, and no supplementary groups", flush=True)
+
     def rendered(self, overlay):
         data = self.target.read(self.output, IMAGE_PREFIX)
         return bool(
@@ -113,6 +128,7 @@ class LifecycleScenario:
             lambda: set(self.ready) == ROLES and self.saw("RUN_TARGET FullVision initial"),
             "Launch Manager accepted all readiness reports and settled into FullVision",
         )
+        self.verify_credentials()
         return self.wait(
             lambda: self.matching_overlay(0, lambda frame: True) if self.rendered(True) else None,
             "FullVision renders a green overlay for matching published Camera and Pose events",
@@ -181,6 +197,7 @@ class LifecycleScenario:
         assert not self.target.alive(pids[role])
         assert all(self.target.alive(pid) for pid in current.values())
         self.assert_subscriptions(current)
+        self.verify_credentials()
         if role == ESTIMATOR:
             assert saw_raw, "the viewer must render advancing raw video during estimator downtime"
         timings = " ".join(f"{key}={(value - started_at) * 1000:.0f}ms" for key, value in observed.items())
@@ -188,8 +205,8 @@ class LifecycleScenario:
         return overlay
 
     def request_target(self, controller, name):
-        command = shlex.join([str(controller), str(self.directory / "etc/vision_control.json"), name])
-        client = self.target.start(["/bin/sh", "-c", "exec " + command], self.directory / f"{name}.log")
+        argv = [str(controller), str(self.directory / "etc/vision_control.json"), name]
+        client = self.target.start_as(argv, self.directory / f"{name}.log", self.identities["vision_control"])
         assert client.wait(timeout=15) == 0, self.target.read(self.directory / f"{name}.log")
 
     def explicit_transition(self, controller, before):
@@ -219,6 +236,7 @@ class LifecycleScenario:
         assert all(current[role] == pids[role] for role in (CAMERA, VIEWER, STATE_MANAGER))
         assert current[ESTIMATOR] != pids[ESTIMATOR]
         self.assert_subscriptions(current)
+        self.verify_credentials()
         return overlay
 
     def initialization_failure(self):
@@ -229,6 +247,7 @@ class LifecycleScenario:
         )
         assert ESTIMATOR not in self.ready
         assert len(self.starts[ESTIMATOR]) == 5
+        self.verify_credentials()
         assert sum("RECOVERY_REQUEST FullVision" in line for line in self.lines) == 4
         assert self.saw("could not create skeleton for Vision/Pose")
         assert not self.saw("RUN_TARGET FullVision")
@@ -266,8 +285,8 @@ class LifecycleScenario:
                     self.target.send_signal(pid, signal.SIGKILL)
 
 
-def verify_lifecycle(target, directory, binaries, config, platform, *, initialization_failure=False):
-    scenario = LifecycleScenario(target, directory, platform)
+def verify_lifecycle(target, directory, binaries, config, platform, identities, *, initialization_failure=False):
+    scenario = LifecycleScenario(target, directory, platform, identities)
     scenario.start(binaries / "launch_manager", config)
     with observed_lifecycle(scenario):
         if initialization_failure:
@@ -304,6 +323,28 @@ def observed_lifecycle(scenario):
 
 
 class LocalLifecycleTarget(LocalTarget):
+    start_manager = staticmethod(LocalTarget.start)
+
+    @staticmethod
+    def verify_credentials(pid, uid, gid):
+        status = Path(f"/proc/{pid}/status").read_text().splitlines()
+        records = {key: values.split() for key, _, values in (line.partition(":") for line in status)}
+        assert records["Uid"] == [str(uid)] * 4, records["Uid"]
+        assert records["Gid"] == [str(gid)] * 4, records["Gid"]
+        assert records["Groups"] == [], records["Groups"]
+
+    @staticmethod
+    def start_as(argv, log, identity):
+        with log.open("w") as output:
+            return subprocess.Popen(
+                argv,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                user=identity["uid"],
+                group=identity["gid"],
+                extra_groups=[],
+            )
+
     @staticmethod
     def send_signal(pid, sig):
         os.kill(pid, sig)
@@ -330,6 +371,7 @@ def main():
             with tarfile.open(args.bundle) as bundle:
                 bundle.extractall(directory, filter="data")
             subprocess.run([sys.executable, directory / "prepare.py"], check=True)
+            identities = json.loads((directory / "identities.json").read_text())
             if failure:
                 manifest = directory / "etc/pose_estimator.json"
                 manifest.write_text(without_pose_service(manifest.read_text()))
@@ -339,6 +381,7 @@ def main():
                 directory / "bin",
                 directory / "etc/launch_manager_config.bin",
                 args.platform,
+                identities,
                 initialization_failure=failure,
             )
 

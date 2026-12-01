@@ -7,12 +7,16 @@ import secrets
 
 from generate_manifests import role_manifests
 
+DEPLOYMENT_VISION_IDS = {"/Vision/Camera": 50001, "/Vision/Pose": 50002}
+DEPLOYMENT_CONTROL_ID = 50003
 
-def lifecycle_manifests(vision_template, control_template, uid):
+
+def lifecycle_manifests(vision_template, control_template, uid, *, deterministic=False):
     """Use one service ID per service and a fixed application ID per participant."""
-    yield from role_manifests(vision_template, uid)
+    yield from role_manifests(vision_template, uid, service_ids=DEPLOYMENT_VISION_IDS if deterministic else None)
     deployment = json.loads(control_template.read_text())
-    deployment["serviceTypes"][0]["bindings"][0]["serviceId"] = 51000 + secrets.randbelow(8000)
+    control_id = DEPLOYMENT_CONTROL_ID if deterministic else 51000 + secrets.randbelow(8000)
+    deployment["serviceTypes"][0]["bindings"][0]["serviceId"] = control_id
     provider, consumer = deployment.pop("serviceInstances")
     for instance in (provider, consumer):
         instance["instances"][0]["allowedConsumer"] = {"QM": [uid]}

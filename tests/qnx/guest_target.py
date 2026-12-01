@@ -3,6 +3,7 @@
 import shlex
 import signal
 import subprocess
+import time
 
 
 class GuestProcess:
@@ -33,6 +34,32 @@ class GuestProcess:
             self.target.command(f"! kill -0 {self.pid} 2>/dev/null")
             return -signal.SIGKILL
         return status
+
+
+class BootProcess:
+    """Observe the process created by the QNX startup script."""
+
+    def __init__(self, target, pid, exit_file):
+        self.target = target
+        self.pid = pid
+        self.exit_file = exit_file
+
+    def poll(self):
+        status = self.target.read(self.exit_file)
+        return int(status) if status is not None else None
+
+    def send_signal(self, sig):
+        self.target.send_signal(self.pid, sig)
+
+    def wait(self, timeout):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            status = self.poll()
+            if status is not None:
+                assert not self.target.alive(self.pid), "the recorded Launch Manager PID is still running"
+                return status
+            time.sleep(0.1)
+        raise subprocess.TimeoutExpired(f"boot Launch Manager (PID {self.pid})", timeout)
 
 
 class GuestTarget:

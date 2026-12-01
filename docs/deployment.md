@@ -1,0 +1,61 @@
+# Autonomous QNX 8 deployment
+
+Build the x86_64 multiboot IFS on a Linux host with QEMU and the licensed QNX SDP 8.0.4. The QNX testing guide covers the myQNX credentials, license and optional local archive. [SDK setup](testing.md#qnx-8-with-lola-in-qemu)
+
+```sh
+bazel build --lockfile_mode=error --config=qnx-x86_64 //deploy/qnx:image
+./deploy/qnx/run_qemu.sh bazel-bin/deploy/qnx/vision_deployment_x86_64.ifs
+```
+
+The launcher uses QEMU's PC machine with two CPUs and 1 GiB RAM. It tries KVM and falls back to TCG, or accepts `--tcg` to request software emulation. The serial console opens on the terminal. Use Ctrl-a x to exit QEMU. To shut down Launch Manager gracefully first, send the SIGTERM shown below and wait for status zero.
+
+## What boots
+
+The image uses the pinned S-CORE Communication platform build file. QNX starts the instrumented SMP process manager and reopens the console on the 8250 UART. It brings up slogger2, POSIX pipes, random and the filesystem event manager. QNX provides POSIX shared memory via the process manager. The script waits for the required device nodes, formats a 32 MiB RAM block device with QNX6 and mounts it at `/tmp_discovery`. QNX6 provides filesystem notifications to LoLa and atomic replacement for the viewer. The resource waits allow up to 120 guest seconds because the guest clock can advance faster under TCG. [Pinned platform source](https://github.com/eclipse-score/communication/blob/2b964fd93436b59839c017822fefbc9138083298/quality/integration_testing/environments/qnx8_qemu/init_x86_64.build)
+
+The common startup script creates a private runtime directory and starts Launch Manager in the background. It publishes the manager PID on serial before the separate development access script starts PCI, pseudo-terminals, VirtIO networking and SSH. Launch Manager reads the compiled Run Target configuration and activates **FullVision**. The four managed components and the State Manager recovery policy are shared with the manual lifecycle tests, including the QNX guest-time adjustments.
+
+| Guest path | Contents |
+| --- | --- |
+| `/opt/score-vision/lifecycle/bin` | Read-only managed executables, boot script and console log writer |
+| `/opt/score-vision/lifecycle/etc` | Read-only compiled Launch Manager configuration, logging configuration and six LoLa manifests |
+| `/tmp_discovery` | Volatile QNX6 discovery files |
+| `/var/score-vision` | Link to the runtime directory on QNX6. Its `etc` link resolves the existing relative configuration paths to the IFS. |
+| `/var/score-vision/latest.ppm` | Atomically replaced viewer output. The live PPM and its temporary replacement each need about 900 KiB. |
+| `/var/score-vision/lifecycle.log`, `lifecycle.log.1` | Current and previous console logs, up to 8 MiB each. Rotation keeps frame, pose and lifecycle records available on unattended runs. |
+| `/var/score-vision/launch_manager.pid`, `launch_manager.exit` | Boot PID and exit status recorded by the wrapper. A new boot recreates the RAM filesystem. |
+
+Bazel generates the deployment manifests from the same Vision and Lifecycle Control templates used by the manual tests. Camera uses service ID **50001**, Pose **50002**, and Lifecycle Control **50003**. These IDs are outside the ranges used by the randomized tests. Camera, estimator, viewer, Launch Manager, State Manager and the external control client have application IDs **11001** through **11006**, respectively. The current deployment uses the shared UID/GID 0. The installed control manifest is reserved for a separate process issuing a request, while the managed State Manager uses its own manifest.
+
+The IFS rule consumes the existing lifecycle packaging targets along with the generated manifests. `deploy/qnx/x86_64/` supplies the QEMU platform adaptation. `deploy/qnx/common/` owns the lifecycle bootstrap and log retention. An AArch64 image still needs board startup, drivers, filesystem and IPC verification. Raspberry Pi 5 work will also need board-specific packaging and hardware validation. Future secpol and separate UID/GID work will need to configure Launch Manager credentials, writable path access, and LoLa provider and consumer permissions together.
+
+## Inspect and control the guest
+
+Run these commands from the QNX serial shell or an interactive development SSH session.
+
+```sh
+pidin -F '%a %e %n'
+df -k /tmp_discovery
+tail -n 40 /var/score-vision/lifecycle.log
+slog2info
+
+cd /var/score-vision
+/opt/score-vision/lifecycle/bin/vision_state_manager etc/vision_control.json RawVision
+/opt/score-vision/lifecycle/bin/vision_state_manager etc/vision_control.json FullVision
+kill -TERM "$(cat launch_manager.pid)"
+waitfor /var/score-vision/launch_manager.exit 40
+cat launch_manager.exit
+```
+
+Optional SSH and SFTP use the inherited development configuration, which includes a public fixture host key and passwordless root login. Keep this image off untrusted networks. The launcher defaults to no NIC. With `--ssh`, QEMU restricts guest network access and forwards only the selected host loopback port. ITF confines its forwarding to a loopback-only network namespace.
+
+```sh
+./deploy/qnx/run_qemu.sh bazel-bin/deploy/qnx/vision_deployment_x86_64.ifs --ssh 2222
+# In a second host terminal, use the empty password when prompted.
+ssh -p 2222 root@127.0.0.1
+scp -P 2222 root@127.0.0.1:/var/score-vision/latest.ppm ./latest.ppm
+```
+
+Launch Manager owns application shutdown. The development wrapper records its actual wait status and reports it on serial. QNX platform messages are available separately from the application console logs through `slog2info`. The deployment disables application core dumps to keep volatile usage bounded.
+
+The autonomous ITF test uses the same IFS as the direct launcher. It connects after boot to inspect the running system, issue control requests, and inject faults. The separate standalone and manually started lifecycle tests continue to use their existing fixture images and per-run service IDs. [Test commands](testing.md#autonomous-boot) · [Verification status](status.md)

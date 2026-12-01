@@ -1,5 +1,15 @@
 # Verification status
 
+## Autonomous QNX 8 x86_64 deployment · 1 December 2026
+
+The Bazel IFS is approximately 70.7 MiB. Direct QEMU boot with KVM and guest networking disabled reached FullVision, produced the 921,615-byte PPM, and shut down Launch Manager with status zero. An in-guest reboot of the same IFS recreated volatile state and reached FullVision again. Development SFTP retrieved the PPM with the green overlay through a loopback-only socket. [Deployment guide](deployment.md)
+
+The autonomous KVM ITF test used typed `mw::com` over genuine LoLa shared memory. It observed Launch Manager starting before SSH, verified the parentage and readiness of all four components, matched the rendered overlay against Camera and Pose records, and exercised two estimator kills, camera and viewer recovery, RawVision and FullVision transitions, and graceful shutdown. The estimator recovered with a new PID and epoch while the camera and viewer kept their PIDs and subscriptions. [Autonomous integration test](testing.md#autonomous-boot)
+
+In the direct KVM sample, readiness and the first overlay were observed at 5.1 and 5.2 host seconds after QEMU launch. The reboot sample took 1.7 seconds to both observations. KVM ITF observed restored overlays about 15.3 host seconds after each estimator SIGKILL, including polling and SSH. The normal QNX6 filesystem sample used about 2.9 MiB of 32 MiB. These are sample observations. The recovery timer is 15 guest seconds, and the guest clock can advance faster under TCG.
+
+The matcher, deterministic manifest test, C++, Python and Starlark formatting checks and native Linux standalone LoLa restart passed locally. Linux Docker with LoLa passed managed recovery, explicit transitions, bounded initialization failure and graceful shutdown.
+
 ## Bazel-only cleanup · 1 December 2026
 
 The viewer matcher unit test now runs under Bazel without middleware. All multiprocess integration tests use typed `mw::com` over LoLa. The standalone restart test is available both as a Bazel target and as a direct Python command. [Test guide](testing.md)
@@ -128,7 +138,7 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 
 ## Open work
 
-- **Standalone QNX image.** Stage the lifecycle payload with the QNX runtime libraries on the Pi 5 image. Start Launch Manager at boot with a writable working directory for the manifests and PPM, verify shared-memory and IPC setup, and repeat the recovery and shutdown scenarios on hardware.
+- **Hardware boot image.** Stage the lifecycle payload and required QNX runtime libraries on a board-specific image. Verify boot, discovery, writable state, IPC and the recovery and shutdown scenarios on hardware.
 - **Raspberry Pi 5.** Cross-build and deploy to QNX 8 on AArch64. Verify Camera Module 3 image layout, strides and capture timestamps, then add QNX Screen output.
 - **Inference.** Verify the full pipeline on the Pi. Measure latency, memory, and detection quality on footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.

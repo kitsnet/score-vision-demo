@@ -1,0 +1,67 @@
+"""Observe and fault-inject the autonomous QNX deployment over ITF."""
+
+import logging
+from pathlib import Path
+import re
+import time
+
+import pytest
+
+from tests.lifecycle import LifecycleScenario, observed_lifecycle, verify_recovery
+from tests.qnx.guest_target import BootProcess, GuestTarget
+from tests.qnx.qemu_diagnostics import report_qemu_acceleration_fallback as report_qemu_acceleration_fallback
+
+RUNTIME = Path("/var/score-vision")
+BIN = Path("/opt/score-vision/lifecycle/bin")
+PROCESS = re.compile(r"^\s*(\d+)\s+(\d+)\s+(\S+)", re.MULTILINE)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def boot_console():
+    """Collect serial evidence before the ITF target starts."""
+    messages = []
+    logger = logging.getLogger("QEMU")
+
+    def observe(record):
+        text = record.getMessage()
+        if "Welcome to QNX OS" in text:
+            messages.clear()
+        messages.append((time.monotonic(), text))
+        return True
+
+    logger.addFilter(observe)
+    try:
+        yield messages
+    finally:
+        logger.removeFilter(observe)
+
+
+def test_autonomous_deployment(target, boot_console):
+    with target.ssh() as ssh, ssh.get_paramiko_client().open_sftp() as sftp:
+        sftp.get_channel().settimeout(15)
+        guest = GuestTarget(target, ssh, sftp)
+        assert guest.command("uname -s").strip() == "QNX"
+
+        pid = int(guest.read(RUNTIME / "launch_manager.pid"))
+        boot = list(boot_console)
+        manager_started = next(
+            (i for i, (_, line) in enumerate(boot) if line == f"VISION_BOOT launch_manager pid={pid}"), None
+        )
+        ssh_started = next((i for i, (_, line) in enumerate(boot) if "Starting SSH daemon" in line), None)
+        assert manager_started is not None and ssh_started is not None and manager_started < ssh_started, boot
+
+        scenario = LifecycleScenario(guest, RUNTIME, "QNX 8 x86_64 autonomous LoLa")
+        scenario.manager = BootProcess(guest, pid, RUNTIME / "launch_manager.exit")
+        with observed_lifecycle(scenario):
+            overlay = scenario.initial_overlay()
+            processes = {
+                int(child): (int(parent), Path(executable).name)
+                for child, parent, executable in PROCESS.findall(guest.command("pidin -F '%a %e %n'"))
+            }
+            assert processes[pid][1] == "launch_manager"
+            for role, child in scenario.latest_pids().items():
+                assert processes[child] == (pid, role), processes[child]
+            elapsed = time.monotonic() - boot[0][0]
+            print(f"Boot-to-observed FullVision overlay on host: {elapsed:.2f}s, {overlay}", flush=True)
+            print(guest.command("df -k /tmp_discovery"), flush=True)
+            verify_recovery(scenario, BIN / "vision_state_manager", overlay)

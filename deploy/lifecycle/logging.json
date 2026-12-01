@@ -1,0 +1,6 @@
+{
+    "appId": "VIS",
+    "appDesc": "S-CORE vision demo",
+    "logLevel": "kWarn",
+    "logMode": "kConsole"
+}

@@ -7,11 +7,25 @@ use_format_targets(languages = [
     "starlark",
 ])
 
+exports_files(
+    ["generate_manifests.py"],
+    visibility = ["//deploy/lifecycle:__pkg__"],
+)
+
+filegroup(
+    name = "vision_manifest_template",
+    srcs = ["config/mw_com_config.json"],
+    visibility = ["//deploy/lifecycle:__pkg__"],
+)
+
 py_library(
     name = "manifests",
     srcs = ["generate_manifests.py"],
     data = ["config/mw_com_config.json"],
-    visibility = ["//tests:__subpackages__"],
+    visibility = [
+        "//deploy/lifecycle:__pkg__",
+        "//tests:__subpackages__",
+    ],
 )
 
 alias(

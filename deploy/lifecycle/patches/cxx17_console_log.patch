@@ -1,0 +1,81 @@
+diff --git a/score/launch_manager/src/daemon/src/common/log.hpp b/score/launch_manager/src/daemon/src/common/log.hpp
+--- a/score/launch_manager/src/daemon/src/common/log.hpp
++++ b/score/launch_manager/src/daemon/src/common/log.hpp
+@@ -65,7 +65,9 @@
+ #include <cstdlib>
+ #include <ctime>
+ #include <iostream>
++#include <sstream>
+ #include <string>
++#include <utility>
+
+ namespace score::mw::lifecycle::internal
+ {
+@@ -143,10 +145,9 @@
+     Stream() noexcept = default;
+     Stream(const Stream&) = delete;
+     Stream(Stream&& other) noexcept
+-    {
+-        print_ = other.print_;
+-        moved_ = true;
+-    };
++        : output_(std::move(other.output_)), print_(std::exchange(other.print_, false))
++    {
++    }
+
+     void SetPrint()
+     {
+@@ -158,7 +159,15 @@
+     {
+
+         if (print_)
+-            std::cout << " " << value;
++            output_ << " " << value;
++        return *this;
++    }
++
++    template <typename Rep, typename Period>
++    Stream& operator<<(const std::chrono::duration<Rep, Period>& value) noexcept
++    {
++        if (print_)
++            output_ << " " << std::chrono::duration<double, std::milli>(value).count() << "ms";
+         return *this;
+     }
+
+@@ -166,20 +175,19 @@
+     Stream& operator<<(const T& value) noexcept
+     {
+         if (print_)
+-            std::cout << " " << value;
++            output_ << " " << value;
+         return *this;
+     }
+
+     ~Stream()
+     {
+-        if (print_ && moved_)
+-            std::cout << " ]" << reset_color_ << std::endl;
++        if (print_)
++            std::cout << (output_.str() + " ]\033[0m\n") << std::flush;
+     }
+
+   private:
++    std::ostringstream output_;
+     bool print_{false};
+-    bool moved_{false};
+-    std::string_view reset_color_{"\033[0m"};
+ };
+
+ class Logger
+diff --git a/score/launch_manager/src/lm_control/src/details/lm_control_impl.hpp b/score/launch_manager/src/lm_control/src/details/lm_control_impl.hpp
+--- a/score/launch_manager/src/lm_control/src/details/lm_control_impl.hpp
++++ b/score/launch_manager/src/lm_control/src/details/lm_control_impl.hpp
+@@ -196,6 +196,7 @@
+         const auto& response = *result.value();
+         if (response.status == RequestStatus::kRejected)
+         {
+-            LM_LOG_DEBUG() << "LmControl: activate_run_target: rejected by LM with code" << response.rejection_reason;
++            LM_LOG_DEBUG() << "LmControl: activate_run_target: rejected by LM with error"
++                           << MakeError(response.rejection_reason).Message();
+             return score::MakeUnexpected(response.rejection_reason);
+         }

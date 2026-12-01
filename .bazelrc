@@ -2,6 +2,7 @@ common --registry=https://raw.githubusercontent.com/eclipse-score/bazel_registry
 common --registry=https://bcr.bazel.build
 build:_common --@score_communication//score/memory/shared/flags:use_typedshmd=False
 build:_common --@score_baselibs//score/analysis/tracing/generic_trace_library:implementation=@score_baselibs//score/analysis/tracing/generic_trace_library/stub_implementation
+build:_common --@score_lifecycle//config:use_cout_log=true
 build:host --config=_common
 build:host --cxxopt=-std=c++17
 build:host --cxxopt=-Wno-error=deprecated-declarations
@@ -17,18 +18,23 @@ test:itf-linux --@rules_python//python/config_settings:bootstrap_impl=script
 # password to ~/.netrc and set its permissions to 0600. If prompted to accept
 # the Download Center Usage Policy, sign in and open the SDK download in a
 # browser once. See docs/testing.md for the setup and local archive option.
-common:qnx-x86_64 --credential_helper_timeout=60s
-common:qnx-x86_64 --credential_helper=*.qnx.com=%workspace%/third_party/qnx_credential_helper.py
-build:qnx-x86_64 --config=_common
+common:_qnx --credential_helper_timeout=60s
+common:_qnx --credential_helper=*.qnx.com=%workspace%/third_party/qnx_credential_helper.py
+build:_qnx --config=_common
+build:_qnx --@rules_python//python/config_settings:bootstrap_impl=script
+build:_qnx --cxxopt=-std=c++17
+build:_qnx --sandbox_writable_path=/var/tmp
+build:_qnx --strip=always
+build:_qnx --compilation_mode=opt
+common:qnx-x86_64 --config=_qnx
 build:qnx-x86_64 --platforms=@score_bazel_platforms//:x86_64-qnx-sdp_8.0.0-posix
 build:qnx-x86_64 --extra_toolchains=@score_qcc_x86_64_toolchain//:x86_64-qnx-sdp_8.0.0
 build:qnx-x86_64 --extra_toolchains=@score_qnx_x86_64_ifs_toolchain//:ifs-x86_64-qnx-sdp_8.0.0
-build:qnx-x86_64 --@rules_python//python/config_settings:bootstrap_impl=script
-build:qnx-x86_64 --cxxopt=-std=c++17
-build:qnx-x86_64 --sandbox_writable_path=/var/tmp
-build:qnx-x86_64 --strip=always
-build:qnx-x86_64 --compilation_mode=opt
 test:qnx-x86_64 --run_under=//tests/qnx:isolated_network
 test:itf-qnx-x86_64 --config=qnx-x86_64
 # Show the QEMU acceleration warning even when the restart test passes.
 test:itf-qnx-x86_64 --test_output=all
+
+common:qnx-aarch64 --config=_qnx
+build:qnx-aarch64 --platforms=@score_bazel_platforms//:aarch64-qnx-sdp_8.0.0-posix
+build:qnx-aarch64 --extra_toolchains=@score_qcc_aarch64_toolchain//:aarch64-qnx-sdp_8.0.0

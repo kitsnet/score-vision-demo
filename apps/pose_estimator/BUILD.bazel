@@ -13,6 +13,7 @@ cc_binary(
     }),
     visibility = [
         "//:__pkg__",
+        "//deploy/lifecycle:__pkg__",
         "//tests/linux:__pkg__",
         "//tests/qnx:__pkg__",
     ],

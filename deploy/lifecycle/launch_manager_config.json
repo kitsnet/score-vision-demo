@@ -1,0 +1,78 @@
+{
+    "schema_version": 2,
+    "defaults": {
+        "deployment_config": {
+            "bin_dir": "/opt/score-vision/lifecycle/bin",
+            "working_dir": ".",
+            "ready_timeout_ms": 15000,
+            "shutdown_timeout_ms": 5000,
+            "activation_retry_attempts": 0,
+            "environmental_variables": {
+                "VISION_LIFECYCLE_MANAGED": "1"
+            },
+            "sandbox": {
+                "uid": 0,
+                "gid": 0,
+                "scheduling_policy": "SCHED_OTHER",
+                "scheduling_priority": 0
+            }
+        },
+        "component_properties": {
+            "application_profile": {
+                "application_type": "Reporting",
+                "is_self_terminating": false
+            },
+            "ready_condition": {
+                "process_state": "Running"
+            }
+        }
+    },
+    "components": {
+        "vision_state_manager": {
+            "component_properties": {
+                "binary_name": "vision_state_manager",
+                "process_arguments": ["etc/vision_state_manager.json"]
+            },
+            "deployment_config": {
+                "environmental_variables": {
+                    "VISION_RECOVERY_DELAY_MS": "3000"
+                }
+            }
+        },
+        "camera_provider": {
+            "component_properties": {
+                "binary_name": "camera_provider",
+                "process_arguments": ["etc/camera_provider.json"]
+            }
+        },
+        "pose_estimator": {
+            "component_properties": {
+                "binary_name": "pose_estimator",
+                "process_arguments": ["etc/pose_estimator.json"]
+            }
+        },
+        "pose_viewer": {
+            "component_properties": {
+                "binary_name": "pose_viewer",
+                "process_arguments": ["etc/pose_viewer.json", "latest.ppm"]
+            }
+        }
+    },
+    "run_targets": {
+        "FullVision": {
+            "depends_on": ["vision_state_manager", "camera_provider", "pose_estimator", "pose_viewer"]
+        },
+        "RawVision": {
+            "depends_on": ["vision_state_manager", "camera_provider", "pose_viewer"]
+        },
+        "Off": {
+            "depends_on": [],
+            "transition_timeout_ms": 6000
+        }
+    },
+    "initial_run_target": "FullVision",
+    "fallback_run_target": {
+        "description": "RawVision after an unexpected exit",
+        "depends_on": ["RawVision"]
+    }
+}

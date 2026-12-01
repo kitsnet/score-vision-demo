@@ -1,5 +1,28 @@
 # Verification status
 
+## Managed lifecycle verification · 1 December 2026
+
+The demo pins S-CORE Lifecycle 0.10.1, the release closest to the reference integration baseline that introduced this repository’s communication pin. The communication commit, baselibs 0.2.19, Bazel C++ toolchains 1.0.5 and ITF 0.7.0 remain selected. The local patches make console logging work with C++17 and give the QNX readiness handshake more time under emulation. [Dependency pins](../MODULE.bazel) · [Earlier reference baseline](https://github.com/eclipse-score/reference_integration/blob/379151e17062/known_good.json) · [Registry entry](https://github.com/eclipse-score/bazel_registry/tree/main/modules/score_lifecycle/0.10.1)
+
+| Environment | Transport | Verification |
+| --- | --- | --- |
+| Native Linux x86_64 under WSL2 | Typed mw::com over LoLa | Lifecycle recovery, explicit Run Target transitions, bounded estimator initialization failure and graceful shutdown passed. Standalone LoLa SIGKILL tests passed. |
+| Linux x86_64 Docker / ITF | Typed mw::com over LoLa | Lifecycle and standalone LoLa restart tests passed. |
+| QNX 8 x86_64 QEMU / ITF | Typed mw::com over LoLa | KVM and TCG passed FullVision, repeated estimator recovery, explicit transitions, camera and viewer recovery, bounded estimator initialization failure, and clean shutdown. The standalone LoLa restart test passed under both accelerators. |
+| QNX 8 AArch64 | Typed mw::com over LoLa | Cross-built Launch Manager, the State Manager, all three applications and the compiled deployment config with QNX SDP 8.0.4. Recompiled the final State Manager source with the AArch64 toolchain after adding its discovery retry. Runtime verification on AArch64 remains open. |
+| Linux x86_64 CMake | File snapshots | Development restart and matcher tests passed. |
+
+Across estimator recovery, the camera and viewer retained their PIDs, the camera retained its epoch, and the viewer kept one Camera and one Pose subscription. The replacement estimator reported readiness with a new PID and produced poses with a new estimator epoch. The test matched recovered overlays against publisher records and checked pixels in the rendered PPM. Camera or viewer recovery preserved the other video process and relaunched the estimator when FullVision resumed. A native Linux check also killed the camera during an explicit RawVision activation. The viewer received a new camera epoch on its original subscription and the estimator stayed stopped.
+
+| Estimator SIGKILL to observation | Detection | Replacement startup | Readiness | Matching overlay |
+| --- | --- | --- | --- | --- |
+| Native Linux | 51–53 ms | 3.06 s | 3.06 s | 3.21–3.29 s |
+| Linux Docker / ITF | 51–52 ms | 3.04–3.07 s | 3.04–3.07 s | 3.17–3.19 s |
+| QNX 8 QEMU / KVM | 85–122 ms | 15.05–15.12 s | 15.05–15.12 s | 15.12–15.18 s |
+| QNX 8 QEMU / TCG | 530–637 ms | 2.45–2.47 s | 3.11–3.41 s | 4.30–4.73 s |
+
+These are test-observed times from SIGKILL submission. The QNX measurements include SSH overhead. The recovery delay is 15 guest seconds in the QNX test image, and the guest clock advanced faster under TCG. The repository’s C++, Python and Starlark formatting checks passed. [Test guide](testing.md#lifecycle-and-lola)
+
 ## Directory refactor verification · 1 December 2026
 
 | Environment | Transport | Check rerun after the move |
@@ -90,6 +113,7 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 
 ## Open work
 
+- **Standalone QNX image.** Stage the lifecycle payload with the QNX runtime libraries on the Pi 5 image. Start Launch Manager at boot with a writable working directory for the manifests and PPM, verify shared-memory and IPC setup, and repeat the recovery and shutdown scenarios on hardware.
 - **Raspberry Pi 5.** Cross-build and deploy to QNX 8 on AArch64. Verify Camera Module 3 image layout, strides and capture timestamps, then add QNX Screen output.
 - **Inference.** Verify the full pipeline on the Pi. Measure latency, memory, and detection quality on footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.

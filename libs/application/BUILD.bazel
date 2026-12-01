@@ -3,10 +3,12 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 cc_library(
     name = "application",
     hdrs = ["application.h"],
+    defines = ["VISION_LIFECYCLE"],
     visibility = ["//apps:__subpackages__"],
     deps = [
         "//interfaces",
         "//libs/transport",
+        "@score_lifecycle//score/launch_manager:report_running_cc",
     ],
 )
 

@@ -12,3 +12,13 @@ py_library(
     ],
     deps = ["//:manifests"],
 )
+
+py_library(
+    name = "lifecycle_scenario",
+    srcs = ["lifecycle.py"],
+    visibility = [
+        "//tests/linux:__pkg__",
+        "//tests/qnx:__pkg__",
+    ],
+    deps = [":restart_scenario"],
+)

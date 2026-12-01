@@ -6,7 +6,24 @@ The three programs communicate through S-CORE’s typed `mw::com` events over Lo
 
 ![Viewer output showing the synthetic target with its green 17-keypoint pose](docs/viewer-output.png)
 
-## Run it on Linux
+## Run with Launch Manager on Linux
+
+The lifecycle demo starts in **FullVision** with synthetic NV12 video and dummy poses. The bundle contains Launch Manager, the three vision applications, the State Manager, and the compiled Run Target configuration. The preparation step creates role manifests for this session. Use an x86_64 Linux host with Python 3, a C++17 compiler and Bazelisk.
+
+```sh
+bazel build --lockfile_mode=error --config=host //deploy/lifecycle:bundle
+demo=$(mktemp -d)
+tar -xf bazel-bin/deploy/lifecycle/vision_lifecycle.tar -C "$demo"
+python3 "$demo/prepare.py"
+cd "$demo"
+sudo ./bin/launch_manager -c etc/launch_manager_config.bin
+```
+
+Launch Manager 0.10.1 applies process credentials when spawning children. The demo uses the same root UID and GID for all processes. Keep the working directory at the unpacked bundle root. Open `latest.ppm` there and wait for an `OVERLAY`. In another terminal, take the estimator PID from the latest `READY pose_estimator PID` line and run `sudo kill -KILL PID`. Look for `RAW`, the fallback Run Target and the replacement estimator’s `READY` line. The camera and viewer keep their PIDs and overlays resume after about three seconds. Press Ctrl-C in the Launch Manager terminal for an orderly shutdown.
+
+To switch explicitly, run `sudo ./bin/vision_state_manager etc/vision_control.json RawVision` from the bundle root. Use `FullVision` to restore inference. A deliberate switch to RawVision stays there until another request. The [architecture](docs/architecture.md#managed-lifecycle) describes readiness and the recovery limits.
+
+## Run the three processes directly on Linux
 
 Use an x86_64 Linux host with a C++17 compiler, Python 3 and Bazelisk. The repository selects Bazel 8.8.2 and pins the S-CORE modules. The first build downloads the dependencies. Run these commands from the repository root.
 
@@ -64,7 +81,7 @@ On QNX, set `VISION_TFLITE_LIBRARY` to the target’s `libtensorflow-lite.so` an
 
 ## Check crash recovery
 
-After the Linux build, run the following in a shell that permits local IPC and shared memory. The test starts its own processes and prepares a fresh set of manifests. It kills each role in turn and checks that the viewer recovers a matching frame and pose.
+After the standalone Linux build, run the following in a shell that permits local IPC and shared memory. This test relaunches each role after SIGKILL and verifies LoLa reconnection. The [separate lifecycle test](docs/testing.md#lifecycle-and-lola) exercises automatic recovery managed by Launch Manager.
 
 ```sh
 python3 tests/restart.py --bazel-bin bazel-bin --manifest config/mw_com_config.json
@@ -74,6 +91,6 @@ For the Docker and QNX integration tests, the lightweight CMake development buil
 
 ## Source layout
 
-Each process has its own package under `apps/`. The Camera and Pose contracts live in `interfaces/`. Shared application support, transport adapters, NV12 conversion, and the synthetic scene live in `libs/`.
+Each process has its own package under `apps/`. The Camera and Pose contracts live in `interfaces/`. Shared application support, transport adapters, NV12 conversion, and the synthetic scene live in `libs/`. The managed deployment and manifest preparation live in `deploy/lifecycle/`.
 
 Licensed under [Apache 2.0](LICENSE).

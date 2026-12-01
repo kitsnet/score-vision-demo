@@ -27,6 +27,7 @@ void estimator(const char* config, MoveNet* model)
     const auto estimator_epoch = new_epoch();
     auto latest = std::make_unique<VideoFrame>();
     FrameId last_processed{};
+    report_ready("pose_estimator");
     while (!stop_requested)
     {
         bool received = false;

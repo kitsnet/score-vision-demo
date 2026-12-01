@@ -25,3 +25,22 @@ py_itf_test(
         "//tests:restart_scenario",
     ],
 )
+
+py_itf_test(
+    name = "lifecycle",
+    timeout = "long",
+    srcs = ["test_lifecycle.py"],
+    args = [
+        "-s",
+        "--docker-image=docker.io/library/python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+    ],
+    data = ["//deploy/lifecycle:bundle"],
+    plugins = ["@score_itf//score/itf/plugins:docker_plugin"],
+    tags = [
+        "integration-test",
+        "manual",
+        "no-sandbox",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["//tests:lifecycle_scenario"],
+)

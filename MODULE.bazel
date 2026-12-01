@@ -7,6 +7,7 @@ module(
 # baselibs. Registry inputs and extension state are recorded in the lockfile.
 bazel_dep(name = "score_communication")
 bazel_dep(name = "score_baselibs", version = "0.2.19")
+bazel_dep(name = "score_lifecycle", version = "0.10.1")
 bazel_dep(name = "rules_cc", version = "0.2.25")
 
 # Match the ITF and QNX image tooling used by the pinned communication release.
@@ -39,7 +40,19 @@ gcc.toolchain(
     target_os = "qnx",
     use_default_package = True,
 )
-use_repo(gcc, "score_qcc_x86_64_toolchain", "score_qcc_x86_64_toolchain_pkg")
+gcc.toolchain(
+    name = "score_qcc_aarch64_toolchain",
+    sdp_version = "8.0.4",
+    target_cpu = "aarch64",
+    target_os = "qnx",
+    use_default_package = True,
+)
+use_repo(
+    gcc,
+    "score_qcc_aarch64_toolchain",
+    "score_qcc_x86_64_toolchain",
+    "score_qcc_x86_64_toolchain_pkg",
+)
 
 imagefs = use_extension("@score_rules_imagefs//extensions:imagefs.bzl", "imagefs", dev_dependency = True)
 imagefs.toolchain(
@@ -58,4 +71,15 @@ git_override(
     patch_strip = 1,
     patches = ["//tests/qnx:communication_qemu_environment.patch"],
     remote = "https://github.com/eclipse-score/communication.git",
+)
+
+# Keep C++17 console logging and allow the readiness handshake more time on
+# QNX, where the clock can advance quickly under QEMU software emulation.
+single_version_override(
+    module_name = "score_lifecycle",
+    patch_strip = 1,
+    patches = [
+        "//deploy/lifecycle/patches:cxx17_console_log.patch",
+        "//deploy/lifecycle/patches:qnx_running_handshake_timeout.patch",
+    ],
 )

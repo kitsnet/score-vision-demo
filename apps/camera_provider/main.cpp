@@ -65,6 +65,7 @@ void camera(const char* config, Recording* recording)
     Publisher<Camera> camera_service(config);
     const auto producer_epoch = new_epoch();
     uint64_t sequence = 0;
+    report_ready("camera_provider");
     while (!stop_requested)
     {
         FrameId id{producer_epoch, ++sequence};

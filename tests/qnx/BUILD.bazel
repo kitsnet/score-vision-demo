@@ -1,4 +1,5 @@
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
+load("@rules_python//python:defs.bzl", "py_library")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@score_itf//:defs.bzl", "py_itf_test")
 load("@score_rules_imagefs//rules/qnx:ifs.bzl", "qnx_ifs")
@@ -65,5 +66,89 @@ py_itf_test(
         "manual",
     ],
     target_compatible_with = _QNX_X86_64,
-    deps = ["//tests:restart_scenario"],
+    deps = [
+        ":qnx_test_support",
+        "//tests:restart_scenario",
+    ],
+)
+
+qnx_ifs(
+    name = "lifecycle_image",
+    srcs = [
+        "//deploy/lifecycle:qnx_binaries",
+        "//deploy/lifecycle:qnx_config",
+        _ENVIRONMENT + ":qnx_config",
+    ],
+    out = "vision_lifecycle_qnx.ifs",
+    build_file = _ENVIRONMENT + ":init_build",
+    tags = ["manual"],
+    target_compatible_with = _QNX_X86_64,
+)
+
+_LIFECYCLE_ARGS = [
+    "-s",
+    "--qemu-config=$(location " + _ENVIRONMENT + ":qemu_config)",
+    "--qemu-kernel=$(location :lifecycle_image)",
+]
+
+_LIFECYCLE_DATA = [
+    ":lifecycle_image",
+    "//deploy/lifecycle:control_manifest_template",
+    "//deploy/lifecycle:logging.json",
+    _ENVIRONMENT + ":qemu_config",
+]
+
+_LIFECYCLE_DEPS = [
+    ":qnx_test_support",
+    "//deploy/lifecycle:prepare",
+    "//tests:lifecycle_scenario",
+]
+
+_QNX_TEST_TAGS = [
+    "block-network",
+    "integration-test",
+    "manual",
+]
+
+py_itf_test(
+    name = "lifecycle",
+    size = "enormous",
+    timeout = "long",
+    srcs = ["test_lifecycle.py"],
+    args = _LIFECYCLE_ARGS + [
+        "-k",
+        "not init_failure",
+    ],
+    data = _LIFECYCLE_DATA,
+    plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
+    tags = _QNX_TEST_TAGS,
+    target_compatible_with = _QNX_X86_64,
+    deps = _LIFECYCLE_DEPS,
+)
+
+# Boot a fresh guest for the initialization-failure case.
+py_itf_test(
+    name = "lifecycle_init_failure",
+    size = "enormous",
+    timeout = "long",
+    srcs = ["test_lifecycle.py"],
+    args = _LIFECYCLE_ARGS + [
+        "-k",
+        "init_failure",
+    ],
+    data = _LIFECYCLE_DATA,
+    plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
+    tags = _QNX_TEST_TAGS,
+    target_compatible_with = _QNX_X86_64,
+    deps = _LIFECYCLE_DEPS,
+)
+
+py_library(
+    name = "qnx_test_support",
+    testonly = True,
+    srcs = [
+        "guest_target.py",
+        "qemu_diagnostics.py",
+    ],
+    deps = ["@score_itf//:itf"],
 )

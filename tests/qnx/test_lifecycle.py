@@ -1,0 +1,40 @@
+"""Run lifecycle recovery in the QNX 8 ITF guest."""
+
+import os
+from pathlib import Path
+import secrets
+
+import pytest
+
+from deploy.lifecycle.prepare import lifecycle_manifests
+from generate_manifests import SERVICE_TEMPLATE
+from tests.lifecycle import ESTIMATOR, verify_lifecycle, without_pose_service
+from tests.qnx.guest_target import GuestTarget
+from tests.qnx.qemu_diagnostics import report_qemu_acceleration_fallback as report_qemu_acceleration_fallback
+
+
+@pytest.mark.parametrize("initialization_failure", [False, True], ids=["normal", "init_failure"])
+def test_lifecycle_recovery(target, initialization_failure):
+    directory = Path("/tmp_discovery") / ("lifecycle-" + secrets.token_hex(6))
+    deployment = Path("/opt/score-vision/lifecycle")
+    runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
+    control_template = runfiles / "deploy/lifecycle/templates/lifecycle_control.json"
+    with target.ssh() as ssh, ssh.get_paramiko_client().open_sftp() as sftp:
+        sftp.get_channel().settimeout(15)
+        guest = GuestTarget(target, ssh, sftp)
+        assert guest.command("uname -s").strip() == "QNX"
+        sftp.mkdir(str(directory))
+        sftp.mkdir(str(directory / "etc"))
+        guest.write(directory / "etc/logging.json", (runfiles / "deploy/lifecycle/logging.json").read_text())
+        for role, content in lifecycle_manifests(SERVICE_TEMPLATE, control_template, guest.uid):
+            if initialization_failure and role == ESTIMATOR:
+                content = without_pose_service(content)
+            guest.write(directory / "etc" / (role + ".json"), content)
+        verify_lifecycle(
+            guest,
+            directory,
+            deployment / "bin",
+            deployment / "etc/launch_manager_config.bin",
+            "QNX 8 x86_64 LoLa",
+            initialization_failure=initialization_failure,
+        )

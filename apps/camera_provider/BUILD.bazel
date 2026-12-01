@@ -5,6 +5,7 @@ cc_binary(
     srcs = ["main.cpp"],
     visibility = [
         "//:__pkg__",
+        "//deploy/lifecycle:__pkg__",
         "//tests/linux:__pkg__",
         "//tests/qnx:__pkg__",
     ],

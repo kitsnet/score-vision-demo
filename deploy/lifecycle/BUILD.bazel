@@ -1,0 +1,129 @@
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("@rules_python//python:defs.bzl", "py_library")
+load("@score_lifecycle//:defs.bzl", "launch_manager_config")
+
+_BINARIES = [
+    "//apps/camera_provider",
+    "//apps/pose_estimator",
+    "//apps/pose_viewer",
+    "//apps/vision_state_manager",
+    "@score_lifecycle//score/launch_manager:launch_manager",
+]
+
+genrule(
+    name = "control_manifest_template",
+    srcs = ["@score_lifecycle//score/launch_manager:example_com_config"],
+    outs = ["templates/lifecycle_control.json"],
+    cmd = "cp $< $@",
+    visibility = ["//tests/qnx:__pkg__"],
+)
+
+# Linux Launch Manager requires an absolute executable directory. Resolve it
+# from its inherited working directory so the tarball can run from any location.
+genrule(
+    name = "platform_config",
+    srcs = ["launch_manager_config.json"],
+    outs = ["platform/launch_manager_config.json"],
+    cmd = select({
+        "@platforms//os:linux": "sed 's|/opt/score-vision/lifecycle/bin|/proc/self/cwd/bin|' $< > $@",
+        # QEMU TCG can advance the guest clock faster than the host clock.
+        "@platforms//os:qnx": """sed -e 's/"ready_timeout_ms": 15000/"ready_timeout_ms": 60000/' \
+            -e 's/"shutdown_timeout_ms": 5000/"shutdown_timeout_ms": 30000/' \
+            -e 's/"transition_timeout_ms": 6000/"transition_timeout_ms": 35000/' \
+            -e 's/"VISION_RECOVERY_DELAY_MS": "3000"/"VISION_RECOVERY_DELAY_MS": "15000"/' $< > $@""",
+        "//conditions:default": "cp $< $@",
+    }),
+)
+
+launch_manager_config(
+    name = "config",
+    config = ":platform/launch_manager_config.json",
+)
+
+pkg_files(
+    name = "bundle_binaries",
+    srcs = _BINARIES,
+    attributes = pkg_attributes(mode = "0755"),
+    prefix = "bin",
+    strip_prefix = strip_prefix.files_only(),
+)
+
+pkg_files(
+    name = "bundle_config",
+    srcs = [
+        "logging.json",
+        ":config_lm_bin",
+    ],
+    prefix = "etc",
+    strip_prefix = strip_prefix.files_only(),
+)
+
+pkg_files(
+    name = "bundle_templates",
+    srcs = [
+        ":control_manifest_template",
+        "//:vision_manifest_template",
+    ],
+    prefix = "templates",
+    renames = {
+        "//:vision_manifest_template": "vision.json",
+    },
+    strip_prefix = strip_prefix.files_only(),
+)
+
+pkg_files(
+    name = "bundle_tools",
+    srcs = [
+        "prepare.py",
+        "//:generate_manifests.py",
+    ],
+    strip_prefix = strip_prefix.files_only(),
+)
+
+pkg_tar(
+    name = "bundle",
+    srcs = [
+        ":bundle_binaries",
+        ":bundle_config",
+        ":bundle_templates",
+        ":bundle_tools",
+    ],
+    out = "vision_lifecycle.tar",
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//tests/linux:__pkg__"],
+)
+
+pkg_files(
+    name = "qnx_binaries",
+    srcs = _BINARIES,
+    attributes = pkg_attributes(mode = "0755"),
+    prefix = "/opt/score-vision/lifecycle/bin",
+    strip_prefix = strip_prefix.files_only(),
+    target_compatible_with = ["@platforms//os:qnx"],
+    visibility = ["//tests/qnx:__pkg__"],
+)
+
+pkg_files(
+    name = "qnx_config",
+    srcs = [
+        "logging.json",
+        ":config_lm_bin",
+    ],
+    prefix = "/opt/score-vision/lifecycle/etc",
+    strip_prefix = strip_prefix.files_only(),
+    target_compatible_with = ["@platforms//os:qnx"],
+    visibility = ["//tests/qnx:__pkg__"],
+)
+
+exports_files(
+    ["logging.json"],
+    visibility = ["//tests/qnx:__pkg__"],
+)
+
+py_library(
+    name = "prepare",
+    srcs = ["prepare.py"],
+    visibility = ["//tests:__subpackages__"],
+    deps = ["//:manifests"],
+)

@@ -11,11 +11,14 @@
 
 namespace vision
 {
-inline void render(const VideoFrame& frame, const PoseFrame* pose, const std::filesystem::path& path)
+inline void render(const VideoFrame& frame,
+                   const PoseFrame* pose,
+                   const std::filesystem::path& path,
+                   std::vector<uint8_t>& rgb)
 {
     if (!valid(frame))
         return;
-    std::vector<uint8_t> rgb(frame.width * frame.height * 3);
+    rgb.resize(frame.width * frame.height * 3);
     for (unsigned y = 0; y < frame.height; ++y)
         for (unsigned x = 0; x < frame.width; ++x)
         {

@@ -10,6 +10,27 @@ Run commands from the repository root. The [restart scenario](../tests/restart.p
 
 At each stage the scenario checks the surviving PIDs. It checks the initial and recovered overlay identities against both publishers’ logs.
 
+## Lifecycle and LoLa
+
+The lifecycle test starts Launch Manager and uses the deployed State Manager for all automatic recovery. It verifies acknowledged readiness, two estimator SIGKILLs, moving raw output during estimator loss, explicit RawVision and FullVision transitions, camera and viewer SIGKILLs, and shutdown. It checks the replacement PIDs and epochs against published events, checks for green overlay pixels in the PPM, and counts the surviving LoLa subscriptions. A second deployment omits the Pose service from the estimator manifest and verifies that the retry budget leaves the system rendering raw video.
+
+On native Linux, build the bundle and run the test from the repository root with Python 3.12. The test extracts fresh deployments under the system temporary directory. Launch Manager applies the shared credentials defined in the deployment.
+
+```sh
+bazel build --lockfile_mode=error --config=host //deploy/lifecycle:bundle
+sudo python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar
+```
+
+For ITF, use either a local Docker daemon or the QNX setup below. The QNX lifecycle test uses a separate guest image target and stages its own manifests for each run.
+
+```sh
+bazel test --lockfile_mode=error --config=itf-linux --test_output=all //tests/linux:lifecycle
+bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --local_test_jobs=1 \
+  //tests/qnx:lifecycle //tests/qnx:lifecycle_init_failure
+```
+
+The timing output measures from the test’s SIGKILL submission to observation of the Launch Manager detection, replacement startup, readiness and the first matching overlay. It includes the log polling interval and, on QNX, the SSH transport. The test uses timeouts for completion and checks the rendered result rather than enforcing a latency target.
+
 ## Linux with LoLa
 
 For a direct run, build the three binaries and use the restart command in the [quick start](../README.md#check-crash-recovery). Keep the binaries in the same Linux IPC environment. For repeated crash tests, the S-CORE Integration Test Framework (ITF) can run the same scenario in a disposable Docker container. This target requires a local Docker daemon.
@@ -47,6 +68,12 @@ If QNX returns an HTML page with HTTP 200, Bazel can report a checksum mismatch.
 ITF boots the guest and manages commands over SSH. The test packages the three applications into `/opt/score-vision/bin` in the communication module’s QNX image and runs QEMU in a loopback-only network namespace. A small patch exposes the upstream image rules to this repository and adjusts SSH for software emulation. Recheck those changes when updating the communication pin. [Image and test rules](../tests/qnx/BUILD.bazel) · [Local patch to the upstream image](../tests/qnx/communication_qemu_environment.patch)
 
 The QNX ITF config displays the test output on a pass so you can see QEMU fallback in the warning summary. If you see `failed to initialize kvm: Permission denied` after being added to the `kvm` group, start a fresh login session and check that `id -nG` lists `kvm`. Run `bazel shutdown` from the repository root to retire any server started before the group change. Then rerun with `--nocache_test_results` to see the new runtime. [Bazel client and server](https://bazel.build/run/client-server) · [Verified timing](status.md#qnx-restart-test-timing)
+
+To cross-build the lifecycle deployment payload for QNX 8 AArch64, use the same SDK setup with the AArch64 toolchain config.
+
+```sh
+bazel build --lockfile_mode=error --config=qnx-aarch64 //deploy/lifecycle:qnx_binaries //deploy/lifecycle:qnx_config
+```
 
 ## Linux development build with CMake
 

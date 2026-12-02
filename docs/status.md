@@ -1,6 +1,39 @@
 # Verification status
 
-## Lifecycle Alive Supervision
+## KVM-only QNX validation and shared timing
+
+The PR #5 hosted KVM run is the baseline. Its combined Bazel test execution was 577.7 s. The x86_64 build-and-test invocation took 1,443.3 s and the AArch64 cross-build took 704.1 s. The hosted build job took 42 min 5 s including runner setup, provisioning and cleanup. The old autonomous target ran two guests inside one Bazel test. ITF's logged starts and stops attribute about 100.1 s to crash and authorization and 254.8 s to supervision. [PR #5 hosted run](https://github.com/kitsnet/score-vision-demo/actions/runs/46850294076)
+
+| Bazel integration scenario | PR #5 hosted KVM | Optimized WSL KVM |
+| --- | ---: | ---: |
+| Standalone LoLa restart | 14.5 s | 16.2 s |
+| Staged lifecycle recovery | 80.2 s | 32.7 s |
+| Staged initialization failure | 127.2 s | 31.8 s |
+| Autonomous crash and authorization | ≈100.1 s of shared target | 49.6 s |
+| Autonomous Alive Supervision | ≈254.8 s of shared target | 80.0 s |
+| **Combined Bazel test time** | **577.7 s** | **210.3 s** |
+
+A second, uncached sequential run with warm WSL build outputs passed all five targets again. The tests totalled 212.5 s, and the full warm invocation took 225.4 s. Both runs preserved the expected authorization decisions, replacement PIDs and security types, surviving LoLa subscriptions, and zero-exit shutdowns. The observed expiries corresponded to the injected faults. Hosted tests stay serial. Each guest has two vCPUs and 1 GiB RAM, and the standard private-repository Linux runner has two vCPUs and 8 GB RAM. [GitHub-hosted runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-private-repositories)
+
+The initial optimized run rebuilt affected C++ and IFS outputs with the existing SDK. The full invocation took 313.6 s. The Bazel profile recorded compilation and linking before guest execution and about 13–14 s for each IFS generation action, with image builds overlapping. ITF observed autonomous readiness at 5.06–5.18 s from QEMU launch and rendered overlays at 5.13–5.26 s, including SSH. A direct no-network KVM boot reached readiness and an overlay in 1.39 and 1.44 s and recorded zero exit 0.37 s after SIGTERM.
+
+| Autonomous injected fault | PR #5 expiry / restored overlay | Optimized WSL expiry / restored overlay |
+| --- | ---: | ---: |
+| Estimator SIGSTOP | 24.93 / 40.11 s | 9.22 / 12.43 s |
+| Estimator loop stall | 28.81 / 43.90 s | 9.29 / 12.55 s |
+| Camera SIGSTOP | 28.42 / 43.66 s | 9.06 / 12.20 s |
+| Viewer SIGSTOP | 55.50 / 70.82 s | 9.89 / 13.29 s |
+| State Manager SIGSTOP | 25.40 / 40.65 s | 10.13 / 13.34 s |
+
+The optimized crash cases restored rendered overlays 3.22–3.40 s after fault submission. The corresponding hosted baseline was 15.24–15.41 s. Managed ITF shutdown took 0.45–0.56 s from SIGTERM to observed zero exit. Authorization used 13.3 s before crash testing and 7.6 s afterward. The supervision observer spent 16.2 s reading and parsing 461 lifecycle log snapshots over the course of the run. Most of that work coincided with waits for configured timers. Observations include SSH, SFTP and polling delays.
+
+The staged initialization-failure baseline took 127.2 s. Four configured 15 s delays accounted for about 60 s. ITF spent about 8 s at boot and SSH preflight. The remaining time included manager startup, failed readiness and fallback handling, the four-second exhaustion observation, and shutdown. An estimator that fails before its readiness report still exercises Launch Manager's startup handling. The accelerated configuration observed requests at 3.09, 6.17, 9.29 and 12.38 s from scenario start. Failed startup and fallback added roughly a tenth of a second between requests in that sample. The test verified stable exhaustion for at least 4 s with camera and viewer still progressing. The scenario took 17.12 s from managed startup to the final assertion, with the remaining Bazel test time including guest boot, manifest staging and cleanup.
+
+The first PR #6 hosted run passed a QMP check outside Bazel, then failed all five in-sandbox KVM checks with permission denied. The required status recorded a failure. The workflow retains the previously verified udev device setup for its ephemeral runner and performs its early check through a small, unprivileged Bazel test inside the Linux sandbox. [First PR #6 hosted run](https://github.com/kitsnet/score-vision-demo/actions/runs/46951085384)
+
+The hosted workflow provisions QEMU and the licensed SDK before the integration run. The two Bazel commands share the same job-local download and build state, but target different architectures. The baseline did not isolate dependency download, SDK extraction, compilation and image generation as separate nonoverlapping wall-clock intervals. A local Bazel profile can distinguish those action types. Cold-run build profiling and caching eligible public dependencies independently of SDK material are separate opportunities.
+
+## Lifecycle Alive Supervision before the shared timing change
 
 The four managed roles use native Lifecycle 0.10.1 Alive Supervision. The Linux Docker test with genuine LoLa passed estimator suspension, execution-loop stall, surviving Camera and Viewer processes and subscriptions, replacement identities, and strict zero-exit shutdown. Four automatic FullVision requests were followed by stable RawVision on the fifth estimator fault. The separate crash, explicit Run Target transition and persistent initialization-failure scenarios also passed.
 
@@ -12,7 +45,7 @@ In the autonomous TCG supervision scenario, all five injected faults recovered w
 
 Linux matcher, manifest, formatting and native standalone LoLa restart passed. QNX TCG standalone LoLa and manually staged lifecycle and initialization failure passed. The supervised AArch64 payload cross-built with the pinned SDK.
 
-The enforced autonomous QNX image uses the existing permission grants for Alive shared-memory setup and SIGKILL. The separate autonomous crash and authorization scenario exposed a false Viewer expiry under TCG load with 6-second windows. The QNX viewer now uses 12-second windows. Prior intermittent TCG shutdown aborts and timeouts remain tracked below. See [supervision design and timing](health-supervision.md) for phase-dependent detection, the Health Monitor deferral and remaining hardware work.
+The enforced autonomous QNX image uses the existing permission grants for Alive shared-memory setup and SIGKILL. The separate autonomous crash and authorization scenario exposed a false Viewer expiry under TCG load with 6-second windows. That configuration used 12-second windows for the QNX viewer. Prior intermittent TCG shutdown aborts and timeouts remain tracked below. See [supervision design and timing](health-supervision.md) for phase-dependent detection, the Health Monitor deferral and remaining hardware work.
 
 ## Enforced QNX development policy · 2 December 2026
 
@@ -98,7 +131,7 @@ Across estimator recovery, the camera and viewer retained their PIDs, the camera
 | QNX 8 QEMU / KVM | 85–122 ms | 15.05–15.12 s | 15.05–15.12 s | 15.12–15.18 s |
 | QNX 8 QEMU / TCG | 530–637 ms | 2.45–2.47 s | 3.11–3.41 s | 4.30–4.73 s |
 
-These are test-observed times from SIGKILL submission. The QNX measurements include SSH overhead. The recovery delay is 15 guest seconds in the QNX test image, and the guest clock advanced faster under TCG. The repository’s C++, Python and Starlark formatting checks passed. [Test guide](testing.md#lifecycle-and-lola)
+These are test-observed times from SIGKILL submission. The QNX measurements include SSH overhead. The recovery delay was 15 guest seconds in that QNX test image, and the guest clock advanced faster under TCG. The repository’s C++, Python and Starlark formatting checks passed. [Test guide](testing.md#lifecycle-and-lola)
 
 ## Directory refactor verification · 1 December 2026
 

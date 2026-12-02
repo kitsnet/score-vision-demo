@@ -63,9 +63,6 @@ def main():
     )
     # io-sock's credential-only privilege drop is for systems without secpol.
     build = replace_once(build, "    sysctl -w qnx.sec.droproot=33:33\n", "")
-    # Under TCG a short guest timeout can expire before a driver is scheduled.
-    for path in ("/dev/slog2", "/dev/pipe", "/dev/random", "/dev/fsnotify", "/dev/ram0", "/dev/pci", "/dev/socket"):
-        build = replace_once(build, f"waitfor {path}\n", f"waitfor {path} 120\n")
     args.output.write_text(build)
 
 

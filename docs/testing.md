@@ -87,11 +87,19 @@ If QNX returns an HTML page with HTTP 200, Bazel can report a checksum mismatch.
 
 ITF boots the guest and manages commands over SSH. The test packages the three applications into `/opt/score-vision/bin` in the communication module’s QNX image and runs QEMU in a loopback-only network namespace. A small patch exposes the upstream image rules to this repository and adjusts SSH for software emulation. Recheck those changes when updating the communication pin. [Image and test rules](../tests/qnx/BUILD.bazel) · [Local patch to the upstream image](../tests/qnx/communication_qemu_environment.patch)
 
-The QNX ITF config displays the test output on a pass so you can see QEMU fallback in the warning summary. If you see `failed to initialize kvm: Permission denied` after being added to the `kvm` group, start a fresh login session and check that `id -nG` lists `kvm`. Run `bazel shutdown` from the repository root to retire any server started before the group change. Then rerun with `--nocache_test_results` to see the new runtime. [Bazel client and server](https://bazel.build/run/client-server) · [Verified timing](status.md#qnx-restart-test-timing)
+The ITF QNX configuration launches QEMU with KVM as its sole accelerator. The test wrapper checks QMP's `query-kvm` response inside the same user and network namespaces as the guest launch. A KVM initialization error or a reported TCG fallback fails the test. If the diagnostic reports a permission error, check access to `/dev/kvm` and refresh the shell's KVM group membership. Retire a Bazel server started before the group change. On WSL or Linux with existing group membership, `sg kvm` can start the probe and Bazel in that group.
+
+```sh
+tests/qnx/isolated_network.sh --check-kvm
+bazel shutdown
+sg kvm -c 'bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --nocache_test_results //tests/qnx:restart'
+```
+
+For optional local software emulation, select `--config=itf-qnx-x86_64-tcg`. The SSH compatibility adjustments remain available. The managed deployment uses the accelerated timing with either accelerator and can experience false expiries under TCG. Hosted validation requires KVM.
 
 ### Autonomous boot
 
-The deployment target boots the same enforced image separately for crash/authorization and Alive Supervision scenarios. Supervision tests require Launch Manager's activation and expiry records for the configured roles, its termination record for the injected PID, and zero exit on shutdown. The estimator cases cover SIGSTOP and a stall before inference scoped to the estimator PID and epoch. The QNX observer checks the surviving LoLa subscriptions, frame epochs, replacement credentials and security types. Host monotonic timings measure observation delays, including SSH, file reads and polling. [Fault model and configuration](health-supervision.md)
+`//tests/qnx:deployment` runs autonomous crash recovery and authorization. `//tests/qnx:supervision` injects the five independent Alive faults. Each target boots a fresh guest from the same immutable-policy image. Supervision tests require Launch Manager's activation and expiry records for the configured roles, its termination record for the injected PID, and zero exit on shutdown. The estimator cases cover SIGSTOP and a stall before inference scoped to the estimator PID and epoch. The QNX observer checks the surviving LoLa subscriptions, frame epochs, replacement credentials and security types. Host monotonic timings measure observation delays, including SSH, file reads and polling. [Fault model and configuration](health-supervision.md)
 
 The Linux managed CI check also runs the bounded stall scenario. From a built Linux bundle, run:
 
@@ -102,12 +110,14 @@ sudo python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifec
 
 ```sh
 bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --local_test_jobs=1 \
-  //tests/qnx:deployment
+  //tests/qnx:deployment //tests/qnx:supervision
 ```
 
-This target boots the same enforced IFS as the direct launcher. ITF requires the kernel’s immutable policy ID and checks that policy activation and Launch Manager startup precede SSH. It confirms the four acknowledged components are children of the booted manager and checks FullVision against the actual Camera and Pose records and rendered PPM. It exercises SIGKILL recovery, verified types after each restart, diagnostic Run Target requests and a zero Launch Manager exit status after SIGTERM. KVM is preferred. The test allows time for SSH authentication under TCG while the pipeline is already running. [Direct boot and guest paths](deployment.md)
+Both targets boot the same enforced IFS as the direct launcher. ITF requires the kernel’s immutable policy ID and checks that policy activation and Launch Manager startup precede SSH. It confirms the four acknowledged components are children of the booted manager and checks FullVision against the actual Camera and Pose records and rendered PPM. The deployment target exercises SIGKILL recovery, verified types after each restart and diagnostic Run Target requests. Both targets require a zero Launch Manager exit status after SIGTERM. [Direct boot and guest paths](deployment.md)
 
 ITF stages the authorization probe after boot. The probe checks its own Unix credentials and security type before each operation. It tests denial of namespace registration, connection to a live development channel, and transition to the development type. Attachment and connection have controls using the same Unix identity with the development type. The test repeats the secpol checks after recovery. It also checks the existing Unix write and signal restrictions, LoLa proxy authorization and Lifecycle Control. [Authorization model](security.md)
+
+The observer checks matching log records before reading the PPM prefix and combines Unix credential and security-type inspection in one SSH command per PID. It retains full log snapshots for failure diagnostics. The bounded initialization-failure and Linux persistent-stall tests poll beyond the recovery delay read from the generated Launch Manager configuration, adding one second for evaluation and scheduling. They verify the attempt count and surviving processes while waiting for advancing raw output.
 
 The QNX standalone test starts individual processes in the upstream-based image. The manual lifecycle tests stage randomized manifests and explicitly start Launch Manager with their legacy QNX fixture. Linux and the manually staged QNX deployment verify application-reported and OS credentials with the same distinct Unix identities.
 
@@ -139,7 +149,16 @@ The existing toolchain declarations in `MODULE.bazel` remain the only SDP versio
 
 Newer `score_bazel_cpp_toolchains` development versions have added QNX 8.0.5/8.0.6 package options distributed as private GitHub release assets, which require a separate GitHub package-read credential; their current integration guide also documents `score_qnx_sdp` for building a project-supplied SDP package. This PR keeps the existing 1.0.5 module and 8.0.4 QNX.com download path. Reevaluate the newer provisioning options during a dedicated toolchain upgrade, without storing the SDK in this repository or adding a private package repository.
 
-The QNX workflow installs QEMU and networking utilities, configures runner access to `/dev/kvm` and verifies unprivileged user and network namespaces. It runs the standalone LoLa restart, manual lifecycle recovery, bounded initialization failure and autonomous deployment tests serially in QNX x86_64 QEMU guests with network namespace isolation. It then cross-builds the AArch64 lifecycle binaries, compiled configuration and security policy. The autonomous IFS is a build input to the new test and stays on the runner. QEMU can fall back to TCG when KVM is unavailable. An intermittent Launch Manager shutdown abort has been observed under TCG. The lifecycle tests still require a successful Launch Manager exit during shutdown. [Verification history](status.md#pull-request-and-ci-workflow)
+The QNX workflow sets the ephemeral runner's KVM device permissions through udev. Before QNX SDK authentication and compilation, `//tests/qnx:kvm_preflight` verifies that QEMU initializes KVM inside Bazel's Linux sandbox and the nested user and network namespaces. The integration launches check again. The five mandatory x86_64 tests run serially with `--nocache_test_results`. Each guest has two vCPUs, 1 GiB of RAM and its own loopback namespace. The AArch64 cross-build follows the tests and covers the lifecycle binaries, compiled configuration and security policy. Licensed SDK and image files stay on the runner. Historical TCG shutdown aborts remain tracked. [Verification history](status.md)
+
+To reproduce the hosted x86_64 test workload with existing build outputs, run the five targets in one uncached invocation. Repeat the command to sample independent boots. Bazel reports durations per target. Measure the warm invocation wall time separately, or collect a local `--profile=/tmp/qnx-test.profile.gz` to distinguish build actions and test execution.
+
+```sh
+bazel test --lockfile_mode=error --config=itf-qnx-x86_64 \
+  --local_test_jobs=1 --nocache_test_results \
+  //tests/qnx:restart //tests/qnx:lifecycle //tests/qnx:lifecycle_init_failure \
+  //tests/qnx:deployment //tests/qnx:supervision
+```
 
 Run `actionlint` from the repository root after changing workflow YAML.
 

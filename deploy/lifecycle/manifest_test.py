@@ -87,6 +87,17 @@ class ManifestTest(unittest.TestCase):
             profile = config["defaults"]["component_properties"]["application_profile"]
             self.assertEqual(profile["application_type"], "Reporting_And_Supervised")
             alive = profile["alive_supervision"]
+            self.assertEqual(
+                alive,
+                {"reporting_cycle_ms": 2000, "failed_cycles_tolerance": 3, "min_indications": 1, "max_indications": 12},
+            )
+            self.assertEqual(config["alive_supervision"]["evaluation_cycle_ms"], 250)
+            defaults = config["defaults"]["deployment_config"]
+            self.assertEqual(defaults["ready_timeout_ms"], 15000)
+            self.assertEqual(defaults["shutdown_timeout_ms"], 5000)
+            self.assertEqual(config["run_targets"]["Off"]["transition_timeout_ms"], 6000)
+            state_manager = config["components"]["vision_state_manager"]["deployment_config"]
+            self.assertEqual(state_manager["environmental_variables"]["VISION_RECOVERY_DELAY_MS"], "3000")
             self.assertEqual(alive["reporting_cycle_ms"] % config["alive_supervision"]["evaluation_cycle_ms"], 0)
             for role, component in config["components"].items():
                 with self.subTest(role=role, mode=mode):
@@ -95,6 +106,7 @@ class ManifestTest(unittest.TestCase):
                     interval = int(deployment["environmental_variables"]["VISION_ALIVE_INTERVAL_MS"])
                     profile_override = component["component_properties"].get("application_profile", {})
                     reporting_cycle = {**alive, **profile_override.get("alive_supervision", {})}["reporting_cycle_ms"]
+                    self.assertEqual(reporting_cycle, 2000)
                     self.assertEqual(reporting_cycle % config["alive_supervision"]["evaluation_cycle_ms"], 0)
                     self.assertEqual(interval, (reporting_cycle + 7) // 8)
                     identity = self.identities[role]

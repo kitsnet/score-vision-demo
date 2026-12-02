@@ -187,20 +187,19 @@ jobs:
             iproute2 iputils-ping openssh-client qemu-system-x86 qemu-utils util-linux
       - name: Enable KVM acceleration
         run: |
-          if [[ -c /dev/kvm ]]; then
-            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-              | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-            sudo udevadm control --reload-rules
-            sudo udevadm trigger --name-match=kvm
-            sudo udevadm settle
-
-            ls -l /dev/kvm
+          if [[ ! -c /dev/kvm ]]; then
+            echo "::error::QNX CI infrastructure: /dev/kvm is missing. This job requires KVM."
+            exit 1
           fi
-
-          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
-            echo "KVM device is accessible."
-          else
-            echo "::warning::KVM unavailable; retaining TCG fallback."
+          # The nested Bazel and test user namespaces need access beyond the runner UID ACL.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "::error::QNX CI infrastructure: the runner cannot read and write /dev/kvm."
+            exit 1
           fi
       - name: Configure and verify user namespaces
         run: |
@@ -212,6 +211,10 @@ jobs:
             ip link set lo up
             ip addr show lo
           '
+      - name: Verify QEMU KVM inside the Bazel test sandbox
+        run: >-
+          bazel test --lockfile_mode=error --strategy=TestRunner=linux-sandbox
+          --nocache_test_results --test_output=all //tests/qnx:kvm_preflight
       - name: Prepare optional Bazel distribution directory
         run: mkdir -p "${RUNNER_TEMP}/qnx-distdir"
       - name: Set up QNX client license and download authentication
@@ -227,11 +230,12 @@ jobs:
         run: >-
           bazel test --lockfile_mode=error --config=itf-qnx-x86_64
           --local_test_jobs=1 --distdir="${RUNNER_TEMP}/qnx-distdir"
-          --test_output=all
+          --nocache_test_results --test_output=all
           //tests/qnx:restart
           //tests/qnx:lifecycle
           //tests/qnx:lifecycle_init_failure
           //tests/qnx:deployment
+          //tests/qnx:supervision
       - name: Cross-build QNX AArch64 deployment payload
         run: >-
           bazel build --lockfile_mode=error --config=qnx-aarch64

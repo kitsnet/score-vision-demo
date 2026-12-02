@@ -9,9 +9,9 @@ import pytest
 
 from deploy.lifecycle.prepare import IDENTITIES, lifecycle_manifests
 from generate_manifests import SERVICE_TEMPLATE
-from tests.lifecycle import ESTIMATOR, verify_lifecycle, without_pose_service
+from tests.lifecycle import ESTIMATOR, configured_recovery_delay, verify_lifecycle, without_pose_service
 from tests.qnx.guest_target import GuestTarget
-from tests.qnx.qemu_diagnostics import report_qemu_acceleration_fallback as report_qemu_acceleration_fallback
+from tests.qnx.qemu_diagnostics import require_qemu_acceleration as require_qemu_acceleration
 
 
 @pytest.mark.parametrize("initialization_failure", [False, True], ids=["normal", "init_failure"])
@@ -40,5 +40,6 @@ def test_lifecycle_recovery(target, initialization_failure):
             deployment / "etc/launch_manager_config.bin",
             "QNX 8 x86_64 LoLa",
             identities,
+            recovery_delay=configured_recovery_delay(runfiles / "deploy/lifecycle/platform/launch_manager_config.json"),
             initialization_failure=initialization_failure,
         )

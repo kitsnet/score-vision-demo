@@ -15,7 +15,7 @@ bazel build --lockfile_mode=error --config=qnx-x86_64 //deploy/qnx:image
 ./deploy/qnx/run_qemu.sh bazel-bin/deploy/qnx/vision_deployment_x86_64.ifs
 ```
 
-The launcher opens the serial console with networking disabled. See the [deployment guide](docs/deployment.md) for SDK setup, development-only SSH, Run Target control and retrieving the rendered image. The [authorization model](docs/security.md) documents Unix identities, LoLa access, and the QNX policy for limiting accidental interference in this development image.
+The launcher requires KVM and opens the serial console with networking disabled. Pass `--tcg` to opt into local software emulation. Hosted QNX validation requires KVM. See the [deployment guide](docs/deployment.md) for SDK setup, development-only SSH, Run Target control and retrieving the rendered image. The [authorization model](docs/security.md) documents Unix identities, LoLa access, and the QNX policy for limiting accidental interference in this development image.
 
 ## Run with Launch Manager on Linux
 

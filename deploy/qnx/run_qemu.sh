@@ -45,9 +45,4 @@ if [ -n "$ssh_port" ]; then
 else
     set -- "$@" -nic none
 fi
-if [ "$accel" = kvm ]; then
-    set -- -accel kvm -accel tcg "$@"
-else
-    set -- -accel tcg "$@"
-fi
-exec qemu-system-x86_64 "$@"
+exec qemu-system-x86_64 -accel "$accel" "$@"

@@ -1,7 +1,7 @@
 {
-  "camera_provider": {"uid": 21001, "gid": 21001},
-  "pose_estimator": {"uid": 21002, "gid": 21002},
-  "pose_viewer": {"uid": 21003, "gid": 21003},
-  "vision_state_manager": {"uid": 21004, "gid": 21004},
-  "vision_control": {"uid": 21005, "gid": 21005}
+  "camera_provider": {"uid": 21001, "gid": 21001, "security_type": "vision_camera_t"},
+  "pose_estimator": {"uid": 21002, "gid": 21002, "security_type": "vision_estimator_t"},
+  "pose_viewer": {"uid": 21003, "gid": 21003, "security_type": "vision_viewer_t"},
+  "vision_state_manager": {"uid": 21004, "gid": 21004, "security_type": "vision_state_manager_t"},
+  "vision_control": {"uid": 21005, "gid": 21005, "security_type": "vision_control_t"}
 }

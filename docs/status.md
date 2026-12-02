@@ -1,5 +1,21 @@
 # Verification status
 
+## Enforced QNX development policy · 2 December 2026
+
+The pinned SDP 8.0.4 compiled the immutable policy and the x86_64 IFS booted in QEMU TCG with genuine LoLa. Direct serial boot with networking disabled reported an immutable kernel policy, reached FullVision, produced a new PPM overlay after an in-guest reboot and showed different camera and estimator epochs on the two boots. A direct run shut down Launch Manager with status zero on both boots. A separate direct run with overlays on both boots returned status 134 on the second shutdown. The boot wrapper surfaced that abort. The strict zero-exit and child-shutdown assertions remain in ITF.
+
+ITF verified the boot order, the Launch Manager type, and the managed UIDs, GIDs, supplementary groups and security types. With the Camera UID and GID held fixed, the staged probe observed these kernel decisions.
+
+| Operation | Camera type | Development positive control |
+| --- | --- | --- |
+| Register `/dev/vision-secpol-probe` | `EACCES` | Registered and detached the same path |
+| Connect to an existing public development channel | `EPERM` | Connected to the same PID and channel |
+| Switch to the development type | `EPERM` | The trusted observer had already launched the probe in that type for the controls |
+
+The Unix write and signal cases and LoLa strict consumer and provider-owner cases retained their prior results. The diagnostic type read Lifecycle Control and requested Run Target transitions. The autonomous ITF test passed repeated estimator SIGKILLs, camera and viewer SIGKILLs, replacement security types, surviving subscriptions, synchronized overlays and graceful shutdown. The secpol and LoLa consumer and Control denials held after recovery. One earlier TCG run fell back during explicit FullVision reactivation. A direct serial reproduction reached FullVision, and the next ITF run passed both transitions. A policy trace saw a denied priority-253 check on a successful launch, so the policy retains ordinary scheduling priority. [Authorization design](security.md) · [Test guide](testing.md#autonomous-boot)
+
+Local Linux matcher, manifest, formatting and native LoLa restart checks passed. Managed Linux Docker LoLa passed recovery, Run Target transitions, bounded initialization failure and graceful shutdown. The separate QNX 8 x86_64 TCG standalone LoLa restart, manually staged lifecycle recovery and manually staged initialization-failure tests passed. Local access to KVM was denied, so the QNX runtime results above are from TCG. The AArch64 policy, autonomous Lifecycle config and activation helper built locally. The two target configurations produced byte-identical policy files. AArch64 guest runtime verification remains open.
+
 ## Distinct application identities · 1 December 2026
 
 Native Linux standalone LoLa restart, matcher and identity/manifest unit tests, and C++, Python and Starlark formatting passed locally. Linux Docker with genuine LoLa passed the managed recovery and initialization-failure scenarios, including OS and application UID/GID checks, diagnostic Run Target transitions and graceful shutdown.
@@ -18,7 +34,7 @@ The autonomous QNX 8 x86_64 TCG guest reached FullVision with genuine LoLa. The 
 
 The same autonomous LoLa run passed two estimator SIGKILLs, camera and viewer SIGKILL recovery, diagnostic RawVision and FullVision transitions, and Launch Manager shutdown with status zero. Replacement processes kept their configured credentials. During estimator recovery, the camera and viewer kept their PIDs and existing subscriptions, the camera kept its epoch, and advancing raw video preceded restored synchronized overlays. Camera/Pose consumer denial and Lifecycle Control denial were repeated after recovery.
 
-The initial unprivileged QNX boot reached process creation but LoLa's named endpoint registration failed with EPERM. The deployment grants the required inheritable `pathspace` ability to the Launch Manager subtree. Shared LoLa discovery leaves and restart markers and this broad ability remain secpol work. [Authorization design and gaps](security.md)
+The initial unprivileged QNX boot reached process creation but LoLa's named endpoint registration failed with EPERM. That deployment granted inheritable `pathspace` to the Launch Manager subtree. The separate manually staged QNX fixture retains that setup. The enforced autonomous image uses a policy attachment rule and retains LoLa's shared discovery leaves and restart markers. [Authorization design](security.md)
 
 ## Autonomous QNX 8 x86_64 deployment · 1 December 2026
 

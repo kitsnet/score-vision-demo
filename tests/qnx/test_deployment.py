@@ -58,8 +58,12 @@ def test_autonomous_deployment(deployment_target, boot_console):
     # The vision processes are already drawing CPU time during SSH authentication.
     with target.ssh(timeout=20, n_retries=6, retry_interval=2) as ssh, ssh.get_paramiko_client().open_sftp() as sftp:
         sftp.get_channel().settimeout(15)
-        guest = GuestTarget(target, ssh, sftp)
+        guest = GuestTarget(target, ssh, sftp, enforced_policy=True)
         assert guest.command("uname -s").strip() == "QNX"
+
+        guest.command("test -s /proc/boot/secpol.bin")
+        policy_status = guest.command(f"{BIN}/policy_exec").strip()
+        assert policy_status.startswith("VISION_BOOT immutable security policy active (id="), policy_status
 
         pid = int(guest.read(RUNTIME / "launch_manager.pid"))
         boot = list(boot_console[0])
@@ -67,10 +71,13 @@ def test_autonomous_deployment(deployment_target, boot_console):
             (i for i, (_, line) in enumerate(boot) if line == f"VISION_BOOT launch_manager pid={pid}"), None
         )
         ssh_started = next((i for i, (_, line) in enumerate(boot) if "Starting SSH daemon" in line), None)
-        assert manager_started is not None and ssh_started is not None and manager_started < ssh_started, boot
+        policy_activated = next((i for i, (_, line) in enumerate(boot) if line == policy_status), None)
+        assert None not in (policy_activated, manager_started, ssh_started), boot
+        assert policy_activated < manager_started < ssh_started, boot
+        guest.verify_security_type(pid, "vision_launch_manager_t")
 
         identities = json.loads(IDENTITIES.read_text())
-        scenario = LifecycleScenario(guest, RUNTIME, "QNX 8 x86_64 autonomous LoLa", identities)
+        scenario = LifecycleScenario(guest, RUNTIME, "QNX 8 x86_64 autonomous LoLa with secpol", identities)
         scenario.manager = BootProcess(guest, pid, RUNTIME / "launch_manager.exit")
         with observed_lifecycle(scenario):
             overlay = scenario.initial_overlay()
@@ -86,11 +93,13 @@ def test_autonomous_deployment(deployment_target, boot_console):
             print(guest.command("df -k /tmp_discovery"), flush=True)
             runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
             authorization = Authorization(guest, identities, runfiles / "tests/qnx/authorization_probe")
+            authorization.security_policy("boot")
             authorization.filesystem(scenario, pid)
             authorization.consumer()
             authorization.control()
             authorization.provider()
             scenario.update()
             verify_recovery(scenario, BIN / "vision_state_manager", overlay)
+            authorization.security_policy("after-recovery")
             authorization.consumer()
             authorization.control()

@@ -99,7 +99,7 @@ class LifecycleScenario:
             identity = self.identities[role]
             uid, gid = identity["uid"], identity["gid"]
             assert logged[role, pid] == (uid, gid, 0), (role, pid, logged[role, pid])
-            self.target.verify_credentials(pid, uid, gid)
+            self.target.verify_credentials(pid, identity)
             print(f"PASS: {role} PID {pid} has UID {uid}, GID {gid}, and no supplementary groups", flush=True)
 
     def rendered(self, overlay):
@@ -326,7 +326,8 @@ class LocalLifecycleTarget(LocalTarget):
     start_manager = staticmethod(LocalTarget.start)
 
     @staticmethod
-    def verify_credentials(pid, uid, gid):
+    def verify_credentials(pid, identity):
+        uid, gid = identity["uid"], identity["gid"]
         status = Path(f"/proc/{pid}/status").read_text().splitlines()
         records = {key: values.split() for key, _, values in (line.partition(":") for line in status)}
         assert records["Uid"] == [str(uid)] * 4, records["Uid"]

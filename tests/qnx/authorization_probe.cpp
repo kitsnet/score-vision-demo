@@ -2,6 +2,9 @@
 #include "libs/transport/score_transport.h"
 #include "score/mw/lifecycle/ilm_control.hpp"
 #include <fcntl.h>
+#include <secpol/secpol.h>
+#include <sys/dispatch.h>
+#include <sys/iofunc.h>
 #include <unistd.h>
 #include <signal.h>
 #include <cerrno>
@@ -102,6 +105,65 @@ int probe_control(const char* target)
     return result.has_value() ? 0 : 4;
 }
 
+int probe_attach(const char* path)
+{
+    dispatch_t* dispatch = dispatch_create();
+    require(dispatch != nullptr, "dispatch_create failed before attempting resource registration");
+    resmgr_connect_funcs_t connect{};
+    resmgr_io_funcs_t io{};
+    iofunc_attr_t attr{};
+    iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &connect, _RESMGR_IO_NFUNCS, &io);
+    iofunc_attr_init(&attr, S_IFNAM | 0666, nullptr, nullptr);
+    const int id = resmgr_attach(dispatch, nullptr, path, _FTYPE_ANY, 0, &connect, &io, &attr);
+    const int error = id == -1 ? errno : 0;
+    if (id != -1)
+        resmgr_detach(dispatch, id, _RESMGR_DETACH_ALL);
+    dispatch_destroy(dispatch);
+    return error;
+}
+
+int probe_secpol(std::string_view operation, const char* argument, const char* detail)
+{
+    int error = 0;
+    if (operation == "attach")
+    {
+        error = probe_attach(argument);
+    }
+    else if (operation == "connect")
+    {
+        const auto pid = static_cast<pid_t>(std::stol(argument));
+        const int chid = std::stoi(detail);
+        const int connection = ConnectAttach(0, pid, chid, _NTO_SIDE_CHANNEL, 0);
+        if (connection == -1)
+            error = errno;
+        else
+            ConnectDetach(connection);
+    }
+    else
+    {
+        require(operation == "transition", "invalid security policy operation");
+        const auto type = secpol_get_type_id(nullptr, argument);
+        require(type != SECPOL_INVALID_TYPE, "unknown transition target");
+        if (secpol_transition_type(nullptr, argument, SECPOL_TYPE_NAME) != 0)
+            error = errno;
+    }
+    std::cout << "SECPOL_RESULT " << operation << ' ' << argument << ' ' << (error == 0 ? "OK" : std::strerror(error))
+              << std::endl;
+    return error == 0 ? 0 : (error == EPERM || error == EACCES ? 3 : 1);
+}
+
+int serve_channel()
+{
+    const int chid = ChannelCreate(0);
+    require(chid != -1, "ChannelCreate failed");
+    std::signal(SIGTERM, stop);
+    std::cout << "PROBE_CHANNEL " << getpid() << ' ' << chid << std::endl;
+    while (!stop_requested)
+        std::this_thread::sleep_for(50ms);
+    ChannelDestroy(chid);
+    return 0;
+}
+
 int probe_unix(std::string_view operation, const char* argument)
 {
     int result = -1;
@@ -151,14 +213,23 @@ int main(int argc, char** argv)
 {
     try
     {
-        require(argc == 6, "expected uid gid operation manifest-or-path service-or-target");
+        require(argc == 7, "expected uid gid operation argument detail security-type");
         const auto uid = static_cast<uid_t>(std::stoul(argv[1]));
         const auto gid = static_cast<gid_t>(std::stoul(argv[2]));
         require(uid != 0 && uid == getuid() && uid == geteuid() && gid == getgid() && gid == getegid() &&
                     getgroups(0, nullptr) == 0,
                 "unexpected probe credentials");
         std::cout << "PROBE_CREDENTIALS " << uid << ' ' << gid << " 0" << std::endl;
+        const auto expected_type = secpol_get_type_id(nullptr, argv[6]);
+        require(expected_type != SECPOL_INVALID_TYPE && secpol_type_id() == expected_type,
+                "unexpected probe security type");
+        std::cout << "PROBE_SECURITY_TYPE " << argv[6] << std::endl;
+
         const std::string_view operation(argv[3]);
+        if (operation == "attach" || operation == "connect" || operation == "transition")
+            return probe_secpol(operation, argv[4], argv[5]);
+        if (operation == "channel-server")
+            return serve_channel();
         if (operation != "offer" && operation != "receive" && operation != "control")
             return probe_unix(operation, argv[4]);
 

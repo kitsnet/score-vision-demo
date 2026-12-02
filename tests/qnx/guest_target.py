@@ -65,10 +65,11 @@ class BootProcess:
 
 
 class GuestTarget:
-    def __init__(self, target, ssh, sftp):
+    def __init__(self, target, ssh, sftp, *, enforced_policy=False):
         self.target = target
         self.ssh = ssh
         self.sftp = sftp
+        self.enforced_policy = enforced_policy
         self.uid = int(self.command("id -u"))
 
     def command_result(self, command):
@@ -95,18 +96,30 @@ class GuestTarget:
         process.pid = int(self.read(pidfile))
         return process
 
-    @staticmethod
-    def identity_command(argv, identity):
-        return [LOLA_ABILITIES, "on", "-u", f"{identity['uid']}:{identity['gid']}", *argv]
+    def identity_command(self, argv, identity):
+        credentials = f"{identity['uid']}:{identity['gid']}"
+        if self.enforced_policy:
+            return ["on", "-T", identity["security_type"], "-u", credentials, *argv]
+        return [LOLA_ABILITIES, "on", "-u", credentials, *argv]
 
     def start_as(self, argv, log, identity):
         return self.start(self.identity_command(argv, identity), log)
 
-    def verify_credentials(self, pid, uid, gid):
+    def verify_credentials(self, pid, identity):
+        uid, gid = identity["uid"], identity["gid"]
         lines = self.command(f"pidin -p {pid} users").splitlines()
         records = [line.split() for line in lines if line.split() and line.split()[0] == str(pid)]
         assert len(records) == 1, lines
         assert records[0][2:] == [str(uid), str(gid)] * 3, lines
+
+        if self.enforced_policy:
+            self.verify_security_type(pid, identity["security_type"])
+
+    def verify_security_type(self, pid, expected):
+        lines = self.command(f"pidin -p {pid} -F '%a %48_'").splitlines()
+        records = [line.split() for line in lines if line.split() and line.split()[0] == str(pid)]
+        assert records == [[str(pid), expected]], lines
+        print(f"PASS: PID {pid} has QNX security type {expected}", flush=True)
 
     def write(self, path, content):
         with self.sftp.open(str(path), "w") as stream:

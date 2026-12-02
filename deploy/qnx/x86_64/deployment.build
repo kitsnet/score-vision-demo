@@ -3,3 +3,8 @@
 
 df
 shutdown
+
+secpolpush
+secpol
+secpolmonitor
+libsecpolev.so.1

@@ -79,12 +79,18 @@ class ManifestTest(unittest.TestCase):
             ids = [identity[key] for identity in self.identities.values()]
             self.assertTrue(all(1024 <= value < 65534 for value in ids), ids)
             self.assertEqual(len(set(ids)), len(ids))
-        config = json.loads((DIRECTORY / "platform/launch_manager_config.json").read_text())
-        self.assertEqual(set(config["components"]), set(self.identities) - {"vision_control"})
-        for role, component in config["components"].items():
-            sandbox = component["deployment_config"]["sandbox"]
-            self.assertEqual({field: sandbox[field] for field in ("uid", "gid")}, self.identities[role])
-            self.assertEqual(sandbox["supplementary_group_ids"], [])
+        types = {identity["security_type"] for identity in self.identities.values()}
+        self.assertEqual(len(types), len(self.identities))
+        for mode, enforced in (("platform", False), ("autonomous", True)):
+            config = json.loads((DIRECTORY / mode / "launch_manager_config.json").read_text())
+            self.assertEqual(set(config["components"]), set(self.identities) - {"vision_control"})
+            for role, component in config["components"].items():
+                with self.subTest(role=role, mode=mode):
+                    sandbox = component["deployment_config"]["sandbox"]
+                    identity = self.identities[role]
+                    self.assertEqual((sandbox["uid"], sandbox["gid"]), (identity["uid"], identity["gid"]))
+                    self.assertEqual(sandbox["supplementary_group_ids"], [])
+                    self.assertEqual(sandbox.get("security_policy"), identity["security_type"] if enforced else None)
 
 
 if __name__ == "__main__":

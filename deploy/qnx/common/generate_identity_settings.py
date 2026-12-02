@@ -18,6 +18,7 @@ def main():
     for role in ("pose_viewer", "vision_control"):
         uid, gid = (identities[role][field] for field in ("uid", "gid"))
         lines.append(f"{role}_credentials={uid}:{gid}")
+    lines.append(f"vision_control_type={identities['vision_control']['security_type']}")
     args.output.write_text("\n".join(lines) + "\n")
 
 

@@ -24,22 +24,69 @@ class Authorization:
         guest.sftp.put(str(executable), str(self.binary))
         guest.command(f"chmod 555 {self.binary}")
 
-    def command(self, role, operation, argument, service="-"):
-        identity = self.identities[role]
-        uid, gid = identity["uid"], identity["gid"]
-        argv = [str(self.binary), str(uid), str(gid), operation, str(argument), service]
-        return self.guest.identity_command(argv, identity), f"PROBE_CREDENTIALS {uid} {gid} 0"
+    def command(self, role, operation, argument, service="-", *, security_type=None):
+        identity = self.identities[role].copy()
+        if security_type is not None:
+            identity["security_type"] = security_type
+        uid, gid, probe_type = (identity[field] for field in ("uid", "gid", "security_type"))
+        argv = [str(self.binary), str(uid), str(gid), operation, str(argument), str(service), probe_type]
+        return self.guest.identity_command(argv, identity), (
+            f"PROBE_CREDENTIALS {uid} {gid} 0",
+            f"PROBE_SECURITY_TYPE {probe_type}",
+        )
 
-    def run(self, role, operation, argument, service="-", *, status=0, evidence=()):
-        argv, credentials = self.command(role, operation, argument, service)
+    def run(self, role, operation, argument, service="-", *, status=0, evidence=(), security_type=None):
+        argv, credentials = self.command(role, operation, argument, service, security_type=security_type)
         command = f"cd /var/score-vision && {shlex.join(argv)} 2>&1"
         result, output, errors = self.guest.command_result(command)
         log = output + errors
         assert result == status, (argv, result, log)
-        assert credentials in log, log
-        for line in evidence:
+        for line in (*credentials, *evidence):
             assert line.search(log) if isinstance(line, re.Pattern) else line in log, log
         print(f"PASS: {role} {operation} {argument} {service}, status {result}\n{log.strip()}", flush=True)
+
+    def security_policy(self, phase):
+        role = "camera_provider"
+        development = "vision_development_t"
+        unrelated_path = "/dev/vision-secpol-probe"
+        self.run(
+            role,
+            "attach",
+            unrelated_path,
+            security_type=development,
+            evidence=(f"SECPOL_RESULT attach {unrelated_path} OK",),
+        )
+        self.run(
+            role,
+            "attach",
+            unrelated_path,
+            status=3,
+            evidence=(re.compile(r"SECPOL_RESULT attach .* (Operation not permitted|Permission denied)"),),
+        )
+        self.run(
+            role,
+            "transition",
+            development,
+            status=3,
+            evidence=(f"SECPOL_RESULT transition {development} Operation not permitted",),
+        )
+
+        argv, credentials = self.command(role, "channel-server", "-", security_type=development)
+        log = PROBE_DIR / f"channel-server-{phase}.log"
+        ready = re.compile(r"^PROBE_CHANNEL (\d+) (\d+)$", re.MULTILINE)
+        with self.running_probe(argv, credentials, log, ready) as endpoint:
+            pid, chid = map(int, endpoint.groups())
+            self.run(
+                role, "connect", pid, chid, security_type=development, evidence=(f"SECPOL_RESULT connect {pid} OK",)
+            )
+            self.run(
+                role,
+                "connect",
+                pid,
+                chid,
+                status=3,
+                evidence=(re.compile(rf"SECPOL_RESULT connect {pid} (Operation not permitted|Permission denied)"),),
+            )
 
     def filesystem(self, scenario, manager_pid):
         viewer = "pose_viewer"
@@ -89,21 +136,18 @@ class Authorization:
             )
 
     @contextmanager
-    def offer(self, role, manifest, service):
-        argv, credentials = self.command(role, "offer", manifest, service)
-        log = PROBE_DIR / f"{service}-{role}.log"
+    def running_probe(self, argv, credentials, log, ready):
         process = self.guest.start(argv, log)
         pid = None
         try:
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline:
                 output = (self.guest.read(log) or b"").decode(errors="replace")
-                offered = re.search(rf"^OFFERED {service} (\d+)$", output, re.MULTILINE)
-                if offered:
-                    pid = int(offered[1])
-                    assert credentials in output, output
-                    print(f"Observed {role} offer of isolated {service} as {credentials}", flush=True)
-                    yield
+                record = ready.search(output)
+                if record:
+                    pid = int(record[1])
+                    assert all(line in output for line in credentials), output
+                    yield record
                     return
                 assert process.poll() is None, output
                 time.sleep(0.1)
@@ -115,6 +159,15 @@ class Authorization:
             elif process.poll() is None:
                 process.send_signal(signal.SIGKILL)
                 process.wait(timeout=5)
+
+    @contextmanager
+    def offer(self, role, manifest, service):
+        argv, credentials = self.command(role, "offer", manifest, service)
+        log = PROBE_DIR / f"{service}-{role}.log"
+        ready = re.compile(rf"^OFFERED {service} (\d+)$", re.MULTILINE)
+        with self.running_probe(argv, credentials, log, ready):
+            print(f"Observed {role} offer of isolated {service} as {credentials}", flush=True)
+            yield
 
     def provider(self):
         for service, authorized, unauthorized in (

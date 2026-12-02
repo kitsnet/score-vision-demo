@@ -5,6 +5,11 @@ deployment=/opt/score-vision/lifecycle
 runtime=/var/score-vision
 . "$deployment/etc/identities.sh"
 
+if ! secpolpush || ! "$deployment/bin/policy_exec"; then
+    echo "VISION_BOOT security policy activation failed" >&2
+    exit 1
+fi
+
 # LoLa requires 0777 on its final discovery and partial-restart directories.
 # Only the fixed service leaves and the marker directory need shared writes.
 discovery=/tmp_discovery/mw_com_lola
@@ -31,7 +36,7 @@ publish_exit() {
 }
 
 run_manager() {
-    "$deployment/bin/launch_manager" -c "$deployment/etc/launch_manager_config.bin" </dev/null 3>&- &
+    "$deployment/bin/policy_exec" vision_launch_manager_t "$deployment/bin/launch_manager" -c "$deployment/etc/launch_manager_config.bin" </dev/null 3>&- &
     pid=$!
     printf '%s\n' "$pid" > launch_manager.pid.tmp
     mv launch_manager.pid.tmp launch_manager.pid

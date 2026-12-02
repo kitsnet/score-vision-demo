@@ -54,6 +54,8 @@ Application logic such as frame matching can be unit tested without starting S-C
 
 ## Managed lifecycle
 
+The four managed roles use native Lifecycle Alive Supervision. An Alive client connects before the application reports ready, then reports on its own execution path after completed loop work. Launch Manager begins evaluation when the role reaches its ready condition. On expiry it sends SIGKILL to the failed process, then handles the exit through the existing fallback. The State Manager owns the same bounded FullVision recovery. [Progress checkpoints and timing](health-supervision.md)
+
 Launch Manager owns process creation, termination and Run Target transitions. Its reporting handshake uses the public `score_mw_lifecycle_report_running()` API, which returns whether readiness was acknowledged. The same binaries run in either mode. Managed components run with distinct numeric credentials and empty supplementary group lists. The standalone development generator grants the current user access to the three vision roles. [Authorization design](security.md) The deployment sets `VISION_LIFECYCLE_MANAGED=1` to enable readiness reporting for managed children. Direct shell launches leave it unset. Applications have their own SIGTERM handlers. [Launch configuration](../deploy/lifecycle/launch_manager_config.json) · [Readiness API](https://github.com/eclipse-score/lifecycle/blob/v0.10.1/score/launch_manager/src/lifecycle_client/src/report_running.h)
 
 | Application | Reports ready when |

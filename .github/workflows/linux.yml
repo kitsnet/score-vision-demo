@@ -114,3 +114,5 @@ jobs:
         run: bazel build --lockfile_mode=error --config=host //deploy/lifecycle:bundle
       - name: Verify managed identities and lifecycle recovery
         run: sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar
+      - name: Verify Alive Supervision and bounded stall recovery
+        run: sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar --supervision

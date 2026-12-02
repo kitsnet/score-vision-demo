@@ -84,9 +84,19 @@ class ManifestTest(unittest.TestCase):
         for mode, enforced in (("platform", False), ("autonomous", True)):
             config = json.loads((DIRECTORY / mode / "launch_manager_config.json").read_text())
             self.assertEqual(set(config["components"]), set(self.identities) - {"vision_control"})
+            profile = config["defaults"]["component_properties"]["application_profile"]
+            self.assertEqual(profile["application_type"], "Reporting_And_Supervised")
+            alive = profile["alive_supervision"]
+            self.assertEqual(alive["reporting_cycle_ms"] % config["alive_supervision"]["evaluation_cycle_ms"], 0)
             for role, component in config["components"].items():
                 with self.subTest(role=role, mode=mode):
-                    sandbox = component["deployment_config"]["sandbox"]
+                    deployment = component["deployment_config"]
+                    sandbox = deployment["sandbox"]
+                    interval = int(deployment["environmental_variables"]["VISION_ALIVE_INTERVAL_MS"])
+                    profile_override = component["component_properties"].get("application_profile", {})
+                    reporting_cycle = {**alive, **profile_override.get("alive_supervision", {})}["reporting_cycle_ms"]
+                    self.assertEqual(reporting_cycle % config["alive_supervision"]["evaluation_cycle_ms"], 0)
+                    self.assertEqual(interval, (reporting_cycle + 7) // 8)
                     identity = self.identities[role]
                     self.assertEqual((sandbox["uid"], sandbox["gid"]), (identity["uid"], identity["gid"]))
                     self.assertEqual(sandbox["supplementary_group_ids"], [])

@@ -13,7 +13,15 @@ from score.itf.plugins.qemu.qemu_target import qemu_target
 
 from deploy.lifecycle.prepare import IDENTITIES
 from tests.qnx.authorization import Authorization
-from tests.lifecycle import LifecycleScenario, observed_lifecycle, verify_recovery
+from tests.lifecycle import (
+    CAMERA,
+    ESTIMATOR,
+    STATE_MANAGER,
+    VIEWER,
+    LifecycleScenario,
+    observed_lifecycle,
+    verify_recovery,
+)
 from tests.qnx.guest_target import BootProcess, GuestTarget
 from tests.qnx.qemu_diagnostics import report_qemu_acceleration_fallback as report_qemu_acceleration_fallback
 
@@ -48,12 +56,14 @@ def boot_console():
 @pytest.fixture
 def deployment_target(config, boot_console):
     _, ssh_starting = boot_console
+    ssh_starting.clear()
     with qemu_target(config) as target:
         assert ssh_starting.wait(timeout=120), "the guest did not reach SSH startup on the serial console"
         yield target
 
 
-def test_autonomous_deployment(deployment_target, boot_console):
+@pytest.fixture
+def autonomous_scenario(deployment_target, boot_console):
     target = deployment_target
     # The vision processes are already drawing CPU time during SSH authentication.
     with target.ssh(timeout=20, n_retries=6, retry_interval=2) as ssh, ssh.get_paramiko_client().open_sftp() as sftp:
@@ -79,27 +89,48 @@ def test_autonomous_deployment(deployment_target, boot_console):
         identities = json.loads(IDENTITIES.read_text())
         scenario = LifecycleScenario(guest, RUNTIME, "QNX 8 x86_64 autonomous LoLa with secpol", identities)
         scenario.manager = BootProcess(guest, pid, RUNTIME / "launch_manager.exit")
-        with observed_lifecycle(scenario):
-            overlay = scenario.initial_overlay()
-            processes = {
-                int(child): (int(parent), Path(executable).name)
-                for child, parent, executable in PROCESS.findall(guest.command("pidin -F '%a %e %n'"))
-            }
-            assert processes[pid][1] == "launch_manager"
-            for role, child in scenario.latest_pids().items():
-                assert processes[child] == (pid, role), processes[child]
-            elapsed = time.monotonic() - boot[0][0]
-            print(f"Boot-to-observed FullVision overlay on host: {elapsed:.2f}s, {overlay}", flush=True)
-            print(guest.command("df -k /tmp_discovery"), flush=True)
-            runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
-            authorization = Authorization(guest, identities, runfiles / "tests/qnx/authorization_probe")
-            authorization.security_policy("boot")
-            authorization.filesystem(scenario, pid)
-            authorization.consumer()
-            authorization.control()
-            authorization.provider()
-            scenario.update()
-            verify_recovery(scenario, BIN / "vision_state_manager", overlay)
-            authorization.security_policy("after-recovery")
-            authorization.consumer()
-            authorization.control()
+        yield scenario, guest, identities, pid, boot
+
+
+def observe_full_vision(scenario, guest, pid, boot):
+    overlay = scenario.initial_overlay()
+    processes = {
+        int(child): (int(parent), Path(executable).name)
+        for child, parent, executable in PROCESS.findall(guest.command("pidin -F '%a %e %n'"))
+    }
+    assert processes[pid][1] == "launch_manager"
+    for role, child in scenario.latest_pids().items():
+        assert processes[child] == (pid, role), processes[child]
+    elapsed = time.monotonic() - boot[0][0]
+    print(f"Boot-to-observed FullVision overlay on host: {elapsed:.2f}s, {overlay}", flush=True)
+    print(guest.command("df -k /tmp_discovery"), flush=True)
+    return overlay
+
+
+def test_autonomous_deployment(autonomous_scenario):
+    scenario, guest, identities, pid, boot = autonomous_scenario
+    with observed_lifecycle(scenario):
+        overlay = observe_full_vision(scenario, guest, pid, boot)
+        runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
+        authorization = Authorization(guest, identities, runfiles / "tests/qnx/authorization_probe")
+        authorization.security_policy("boot")
+        authorization.filesystem(scenario, scenario.manager.pid)
+        authorization.consumer()
+        authorization.control()
+        authorization.provider()
+        scenario.update()
+        verify_recovery(scenario, BIN / "vision_state_manager", overlay)
+        authorization.security_policy("after-recovery")
+        authorization.consumer()
+        authorization.control()
+
+
+def test_autonomous_supervision(autonomous_scenario):
+    scenario, guest, _, pid, boot = autonomous_scenario
+    with observed_lifecycle(scenario):
+        overlay = observe_full_vision(scenario, guest, pid, boot)
+        overlay = scenario.fault_and_recover(ESTIMATOR, overlay, "SIGSTOP")
+        overlay = scenario.fault_and_recover(ESTIMATOR, overlay, "loop stall")
+        overlay = scenario.fault_and_recover(CAMERA, overlay, "SIGSTOP")
+        overlay = scenario.fault_and_recover(VIEWER, overlay, "SIGSTOP")
+        scenario.fault_and_recover(STATE_MANAGER, overlay, "SIGSTOP")

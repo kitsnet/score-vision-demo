@@ -62,4 +62,6 @@ scp -P 2222 root@127.0.0.1:/var/score-vision/render/latest.ppm ./latest.ppm
 
 Launch Manager owns application shutdown. The boot wrapper records its actual wait status and reports it on serial. On failure it publishes the status immediately, even if a surviving child still holds the log pipe open. On a clean exit it drains the shutdown log first. QNX platform messages are available through `slog2info`. The deployment disables application core dumps to keep volatile usage bounded.
 
+The managed image enables Alive Supervision for all four roles. From the serial console or privileged observer, suspend the estimator with `kill -STOP <pid>`, using the PID from its latest `READY pose_estimator` record. Observe `lifecycle.log` for the Alive expiry, manager-initiated termination and return to FullVision. [Fault injection and timing](health-supervision.md#recovery-scope-and-fault-injection)
+
 The autonomous ITF test uses the same IFS as the direct launcher. It connects after boot as the privileged development observer to inspect the running system, run authorization probes as unprivileged roles, and inject faults. The separate standalone and manually started lifecycle tests continue to use their existing fixture images and per-run service IDs. [Test commands](testing.md#autonomous-boot) · [Verification status](status.md)

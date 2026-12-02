@@ -99,7 +99,7 @@ void run(const char* requested_target)
              .has_value())
         throw std::runtime_error("cannot subscribe to Launch Manager Run Target activations");
 
-    vision::report_ready("vision_state_manager");
+    vision::ApplicationHealth health("vision_state_manager");
 
     unsigned attempts = 0;
     bool restore_full_vision = true;
@@ -150,6 +150,7 @@ void run(const char* requested_target)
                 }
             }
         }
+        health.report_progress();
         std::this_thread::sleep_for(25ms);
     }
 }

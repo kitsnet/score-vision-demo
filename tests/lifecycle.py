@@ -24,6 +24,8 @@ ROLES = {CAMERA, ESTIMATOR, VIEWER, STATE_MANAGER}
 PROCESS = re.compile(r"\b(START|READY) (\w+) (\d+)\b")
 CREDENTIALS = re.compile(r"\bREADY (\w+) (\d+) uid=(\d+) gid=(\d+) supplementary_groups=(\d+)\b")
 FRAME = re.compile(r"\b(FRAME|POSE|RAW|OVERLAY) (\d+) (\d+) (\d+)\b")
+SUPERVISION_ACTIVE = re.compile(r"Alive Supervision \( (\w+) \) switched to OK")
+SUPERVISION_KILL = re.compile(r"Alive supervision failed for component (\w+) \( pid (\d+) \), killing the process")
 GREEN = b"\x14\xff\x32"
 # The synthetic head pose is between rows 85 and 100. Read a prefix to
 # avoid transferring an entire 900 KiB image on every QNX SSH poll.
@@ -129,6 +131,7 @@ class LifecycleScenario:
             "Launch Manager accepted all readiness reports and settled into FullVision",
         )
         self.verify_credentials()
+        self.require_supervision(ROLES)
         return self.wait(
             lambda: self.matching_overlay(0, lambda frame: True) if self.rendered(True) else None,
             "FullVision renders a green overlay for matching published Camera and Pose events",
@@ -148,19 +151,45 @@ class LifecycleScenario:
                 marker = re.compile(rf"\bSUBSCRIBED {port} {pids[role]}\b")
                 assert sum(len(marker.findall(line)) for line in self.lines) == 1, (role, port, pids[role])
 
-    def kill_and_recover(self, role, before):
+    def require_supervision(self, roles, after=0):
+        self.wait(
+            lambda: roles <= {role for line in self.lines[after:] for role in SUPERVISION_ACTIVE.findall(line)},
+            "Launch Manager activated supervision for " + ", ".join(sorted(roles)),
+        )
+
+    def inject_fault(self, role, pid, fault, estimator_epoch):
+        if fault == "SIGKILL":
+            self.target.send_signal(pid, signal.SIGKILL)
+        elif fault == "SIGSTOP":
+            self.target.send_signal(pid, signal.SIGSTOP)
+            assert self.target.alive(pid), f"{role} PID {pid} must survive SIGSTOP"
+        else:
+            assert fault == "loop stall" and role == ESTIMATOR
+            self.target.write(self.directory / f".fault-stall-estimator.{pid}.{estimator_epoch}", "")
+            assert self.target.alive(pid), f"{role} PID {pid} must survive loop stall injection"
+
+    def supervision_killed(self, role, pid, after):
+        return any((role, str(pid)) in SUPERVISION_KILL.findall(line) for line in self.lines[after:])
+
+    def fault_and_recover(self, role, before, fault="SIGKILL"):
         pids = self.latest_pids()
+        self.assert_subscriptions(pids)
         after = len(self.lines)
         started_at = time.monotonic()
-        self.target.send_signal(pids[role], signal.SIGKILL)
+        self.inject_fault(role, pids[role], fault, before.estimator_epoch)
         observed = {}
         saw_raw = False
 
         def recovered():
             nonlocal saw_raw
             now = time.monotonic()
-            if any("unexpected termination of process" in line and role in line for line in self.lines[after:]):
-                observed.setdefault("detection", now)
+            if fault != "SIGKILL":
+                if self.saw(f"Alive Supervision ( {role} ) switched to EXPIRED", after):
+                    observed.setdefault("detection", now)
+                if self.supervision_killed(role, pids[role], after):
+                    observed.setdefault("termination", now)
+            if self.saw(f"unexpected termination of process {role} ( pid 0 status {signal.SIGKILL} )", after):
+                observed.setdefault("exit", now)
             if any(index >= after and pid != pids[role] for index, pid in self.starts.get(role, ())):
                 observed.setdefault("startup", now)
             current = self.latest_pids()
@@ -168,6 +197,10 @@ class LifecycleScenario:
                 observed.setdefault("readiness", now)
             if role == ESTIMATOR and not saw_raw:
                 saw_raw = self.raw_video(after, before.camera_epoch)
+                if saw_raw:
+                    observed["raw"] = now
+            if fault == "loop stall" and self.saw(f"ESTIMATOR_STALL {pids[role]} ", after):
+                observed.setdefault("stall", now)
             overlay = self.matching_overlay(
                 after,
                 lambda frame: (
@@ -186,13 +219,32 @@ class LifecycleScenario:
                 return overlay
             return None
 
-        overlay = self.wait(recovered, f"automatic {role} recovery restores synchronized rendered overlays")
+        overlay = self.wait(
+            recovered,
+            f"automatic {role} recovery restores synchronized rendered overlays",
+            timeout=60 if fault == "SIGKILL" else 110,
+        )
         current = self.latest_pids()
-        assert {"detection", "startup", "readiness", "overlay"} <= observed.keys(), observed
+        assert {"exit", "startup", "readiness", "overlay"} <= observed.keys(), observed
+        if fault != "SIGKILL":
+            assert {"detection", "termination"} <= observed.keys(), observed
+            assert {
+                (name, int(pid)) for line in self.lines[after:] for name, pid in SUPERVISION_KILL.findall(line)
+            } == {(role, pids[role])}, "a healthy process failed supervision"
+            self.require_supervision({role, ESTIMATOR}, after)
+            if fault == "loop stall":
+                assert "stall" in observed
+                stall_line = next(i for i, line in enumerate(self.lines) if f"ESTIMATOR_STALL {pids[role]} " in line)
+                assert all(
+                    frame.estimator_epoch != before.estimator_epoch
+                    for i, frame in self.frames.get("POSE", ())
+                    if i > stall_line
+                ), "the stalled estimator published another pose"
+            if role == CAMERA:
+                assert self.saw("CAMERA_OFFLINE", after)
         assert current[role] != pids[role]
         assert current[ESTIMATOR] != pids[ESTIMATOR]
-        assert current[STATE_MANAGER] == pids[STATE_MANAGER]
-        survivors = {name: pids[name] for name in (CAMERA, VIEWER) if name != role}
+        survivors = {name: pids[name] for name in (CAMERA, VIEWER, STATE_MANAGER) if name != role}
         assert all(current[name] == pid for name, pid in survivors.items())
         assert not self.target.alive(pids[role])
         assert all(self.target.alive(pid) for pid in current.values())
@@ -200,9 +252,33 @@ class LifecycleScenario:
         self.verify_credentials()
         if role == ESTIMATOR:
             assert saw_raw, "the viewer must render advancing raw video during estimator downtime"
-        timings = " ".join(f"{key}={(value - started_at) * 1000:.0f}ms" for key, value in observed.items())
-        print(f"{self.platform} {role} SIGKILL to observation: {timings}", flush=True)
+        events = ("stall", "raw", "detection", "termination", "exit", "startup", "readiness", "overlay")
+        timings = " ".join(
+            f"{event}={(observed[event] - started_at) * 1000:.0f}ms" for event in events if event in observed
+        )
+        print(f"{self.platform} {role} {fault} to host observation: {timings}", flush=True)
         return overlay
+
+    def persistent_stall(self, before):
+        pids = self.latest_pids()
+        after = len(self.lines)
+        self.inject_fault(ESTIMATOR, pids[ESTIMATOR], "loop stall", before.estimator_epoch)
+        self.wait(
+            lambda: self.saw("RECOVERY_EXHAUSTED", after) and self.raw_video(after, before.camera_epoch),
+            "fifth supervision failure leaves RawVision running with recovery budget exhausted",
+        )
+        assert self.saw(f"ESTIMATOR_STALL {pids[ESTIMATOR]} ", after)
+        assert self.supervision_killed(ESTIMATOR, pids[ESTIMATOR], after)
+        assert not self.target.alive(pids[ESTIMATOR])
+        # Wait longer than the Linux recovery delay for an erroneous retry.
+        time.sleep(4)
+        self.update()
+        assert len(self.starts[ESTIMATOR]) == 5
+        assert sum("RECOVERY_REQUEST FullVision" in line for line in self.lines) == 4
+        survivors = {role: pid for role, pid in pids.items() if role != ESTIMATOR}
+        assert all(self.latest_pids()[role] == pid and self.target.alive(pid) for role, pid in survivors.items())
+        self.assert_subscriptions(survivors)
+        assert self.raw_video(after, before.camera_epoch)
 
     def request_target(self, controller, name):
         argv = [str(controller), str(self.directory / "etc/vision_control.json"), name]
@@ -246,6 +322,8 @@ class LifecycleScenario:
             timeout=150,
         )
         assert ESTIMATOR not in self.ready
+        self.require_supervision(ROLES - {ESTIMATOR})
+        assert not any(ESTIMATOR in SUPERVISION_ACTIVE.findall(line) for line in self.lines)
         assert len(self.starts[ESTIMATOR]) == 5
         self.verify_credentials()
         assert sum("RECOVERY_REQUEST FullVision" in line for line in self.lines) == 4
@@ -262,6 +340,7 @@ class LifecycleScenario:
     def close(self, verify):
         self.update()
         pids = {pid for events in self.starts.values() for _, pid in events}
+        after = len(self.lines)
         try:
             if self.manager.poll() is None:
                 self.manager.send_signal(signal.SIGTERM)
@@ -270,6 +349,7 @@ class LifecycleScenario:
                 assert status == 0, f"Launch Manager shut down with status {status}"
                 self.update()
                 assert self.saw("Launch Manager completed with exit code value: 0")
+                assert not any(SUPERVISION_KILL.search(line) for line in self.lines[after:])
                 assert not self.saw("did not respond to SIGTERM")
                 assert not self.saw("Transition to Off Run Target timed out")
                 assert all(not self.target.alive(pid) for pid in pids)
@@ -285,22 +365,31 @@ class LifecycleScenario:
                     self.target.send_signal(pid, signal.SIGKILL)
 
 
-def verify_lifecycle(target, directory, binaries, config, platform, identities, *, initialization_failure=False):
+def verify_lifecycle(
+    target, directory, binaries, config, platform, identities, *, initialization_failure=False, supervision=False
+):
     scenario = LifecycleScenario(target, directory, platform, identities)
     scenario.start(binaries / "launch_manager", config)
     with observed_lifecycle(scenario):
         if initialization_failure:
             scenario.initialization_failure()
+        elif supervision:
+            overlay = scenario.initial_overlay()
+            overlay = scenario.fault_and_recover(ESTIMATOR, overlay, "SIGSTOP")
+            for _ in range(3):
+                overlay = scenario.fault_and_recover(ESTIMATOR, overlay, "loop stall")
+            scenario.persistent_stall(overlay)
         else:
             verify_recovery(scenario, binaries / STATE_MANAGER, scenario.initial_overlay())
 
 
 def verify_recovery(scenario, controller, overlay):
     for _ in range(2):
-        overlay = scenario.kill_and_recover(ESTIMATOR, overlay)
+        overlay = scenario.fault_and_recover(ESTIMATOR, overlay)
     overlay = scenario.explicit_transition(controller, overlay)
-    overlay = scenario.kill_and_recover(CAMERA, overlay)
-    scenario.kill_and_recover(VIEWER, overlay)
+    overlay = scenario.fault_and_recover(CAMERA, overlay)
+    scenario.fault_and_recover(VIEWER, overlay)
+    assert not any(SUPERVISION_KILL.search(line) for line in scenario.lines)
 
 
 @contextmanager
@@ -363,10 +452,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--platform", default="native Linux")
+    parser.add_argument("--supervision", action="store_true")
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("Launch Manager needs privileges to apply the deployment's process credentials")
-    for failure in (False, True):
+    for failure in (False,) if args.supervision else (False, True):
         with tempfile.TemporaryDirectory(prefix="vision-lifecycle-") as work:
             directory = Path(work)
             with tarfile.open(args.bundle) as bundle:
@@ -384,6 +474,7 @@ def main():
                 args.platform,
                 identities,
                 initialization_failure=failure,
+                supervision=args.supervision,
             )
 
 

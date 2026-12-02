@@ -1,4 +1,4 @@
-"""Run the lifecycle deployment and crash scenario in an ITF Docker container."""
+"""Run crash and supervision scenarios in the ITF Docker container."""
 
 import os
 from pathlib import Path
@@ -17,8 +17,10 @@ def test_lifecycle_recovery(target):
     ):
         destination = name if name.startswith("tests/") else Path(name).name
         target.upload(str(runfiles / name), f"{directory}/{destination}")
-    result = target.execute(
+    command = (
         f"cd {directory} && python3 -u -m tests.lifecycle --bundle vision_lifecycle.tar --platform 'Linux Docker LoLa'"
     )
-    print(result.output.decode(errors="replace"), end="")
-    assert result.exit_code == 0
+    for arguments in ("", " --supervision"):
+        result = target.execute(command + arguments)
+        print(result.output.decode(errors="replace"), end="")
+        assert result.exit_code == 0

@@ -32,6 +32,8 @@ sudo ./bin/launch_manager -c etc/launch_manager_config.bin
 
 Launch Manager 0.10.1 applies process credentials when spawning children. The four managed applications run with distinct unprivileged UIDs and GIDs. Keep the working directory at the unpacked bundle root. Wait for an `OVERLAY`, then copy the viewer image with `sudo cat render/latest.ppm > /tmp/vision-latest.ppm`. In another terminal, take the estimator PID from the latest `READY pose_estimator PID` line and run `sudo kill -KILL PID`. Look for `RAW`, the fallback Run Target and the replacement estimator’s `READY` line. The camera and viewer keep their PIDs and overlays resume after about three seconds. Press Ctrl-C in the Launch Manager terminal for an orderly shutdown.
 
+For a supervision demo, use `sudo kill -STOP PID` on a healthy estimator. Wait for Launch Manager's Alive expiry and kill records, advancing raw video and then a synchronized overlay from the replacement. [Supervision and recovery timing](docs/health-supervision.md)
+
 To switch explicitly, run this from the bundle root. Use `FullVision` to restore inference.
 
 ```sh

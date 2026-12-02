@@ -1,5 +1,15 @@
 # Verification status
 
+## Lifecycle Alive Supervision
+
+The four managed roles use native Lifecycle 0.10.1 Alive Supervision. The Linux Docker test with genuine LoLa passed estimator suspension, execution-loop stall, surviving Camera and Viewer processes and subscriptions, replacement identities, and strict zero-exit shutdown. Four automatic FullVision requests were followed by stable RawVision on the fifth estimator fault. The separate crash, explicit Run Target transition and persistent initialization-failure scenarios also passed.
+
+The Linux observer saw advancing raw video about 0.7–0.8 seconds after injection, and saw the loop-stall marker after 0.06–0.13 seconds. It saw expiry, Launch Manager's kill record and the exit in the same polling samples at about 10 seconds. Replacement startup and readiness were observed around 13 seconds, with synchronized overlays at 13.13–13.18 seconds. The Linux recovery delay is 3 seconds. These host monotonic observations include log and image polling. They do not resolve the time between events seen in the same poll.
+
+Direct QEMU KVM boot of the 6-second-window image verified immutable secpol, synchronized overlays and manager-initiated termination of a suspended estimator with genuine LoLa. The serial observer saw the termination record 29.6 host seconds after the SIGSTOP acknowledgment and a synchronized overlay with the original camera epoch and a new estimator epoch after 45.7 seconds. This includes guest polling and a one-second post-activation settle in the serial probe. The system shut down with status zero, rebooted into new camera and estimator epochs, and shut down with status zero again.
+
+The enforced autonomous QNX image uses the existing permission grants for Alive shared-memory setup and SIGKILL. An early TCG trial with 2-second reporting windows expired a healthy Viewer. QNX now uses 6-second guest reporting windows with the same four-window expiry logic. Prior intermittent TCG shutdown aborts and timeouts remain tracked below. See [supervision design and timing](health-supervision.md) for phase-dependent detection, the Health Monitor deferral and remaining hardware work.
+
 ## Enforced QNX development policy · 2 December 2026
 
 The pinned SDP 8.0.4 compiled the immutable policy and the x86_64 IFS booted in QEMU TCG with genuine LoLa. Direct serial boot with networking disabled reported an immutable kernel policy, reached FullVision, produced a new PPM overlay after an in-guest reboot and showed different camera and estimator epochs on the two boots. A direct run shut down Launch Manager with status zero on both boots. A separate direct run with overlays on both boots returned status 134 on the second shutdown. The boot wrapper surfaced that abort. The strict zero-exit and child-shutdown assertions remain in ITF.

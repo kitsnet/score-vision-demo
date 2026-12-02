@@ -1,5 +1,8 @@
 {
     "schema_version": 2,
+    "alive_supervision": {
+        "evaluation_cycle_ms": 250
+    },
     "defaults": {
         "deployment_config": {
             "bin_dir": "/opt/score-vision/lifecycle/bin",
@@ -17,8 +20,14 @@
         },
         "component_properties": {
             "application_profile": {
-                "application_type": "Reporting",
-                "is_self_terminating": false
+                "application_type": "Reporting_And_Supervised",
+                "is_self_terminating": false,
+                "alive_supervision": {
+                    "reporting_cycle_ms": 2000,
+                    "failed_cycles_tolerance": 3,
+                    "min_indications": 1,
+                    "max_indications": 12
+                }
             },
             "ready_condition": {
                 "process_state": "Running"
@@ -70,7 +79,7 @@
     },
     "initial_run_target": "FullVision",
     "fallback_run_target": {
-        "description": "RawVision after an unexpected exit",
+        "description": "RawVision after an unexpected exit or supervision failure",
         "depends_on": ["RawVision"]
     }
 }

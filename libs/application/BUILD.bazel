@@ -7,6 +7,7 @@ cc_library(
     deps = [
         "//interfaces",
         "//libs/transport",
+        "@score_lifecycle//score/launch_manager:alive_cc",
         "@score_lifecycle//score/launch_manager:report_running_cc",
     ],
 )

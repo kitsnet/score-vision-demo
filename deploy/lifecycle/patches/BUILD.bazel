@@ -1,4 +1,5 @@
 exports_files([
+    "alive_connection_errors.patch",
     "cxx17_console_log.patch",
     "qnx_running_handshake_timeout.patch",
 ])

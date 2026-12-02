@@ -3,12 +3,16 @@
 
 #include "interfaces/types.h"
 #include "libs/transport/score_transport.h"
+#include "score/mw/lifecycle/alive.h"
 #include "score/mw/lifecycle/report_running.h"
+#include <charconv>
 #include <unistd.h>
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -33,10 +37,25 @@ inline void log_process(const char* event, std::string_view role)
     std::cout << (std::string(event) + ' ' + std::string(role) + ' ' + std::to_string(getpid()) + '\n') << std::flush;
 }
 
-inline void report_ready(const char* role)
+// Own one Alive client on the same thread that reports completed loop work.
+class ApplicationHealth
 {
-    if (lifecycle_managed())
+  public:
+    explicit ApplicationHealth(const char* role)
     {
+        if (!lifecycle_managed())
+            return;
+
+        const auto* setting = std::getenv("VISION_ALIVE_INTERVAL_MS");
+        const std::string_view value = setting ? setting : "";
+        unsigned milliseconds{};
+        const auto* end = value.data() + value.size();
+        const auto result = std::from_chars(value.data(), end, milliseconds);
+        if (result.ec != std::errc{} || result.ptr != end || milliseconds == 0)
+            throw std::runtime_error("VISION_ALIVE_INTERVAL_MS must be a positive integer");
+
+        interval_ = std::chrono::milliseconds(milliseconds);
+        alive_.emplace(role);
         if (score_mw_lifecycle_report_running() != 0)
             throw std::runtime_error("Launch Manager did not acknowledge readiness");
         std::cout << (std::string("READY ") + role + ' ' + std::to_string(getpid()) +
@@ -44,7 +63,26 @@ inline void report_ready(const char* role)
                       " supplementary_groups=" + std::to_string(getgroups(0, nullptr)) + '\n')
                   << std::flush;
     }
-}
+
+    void report_progress()
+    {
+        if (!alive_ || stop_requested)
+            return;
+
+        const auto now = Clock::now();
+        if (now >= next_report_)
+        {
+            alive_->ReportAlive();
+            next_report_ = now + interval_;
+        }
+    }
+
+  private:
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point next_report_ = Clock::time_point::min();
+    std::chrono::milliseconds interval_{};
+    std::optional<score::mw::lifecycle::Alive> alive_;
+};
 
 inline void log_frame(const char* kind, FrameId id, uint64_t estimator_epoch = 0)
 {

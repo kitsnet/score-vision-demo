@@ -44,7 +44,7 @@ void viewer(const char* output)
     // Initiate discovery before reporting readiness. Missing services can be discovered on later polls.
     camera_service.poll(receive_frame);
     pose_service.poll(receive_pose);
-    report_ready("pose_viewer");
+    ApplicationHealth health("pose_viewer");
     FrameId last_rendered{};
     uint64_t last_estimator_epoch = 0;
     bool offline = false;
@@ -82,6 +82,7 @@ void viewer(const char* output)
                 last_estimator_epoch = estimator_epoch;
             }
         }
+        health.report_progress();
         std::this_thread::sleep_for(12ms);
     }
 }

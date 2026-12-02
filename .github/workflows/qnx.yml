@@ -223,7 +223,7 @@ jobs:
           qnx-password: ${{ secrets.SCORE_QNX_PASSWORD }}
           qnx-credential-helper: third_party/qnx_credential_helper.py
           # QNX Everywhere client licenses do not use a floating license server.
-      - name: Run QNX LoLa restart, lifecycle and enforced deployment tests
+      - name: Run QNX LoLa restart, lifecycle, and enforced crash and supervision tests
         run: >-
           bazel test --lockfile_mode=error --config=itf-qnx-x86_64
           --local_test_jobs=1 --distdir="${RUNNER_TEMP}/qnx-distdir"

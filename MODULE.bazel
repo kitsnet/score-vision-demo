@@ -79,6 +79,7 @@ single_version_override(
     module_name = "score_lifecycle",
     patch_strip = 1,
     patches = [
+        "//deploy/lifecycle/patches:alive_connection_errors.patch",
         "//deploy/lifecycle/patches:cxx17_console_log.patch",
         "//deploy/lifecycle/patches:qnx_running_handshake_timeout.patch",
     ],

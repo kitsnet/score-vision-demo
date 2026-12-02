@@ -65,7 +65,7 @@ void camera(Recording* recording)
     Publisher<Camera> camera_service;
     const auto producer_epoch = new_epoch();
     uint64_t sequence = 0;
-    report_ready("camera_provider");
+    ApplicationHealth health("camera_provider");
     while (!stop_requested)
     {
         FrameId id{producer_epoch, ++sequence};
@@ -79,6 +79,7 @@ void camera(Recording* recording)
             log_frame("FRAME", id);
         else
             log_frame("DROP", id);
+        health.report_progress();
         std::this_thread::sleep_for(33ms);
     }
 }

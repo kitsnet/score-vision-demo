@@ -91,6 +91,15 @@ The QNX ITF config displays the test output on a pass so you can see QEMU fallba
 
 ### Autonomous boot
 
+The deployment target boots the same enforced image separately for crash/authorization and Alive Supervision scenarios. Supervision tests require Launch Manager's activation and expiry records for the configured roles, its termination record for the injected PID, and zero exit on shutdown. The estimator cases cover SIGSTOP and a stall before inference scoped to the estimator PID and epoch. The QNX observer checks the surviving LoLa subscriptions, frame epochs, replacement credentials and security types. Host monotonic timings measure observation delays, including SSH, file reads and polling. [Fault model and configuration](health-supervision.md)
+
+The Linux managed CI check also runs the bounded stall scenario. From a built Linux bundle, run:
+
+```sh
+sudo python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar --supervision
+```
+
+
 ```sh
 bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --local_test_jobs=1 \
   //tests/qnx:deployment

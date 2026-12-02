@@ -20,6 +20,19 @@ using namespace std::chrono_literals;
 
 namespace
 {
+// Development fault injection. Only the owner of the managed working directory
+// can create this process-instance marker. The processing thread stops before inference.
+void stall_if_requested(const std::string& marker, FrameId frame)
+{
+    if (marker.empty() || access(marker.c_str(), F_OK) != 0)
+        return;
+
+    std::cout << "ESTIMATOR_STALL " << getpid() << ' ' << frame.epoch << ' ' << frame.sequence << ' ' << now_ns()
+              << std::endl;
+    while (!stop_requested)
+        std::this_thread::sleep_for(25ms);
+}
+
 void estimator(MoveNet* model)
 {
     Subscriber<Camera> camera_service;
@@ -27,7 +40,10 @@ void estimator(MoveNet* model)
     const auto estimator_epoch = new_epoch();
     auto latest = std::make_unique<VideoFrame>();
     FrameId last_processed{};
-    report_ready("pose_estimator");
+    const auto stall_marker = lifecycle_managed() ? ".fault-stall-estimator." + std::to_string(getpid()) + '.' +
+                                                        std::to_string(estimator_epoch)
+                                                  : std::string{};
+    ApplicationHealth health("pose_estimator");
     while (!stop_requested)
     {
         bool received = false;
@@ -40,6 +56,9 @@ void estimator(MoveNet* model)
         });
         if (received && latest->id != last_processed)
         {
+            stall_if_requested(stall_marker, latest->id);
+            if (stop_requested)
+                break;
             last_processed = latest->id;
             PoseFrame pose{};
             if (model)
@@ -66,6 +85,7 @@ void estimator(MoveNet* model)
                               << " capture_to_pose_ms=" << (pose.end_ns - pose.capture_ns) / 1'000'000.0 << std::endl;
             }
         }
+        health.report_progress();
         std::this_thread::sleep_for(10ms);
     }
 }

@@ -1,0 +1,68 @@
+Propagate Alive IPC connection failures before the caller can report readiness.
+
+diff --git a/score/launch_manager/src/alive/src/details/AliveImpl.cpp b/score/launch_manager/src/alive/src/details/AliveImpl.cpp
+--- a/score/launch_manager/src/alive/src/details/AliveImpl.cpp
++++ b/score/launch_manager/src/alive/src/details/AliveImpl.cpp
+@@ -17,6 +17,7 @@
+ #include <unistd.h>
+ 
+ #include <cstring>
++#include <stdexcept>
+ 
+ #include "score/mw/launch_manager/alive_monitor/details/timers/Timers_OsClock.hpp"
+ 
+@@ -54,9 +55,10 @@
+         const uid_t uid{geteuid()};
+         LM_LOG_ERROR() << "Connection to Alive Monitor failed (permission denied for effective uid" << uid
+                        << "), for the Alive instance (" << k_instanceSpecifierPath << ")";
+-        return;
++        throw std::runtime_error("Alive Monitor connection denied");
+     }
+     LM_LOG_ERROR() << "Connection to Alive Monitor failed, for the Alive instance (" << k_instanceSpecifierPath << ")";
++    throw std::runtime_error("Alive Monitor connection failed");
+ }
+ 
+ std::optional<std::string_view> AliveImpl::readInterfacePath() noexcept
+diff --git a/score/launch_manager/src/alive/src/details/AliveImpl_UT.cpp b/score/launch_manager/src/alive/src/details/AliveImpl_UT.cpp
+--- a/score/launch_manager/src/alive/src/details/AliveImpl_UT.cpp
++++ b/score/launch_manager/src/alive/src/details/AliveImpl_UT.cpp
+@@ -37,24 +37,12 @@
+     EXPECT_THROW(AliveImpl("test/instance"), std::runtime_error);
+ }
+ 
+-TEST_F(AliveImplTest, DoesNotThrowWhenInterfacePathEnvVarIsSet)
++TEST_F(AliveImplTest, ThrowsWhenInterfaceDoesNotExist)
+ {
+-    RecordProperty(
+-        "Description",
+-        "AliveImpl construction succeeds when LCM_ALIVE_INTERFACE_PATH is set, "
+-        "even if the IPC path does not exist.");
++    RecordProperty("Description", "AliveImpl throws when it cannot connect to the configured monitor.");
+ 
+     setenv("LCM_ALIVE_INTERFACE_PATH", "nonexistent_ipc_path", 1);
+-    EXPECT_NO_THROW({ AliveImpl impl("test/instance"); });
+-}
+-
+-TEST_F(AliveImplTest, ReportCheckpointSafeWhenNotConnected)
+-{
+-    RecordProperty("Description", "ReportCheckpoint does not crash when the IPC connection was not established.");
+-
+-    setenv("LCM_ALIVE_INTERFACE_PATH", "nonexistent_ipc_path", 1);
+-    AliveImpl impl("test/instance");
+-    EXPECT_NO_THROW(impl.ReportCheckpoint());
++    EXPECT_THROW(AliveImpl("test/instance"), std::runtime_error);
+ }
+ 
+ }  // namespace score::mw::lifecycle
+diff --git a/score/launch_manager/src/alive/src/alive.h b/score/launch_manager/src/alive/src/alive.h
+--- a/score/launch_manager/src/alive/src/alive.h
++++ b/score/launch_manager/src/alive/src/alive.h
+@@ -37,7 +37,7 @@
+   public:
+     /// @brief Creation of an Alive.
+     /// @param [in] instance  Instance specifier (currently unused)
+-    /// @throws std::runtime_error if the configured IPC channel to connect to launch manager is not existing
++    /// @throws std::runtime_error if the connection to the Launch Manager Alive Monitor cannot be established
+     /// @throws std::bad_alloc in case of insufficient memory
+     explicit Alive(const std::string_view& instance) noexcept(false);
+ 

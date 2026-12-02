@@ -15,6 +15,10 @@ def launch_config(config, identities, platform):
         # QEMU TCG can advance the guest clock faster than the host clock.
         defaults.update(ready_timeout_ms=60000, shutdown_timeout_ms=30000)
         alive_defaults["reporting_cycle_ms"] *= 3
+        # Full-resolution PPM rendering can span several guest seconds under TCG load.
+        viewer = config["components"]["pose_viewer"]["component_properties"]
+        viewer_alive = viewer.setdefault("application_profile", {}).setdefault("alive_supervision", {})
+        viewer_alive.setdefault("reporting_cycle_ms", 2 * alive_defaults["reporting_cycle_ms"])
         config["run_targets"]["Off"]["transition_timeout_ms"] = 35000
         state_manager = config["components"]["vision_state_manager"]["deployment_config"]
         state_manager["environmental_variables"]["VISION_RECOVERY_DELAY_MS"] = "15000"

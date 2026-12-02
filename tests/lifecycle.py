@@ -219,7 +219,11 @@ class LifecycleScenario:
                 return overlay
             return None
 
-        overlay = self.wait(recovered, f"automatic {role} recovery restores synchronized rendered overlays")
+        overlay = self.wait(
+            recovered,
+            f"automatic {role} recovery restores synchronized rendered overlays",
+            timeout=60 if fault == "SIGKILL" else 110,
+        )
         current = self.latest_pids()
         assert {"exit", "startup", "readiness", "overlay"} <= observed.keys(), observed
         if fault != "SIGKILL":

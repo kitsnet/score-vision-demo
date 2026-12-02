@@ -93,7 +93,10 @@ class ManifestTest(unittest.TestCase):
                     deployment = component["deployment_config"]
                     sandbox = deployment["sandbox"]
                     interval = int(deployment["environmental_variables"]["VISION_ALIVE_INTERVAL_MS"])
-                    self.assertEqual(interval, (alive["reporting_cycle_ms"] + 7) // 8)
+                    profile_override = component["component_properties"].get("application_profile", {})
+                    reporting_cycle = {**alive, **profile_override.get("alive_supervision", {})}["reporting_cycle_ms"]
+                    self.assertEqual(reporting_cycle % config["alive_supervision"]["evaluation_cycle_ms"], 0)
+                    self.assertEqual(interval, (reporting_cycle + 7) // 8)
                     identity = self.identities[role]
                     self.assertEqual((sandbox["uid"], sandbox["gid"]), (identity["uid"], identity["gid"]))
                     self.assertEqual(sandbox["supplementary_group_ids"], [])

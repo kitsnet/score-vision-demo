@@ -2,6 +2,20 @@
 
 Run commands from the repository root.
 
+## Verification strategy
+
+| Verification | Environment | Requirement |
+| --- | --- | --- |
+| Unit tests and formatting | Hosted Linux | Mandatory for ordinary PRs |
+| Linux LoLa and Lifecycle integration | Hosted Linux | Mandatory for ordinary PRs |
+| Autonomous QNX image and runtime integration | Hosted x86_64 KVM | Mandatory for ordinary PRs |
+| AArch64 deployment cross-build | Hosted Linux | On demand |
+| Raspberry Pi 5 image generation | Hosted Linux | On demand once implemented |
+| Raspberry Pi 5 runtime verification | Local physical hardware | Required for relevant release and hackathon submission milestones |
+| Automated physical hardware testing | Dedicated hardware runner | Deferred until after the hackathon |
+
+The x86_64 QEMU deployment remains the automated runtime reference for the common S-CORE integration. The Raspberry Pi deployment will demonstrate the physical use case. Local board testing covers that use case while the board image and hardware test procedures mature, without requiring hosted CI to reach or manage a developer’s board.
+
 ## Middleware-independent unit tests
 
 The viewer's matcher test covers video frame validation, frame matching, freshness and epoch changes with synthetic frames and poses. It runs without middleware, Launch Manager, QEMU or model files.
@@ -113,7 +127,7 @@ bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --local_test_jobs=1 \
   //tests/qnx:deployment //tests/qnx:supervision
 ```
 
-Both targets boot the same enforced IFS as the direct launcher. ITF requires the kernel’s immutable policy ID and checks that policy activation and Launch Manager startup precede SSH. It confirms the four acknowledged components are children of the booted manager and checks FullVision against the actual Camera and Pose records and rendered PPM. The deployment target exercises SIGKILL recovery, verified types after each restart and diagnostic Run Target requests. Both targets require a zero Launch Manager exit status after SIGTERM. [Direct boot and guest paths](deployment.md)
+Both targets boot `//deploy/qnx:image`, the same enforced IFS as the direct launcher. Its Bazel rule packages Launch Manager, the four managed applications, generated role manifests, compiled Lifecycle configuration and immutable policy, plus startup and bounded logging support. ITF requires the kernel’s immutable policy ID and checks that policy activation and Launch Manager startup precede SSH. It confirms the four acknowledged components are children of the booted manager and checks FullVision against the actual Camera and Pose records and rendered PPM. The deployment target exercises SIGKILL recovery, verified types after each restart and diagnostic Run Target requests. Both targets require a zero Launch Manager exit status after SIGTERM. [Direct boot and guest paths](deployment.md)
 
 ITF stages the authorization probe after boot. The probe checks its own Unix credentials and security type before each operation. It tests denial of namespace registration, connection to a live development channel, and transition to the development type. Attachment and connection have controls using the same Unix identity with the development type. The test repeats the secpol checks after recovery. It also checks the existing Unix write and signal restrictions, LoLa proxy authorization and Lifecycle Control. [Authorization model](security.md)
 
@@ -121,7 +135,9 @@ The observer checks matching log records before reading the PPM prefix and combi
 
 The QNX standalone test starts individual processes in the upstream-based image. The manual lifecycle tests stage randomized manifests and explicitly start Launch Manager with their legacy QNX fixture. Linux and the manually staged QNX deployment verify application-reported and OS credentials with the same distinct Unix identities.
 
-To cross-build the lifecycle deployment payload and its autonomous security policy for QNX 8 AArch64, use the same SDK setup with the AArch64 toolchain config.
+## QNX AArch64 build on demand
+
+The manual **QNX AArch64 Build** workflow builds the supported deployment payload using the pinned SDK on hosted Linux. It covers the managed vision binaries, Launch Manager, Vision State Manager, both compiled Lifecycle configurations, the security policy, and its activation helper. Run the same command locally with the [QNX SDK setup](#qnx-8-with-lola-in-qemu). The cross-build requires a licensed SDK and Linux build host.
 
 ```sh
 bazel build --lockfile_mode=error --config=qnx-aarch64 \
@@ -129,7 +145,7 @@ bazel build --lockfile_mode=error --config=qnx-aarch64 \
   //deploy/lifecycle:qnx_autonomous_config //deploy/qnx/security:policy //deploy/qnx/security:policy_exec
 ```
 
-[Policy diagnostics and maintenance](../deploy/qnx/security/README.md)
+Use the Actions result and its recorded checkout SHA when reporting hosted verification. [Dispatch instructions](../CONTRIBUTING.md#optional-qnx-aarch64-build) · [Policy diagnostics and maintenance](../deploy/qnx/security/README.md)
 
 ## Linux CI
 
@@ -139,7 +155,7 @@ The four jobs run on GitHub's prospective merge commit for internal and fork PRs
 
 ## GitHub Actions QNX CI
 
-The licensed QNX job runs automatically on internal PRs against `main`. On a fork PR, a base-branch `pull_request_target` run only resolves the candidate and posts an awaiting-maintainer status. A maintainer can dispatch from `main` with the PR number and reviewed head SHA, or leave both blank for a regression of the selected `main` commit. [Dispatch and retry instructions](../CONTRIBUTING.md#maintainer-validation-of-fork-prs)
+The licensed QNX x86_64 build and runtime job runs automatically on internal PRs against `main`. On a fork PR, a base-branch `pull_request_target` run only resolves the candidate and posts an awaiting-maintainer status. A maintainer can dispatch from `main` with the PR number and reviewed head SHA, or leave both blank for a regression of the selected `main` commit. [Dispatch and retry instructions](../CONTRIBUTING.md#maintainer-validation-of-fork-prs)
 
 The resolver checks the PR's state, target and head through the GitHub API. It matches GitHub's reported merge SHA to `refs/pull/<number>/merge` and verifies that the merge commit's parents are current `main` and the selected head. The QNX job checks out that SHA with a read-only contents token. A separate reporting job uses the QNX job conclusion and checks the current PR head, base and merge ref again before updating `qnx/validation` on the tested SHA. The status jobs run without a checkout and serialize updates to the same SHA. Each attempt owns its pending status through its Actions run URL. Cancellation before reporting leaves the gate pending or missing. Any new candidate needs its own success.
 
@@ -149,7 +165,7 @@ The existing toolchain declarations in `MODULE.bazel` remain the only SDP versio
 
 Newer `score_bazel_cpp_toolchains` development versions have added QNX 8.0.5/8.0.6 package options distributed as private GitHub release assets, which require a separate GitHub package-read credential; their current integration guide also documents `score_qnx_sdp` for building a project-supplied SDP package. This PR keeps the existing 1.0.5 module and 8.0.4 QNX.com download path. Reevaluate the newer provisioning options during a dedicated toolchain upgrade, without storing the SDK in this repository or adding a private package repository.
 
-The QNX workflow sets the ephemeral runner's KVM device permissions through udev. Before QNX SDK authentication and compilation, `//tests/qnx:kvm_preflight` verifies that QEMU initializes KVM inside Bazel's Linux sandbox and the nested user and network namespaces. The integration launches check again. The five mandatory x86_64 tests run serially with `--nocache_test_results`. Each guest has two vCPUs, 1 GiB of RAM and its own loopback namespace. The AArch64 cross-build follows the tests and covers the lifecycle binaries, compiled configuration and security policy. Licensed SDK and image files stay on the runner. Historical TCG shutdown aborts remain tracked. [Verification history](status.md)
+The QNX workflow sets the ephemeral runner's KVM device permissions through udev. Before QNX SDK authentication and compilation, `//tests/qnx:kvm_preflight` verifies that QEMU initializes KVM inside Bazel's Linux sandbox and the nested user and network namespaces. The integration launches check again. The five mandatory x86_64 tests run serially with `--nocache_test_results`. Each guest has two vCPUs, 1 GiB of RAM and its own loopback namespace. After the tests, the job logs the size in bytes and SHA-256 of the existing autonomous IFS in the test invocation’s output directory. Licensed SDK and image files stay on the runner. AArch64 compilation runs through its separate manual workflow. Historical TCG shutdown aborts remain tracked. [Verification history](status.md)
 
 To reproduce the hosted x86_64 test workload with existing build outputs, run the five targets in one uncached invocation. Repeat the command to sample independent boots. Bazel reports durations per target. Measure the warm invocation wall time separately, or collect a local `--profile=/tmp/qnx-test.profile.gz` to distinguish build actions and test execution.
 
@@ -164,7 +180,22 @@ Run `actionlint` from the repository root after changing workflow YAML.
 
 ### Updating the QNX SDP version
 
-Make an SDP change as a dedicated dependency/toolchain pull request. Consult the [`score_bazel_cpp_toolchains` QNX integration guide](https://github.com/eclipse-score/bazel_cpp_toolchains/blob/main/docs/consumers/qnx_integration.md) and its [QNX authentication guide](https://github.com/eclipse-score/bazel_cpp_toolchains/blob/main/docs/consumers/qnx_authentication.md) for newer package provisioning. Select the QNX host packages and archive names in the toolchain version matrix for both x86_64 and AArch64, update the SDP version in both toolchain extension declarations in `MODULE.bazel`, and resolve and check in `MODULE.bazel.lock` so its archive checksums match. Confirm that the selected S-CORE communication, lifecycle, ITF, platform, and image tooling modules still support the new SDP. Reassess the QNX-specific patches and emulator workarounds in `tests/qnx/` and `deploy/lifecycle/patches/`. Repeat standalone LoLa restart, managed lifecycle recovery, bounded initialization-failure tests in QEMU, and both requested AArch64 lifecycle cross-build targets before updating the verification status.
+Make an SDP change as a dedicated dependency/toolchain pull request. Consult the [`score_bazel_cpp_toolchains` QNX integration guide](https://github.com/eclipse-score/bazel_cpp_toolchains/blob/main/docs/consumers/qnx_integration.md) and its [QNX authentication guide](https://github.com/eclipse-score/bazel_cpp_toolchains/blob/main/docs/consumers/qnx_authentication.md) for newer package provisioning. Select the QNX host packages and archive names in the toolchain version matrix for both x86_64 and AArch64, update the SDP version in both toolchain extension declarations in `MODULE.bazel`, and resolve and check in `MODULE.bazel.lock` so its archive checksums match. Confirm that the selected S-CORE communication, lifecycle, ITF, platform, and image tooling modules still support the new SDP. Reassess the QNX-specific patches and emulator workarounds in `tests/qnx/` and `deploy/lifecycle/patches/`. Rerun all five x86_64 KVM integration targets and the complete AArch64 payload cross-build before updating the verification status.
+
+## Raspberry Pi 5 release verification
+
+Once the Raspberry Pi deployment exists, verify the exact release or hackathon submission image built by Bazel and boot it on a physical Raspberry Pi 5. Confirm the application identities and security types, active security policy enforcement, physical camera acquisition, inference and rendering, LoLa communication, Lifecycle recovery, Alive Supervision and graceful shutdown. Refine the hardware checklist during board implementation. The current AArch64 cross-build checks compilation, linking and generation of the deployment configuration and policy. The x86_64 reference run verifies runtime behavior for the QEMU deployment. Raspberry Pi BSP and device behavior require results from the board.
+
+Record the exact repository commit, SDK and BSP versions, image SHA-256, hardware configuration, executed scenarios, observed results and known limitations. Ordinary PRs use the hosted requirements in the [verification matrix](#verification-strategy).
+
+### Extending the test harness to a physical target
+
+- Reuse the QNX operations in `GuestTarget` behind a workstation connection to an already booted board. Its command and file methods currently use ITF SSH and SFTP, and its async process startup depends on the ITF target. A board transport needs equivalent command, output, file and process operations. Capture `pidin` process and security-type data, Lifecycle logs, and application output such as the rendered image.
+- Attach the autonomous observer to an existing deployment after checking the target identity, running image, current boot and live Launch Manager PID. Reuse `BootProcess` when the board image exposes equivalent PID and exit status files. The QEMU fixture proves policy activation and manager-before-SSH ordering from serial output. The board test will need its own boot diagnostics for those assertions.
+- Keep target setup and teardown separate from the shared `LifecycleScenario` assertions for readiness, data progress, subscriptions and recovery. Reuse the authorization checks by building and staging the probe for AArch64 in an observer domain supported by the board policy. Scope checks to the current session because the logs may already contain earlier faults.
+- Require explicit operator authorization for SIGKILL, SIGSTOP, loop stalls, Run Target changes and shutdown on the physical target. The current `observed_lifecycle` context always calls cleanup and can kill surviving managed processes. A board session needs separate diagnostic collection and authorized teardown, an expected final state, and an operator-controlled reboot procedure. Exercise strict graceful shutdown on the dedicated release test run.
+
+Implement the board adapter alongside the Raspberry Pi deployment so it can be verified on a real target. [QNX target adapter](../tests/qnx/guest_target.py) · [Autonomous observer](../tests/qnx/test_deployment.py) · [Authorization probes](../tests/qnx/authorization.py) · [Shared Lifecycle scenario](../tests/lifecycle.py)
 
 ## Formatting
 

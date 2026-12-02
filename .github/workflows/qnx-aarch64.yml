@@ -1,0 +1,80 @@
+name: QNX AArch64 Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Reviewed PR number (leave blank to build main)
+        type: string
+      commit_sha:
+        description: Full reviewed PR head SHA (leave blank to build main)
+        type: string
+
+permissions: {}
+
+jobs:
+  resolve:
+    uses: ./.github/workflows/qnx-target.yml
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      commit_sha: ${{ inputs.commit_sha }}
+      allow_internal_dispatch: true
+
+  build:
+    name: Build the QNX AArch64 deployment payload
+    needs: resolve
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    environment: ci
+    timeout-minutes: 180
+    steps:
+      - name: Check out the pinned source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+          persist-credentials: false
+      - name: Record the build commit
+        env:
+          BUILD_SHA: ${{ needs.resolve.outputs.commit }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          test "$commit" = "$BUILD_SHA"
+          printf 'QNX AArch64 build commit: %s\n' "$commit"
+      - name: Free disk space for QNX toolchains
+        run: |
+          for path in /usr/share/dotnet /opt/ghc \
+            /usr/local/share/powershell /usr/local/share/chromium \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
+            if [[ -d "$path" ]]; then
+              sudo rm -rf "$path"
+            fi
+          done
+          sudo apt-get clean
+          df -h /
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
+      - name: Prepare optional Bazel distribution directory
+        run: mkdir -p "${RUNNER_TEMP}/qnx-distdir"
+      - name: Set up QNX client license and download authentication
+        uses: eclipse-score/cicd-actions/setup-qnx-sdp@92604d910af1122f9df441d94138759c8255ffaf # reviewed commit on main, 2026-12-01
+        with:
+          qnx-license: ${{ secrets.SCORE_QNX_LICENSE }}
+          qnx-license-dir: /opt/score_qnx/license
+          qnx-user: ${{ secrets.SCORE_QNX_USER }}
+          qnx-password: ${{ secrets.SCORE_QNX_PASSWORD }}
+          qnx-credential-helper: third_party/qnx_credential_helper.py
+          # QNX Everywhere client licenses do not use a floating license server.
+      - name: Cross-build QNX AArch64 deployment payload
+        run: >-
+          bazel build --lockfile_mode=error --config=qnx-aarch64
+          --distdir="${RUNNER_TEMP}/qnx-distdir"
+          //deploy/lifecycle:qnx_binaries
+          //deploy/lifecycle:qnx_config
+          //deploy/lifecycle:qnx_autonomous_config
+          //deploy/qnx/security:policy
+          //deploy/qnx/security:policy_exec

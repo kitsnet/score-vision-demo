@@ -1,5 +1,11 @@
 # Verification status
 
+## QNX runtime and AArch64 build verification
+
+`qnx/validation` covers the five serial x86_64 KVM integration targets and logs the byte size and SHA-256 of the tested autonomous IFS. The AArch64 deployment payload has a separate manual workflow whose Actions result records the checked-out commit. Hosted dispatch of that workflow becomes available after it reaches main. The Raspberry Pi 5 deployment image and physical runtime checks remain future work. [Verification strategy](testing.md#verification-strategy)
+
+Local WSL KVM verification passed the in-sandbox preflight and all five uncached integration targets with typed `mw::com` over LoLa. The tests totalled 217.5 s, and the warm Bazel invocation took 251.2 s. The two autonomous test runfiles resolved to the same 74,332,840-byte IFS with SHA-256 `26e5c711d78d48ccb3949000be83b8790474175fad9baefd84409ddb0f80ab05`. The pinned SDK's `dumpifs` listed all five executables, the boot and logging support, the compiled Launch Manager configuration, all six generated manifests and the compiled policy. Both guests booted that image and verified active immutable policy and zero-exit Launch Manager shutdown.
+
 ## KVM-only QNX validation and shared timing
 
 The PR #5 hosted KVM run is the baseline. Its combined Bazel test execution was 577.7 s. The x86_64 build-and-test invocation took 1,443.3 s and the AArch64 cross-build took 704.1 s. The hosted build job took 42 min 5 s including runner setup, provisioning and cleanup. The old autonomous target ran two guests inside one Bazel test. ITF's logged starts and stops attribute about 100.1 s to crash and authorization and 254.8 s to supervision. [PR #5 hosted run](https://github.com/kitsnet/score-vision-demo/actions/runs/46850294076)
@@ -31,7 +37,16 @@ The staged initialization-failure baseline took 127.2 s. Four configured 15 s de
 
 The first PR #6 hosted run passed a QMP check outside Bazel, then failed all five in-sandbox KVM checks with permission denied. The required status recorded a failure. The workflow retains the previously verified udev device setup for its ephemeral runner and performs its early check through a small, unprivileged Bazel test inside the Linux sandbox. [First PR #6 hosted run](https://github.com/kitsnet/score-vision-demo/actions/runs/46951085384)
 
-The hosted workflow provisions QEMU and the licensed SDK before the integration run. The two Bazel commands share the same job-local download and build state, but target different architectures. The baseline did not isolate dependency download, SDK extraction, compilation and image generation as separate nonoverlapping wall-clock intervals. A local Bazel profile can distinguish those action types. Cold-run build profiling and caching eligible public dependencies independently of SDK material are separate opportunities.
+The final PR #6 hosted run passed the KVM preflight, all five x86_64 integration targets and the AArch64 build. [PR #6 hosted run](https://github.com/kitsnet/score-vision-demo/actions/runs/46956021616)
+
+| Phase | PR #6 hosted time |
+| --- | ---: |
+| Combined x86_64 integration tests | 191.4 s |
+| Full x86_64 build and test | 1,458.4 s |
+| AArch64 cross-build | 1,183.1 s |
+| Complete QNX build job | 46 min 31 s |
+
+The PR #5 and #6 AArch64 build phases took roughly 12–20 minutes. These historical durations indicate how much work is being moved out of the required job. Job savings vary with compilation, toolchain provisioning and dependency retrieval. The historical workflow provisioned QEMU and the licensed SDK before the integration run and ran both architectures' Bazel commands in the same job. The baseline did not isolate dependency download, SDK extraction, compilation and image generation as separate nonoverlapping wall-clock intervals. A local Bazel profile can distinguish those action types. Cold-run build profiling and caching eligible public dependencies independently of SDK material are separate opportunities.
 
 ## Lifecycle Alive Supervision before the shared timing change
 

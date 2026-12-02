@@ -64,4 +64,10 @@ Launch Manager owns application shutdown. The boot wrapper records its actual wa
 
 The managed image enables Alive Supervision for all four roles. From the serial console or privileged observer, suspend the estimator with `kill -STOP <pid>`, using the PID from its latest `READY pose_estimator` record. Observe `lifecycle.log` for the Alive expiry, manager-initiated termination and return to FullVision. [Fault injection and timing](health-supervision.md#recovery-scope-and-fault-injection)
 
-The autonomous ITF test uses the same IFS as the direct launcher. It connects after boot as the privileged development observer to inspect the running system, run authorization probes as unprivileged roles, and inject faults. The separate standalone and manually started lifecycle tests continue to use their existing fixture images and per-run service IDs. [Test commands](testing.md#autonomous-boot) · [Verification status](status.md)
+The two autonomous ITF tests each boot `//deploy/qnx:image`, the same IFS as the direct launcher. Hosted x86_64 validation logs the byte size and SHA-256 from the Bazel output used by the tests. ITF connects after boot as the privileged development observer to inspect the running system, run authorization probes as unprivileged roles, and inject faults. The separate standalone and manually started lifecycle tests continue to use their existing fixture images and per-run service IDs. [Test commands](testing.md#autonomous-boot) · [Verification status](status.md)
+
+## Raspberry Pi 5 deployment milestones
+
+Once the Raspberry Pi 5 Bazel image target exists, extend the manual AArch64 workflow to build the actual boot image on hosted Linux. That build should cover application compilation and linking, BSP integration, runtime libraries, Lifecycle and LoLa deployment configuration, security policy compilation, camera and display components, and boot image assembly. The QNX x86_64 IFS remains the hosted runtime reference.
+
+Boot, device and driver operation, deployed policy enforcement, and end-to-end application behavior need evidence from the assembled image running on the physical board. Use a developer workstation for release verification once the board deployment is available. [Release verification and test harness](testing.md#raspberry-pi-5-release-verification)

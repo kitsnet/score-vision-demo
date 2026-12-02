@@ -1,0 +1,115 @@
+name: Resolve QNX target
+
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        type: string
+      commit_sha:
+        type: string
+      allow_internal_dispatch:
+        type: boolean
+        default: false
+    outputs:
+      mode:
+        value: ${{ jobs.resolve.outputs.mode }}
+      pr_number:
+        value: ${{ jobs.resolve.outputs.pr_number }}
+      head:
+        value: ${{ jobs.resolve.outputs.head }}
+      base:
+        value: ${{ jobs.resolve.outputs.base }}
+      commit:
+        value: ${{ jobs.resolve.outputs.commit }}
+
+permissions: {}
+
+jobs:
+  resolve:
+    name: Resolve QNX validation target
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      mode: ${{ steps.target.outputs.mode }}
+      pr_number: ${{ steps.target.outputs.pr_number }}
+      head: ${{ steps.target.outputs.head }}
+      base: ${{ steps.target.outputs.base }}
+      commit: ${{ steps.target.outputs.commit }}
+    steps:
+      - name: Verify the PR and pin its test merge commit
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.commit_sha }}
+          ALLOW_INTERNAL_DISPATCH: ${{ inputs.allow_internal_dispatch }}
+        run: |
+          set -euo pipefail
+
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch)
+              [[ "$GITHUB_REF" == refs/heads/main ]] || fail "Dispatch this QNX workflow from main."
+              if [[ -z "$PR_NUMBER" && -z "$HEAD_SHA" ]]; then
+                printf 'mode=regression\ncommit=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              mode=validate
+              ;;
+            pull_request) mode=validate ;;
+            pull_request_target) mode=await-review ;;
+            *) fail "Unsupported QNX workflow event." ;;
+          esac
+
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || fail "Supply a positive PR number."
+          HEAD_SHA=${HEAD_SHA,,}
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "Supply the full reviewed PR head SHA."
+          repo="repos/$GITHUB_REPOSITORY"
+
+          # GitHub may compute mergeability asynchronously after GET /pulls/{number}.
+          for attempt in {1..12}; do
+            pr=$(gh api "$repo/pulls/$PR_NUMBER") || fail "Could not read the PR from GitHub."
+            jq -e --arg repo "$GITHUB_REPOSITORY_ID" '
+              .state == "open" and .base.ref == "main" and (.base.repo.id | tostring) == $repo
+            ' <<< "$pr" >/dev/null || fail "The PR must be open and target main in this repository."
+            [[ $(jq -r '.head.sha' <<< "$pr") == "$HEAD_SHA" ]] ||
+              fail "The PR head changed. Review the current head SHA before validating again."
+            head_repo=$(jq -r '.head.repo.id' <<< "$pr")
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              [[ "$head_repo" == "$GITHUB_REPOSITORY_ID" ]] || fail "Automatic QNX validation requires an internal PR."
+            elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ALLOW_INTERNAL_DISPATCH" == true ]]; then
+              [[ "$head_repo" != null ]] || fail "The PR head repository is unavailable."
+            else
+              [[ "$head_repo" != null && "$head_repo" != "$GITHUB_REPOSITORY_ID" ]] ||
+                fail "This validation path requires a PR from a fork."
+            fi
+
+            mergeable=$(jq -r '.mergeable' <<< "$pr")
+            [[ "$mergeable" != false ]] || fail "GitHub cannot merge this PR. Resolve the conflicts and try again."
+            merge=$(jq -r '.merge_commit_sha' <<< "$pr")
+            if [[ "$mergeable" == true && "$merge" =~ ^[0-9a-f]{40}$ ]]; then
+              base=$(gh api "$repo/git/ref/heads/main" --jq .object.sha)
+              if merge_ref=$(gh api "$repo/git/ref/pull/$PR_NUMBER/merge" --jq .object.sha) &&
+                 [[ "$merge_ref" == "$merge" ]]; then
+                parents=$(gh api "$repo/git/commits/$merge" --jq '[.parents[].sha] | join(" ")')
+                if [[ "$parents" == "$base $HEAD_SHA" ]]; then
+                  if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_SHA" != "$merge" ]]; then
+                    fail "The PR event's merge commit was superseded. Run CI for the current PR revision."
+                  fi
+                  printf 'mode=%s\npr_number=%s\nhead=%s\nbase=%s\ncommit=%s\n' \
+                    "$mode" "$PR_NUMBER" "$HEAD_SHA" "$base" "$merge" >> "$GITHUB_OUTPUT"
+                  printf 'PR #%s merge candidate %s (main %s, head %s)\n' "$PR_NUMBER" "$merge" "$base" "$HEAD_SHA"
+                  exit 0
+                fi
+              fi
+            fi
+            if [[ "$attempt" != 12 ]]; then sleep 5; fi
+          done
+          fail "GitHub did not provide a verifiable merge commit for this head and current main."

@@ -32,6 +32,12 @@ GREEN = b"\x14\xff\x32"
 IMAGE_PREFIX = len(PPM_HEADER) + 110 * 640 * 3
 
 
+def configured_recovery_delay(config_path):
+    config = json.loads(config_path.read_text())
+    environment = config["components"][STATE_MANAGER]["deployment_config"]["environmental_variables"]
+    return int(environment["VISION_RECOVERY_DELAY_MS"]) / 1000
+
+
 def without_pose_service(manifest):
     deployment = json.loads(manifest)
     deployment["serviceInstances"] = [
@@ -53,12 +59,15 @@ class LifecycleScenario:
         self.starts = {}
         self.frames = {}
         self.manager = None
+        self.snapshot_count = 0
+        self.snapshot_seconds = 0.0
 
     def start(self, launch_manager, config):
         command = f"cd {shlex.quote(str(self.directory))} && ulimit -c 0 && exec {shlex.join([str(launch_manager), '-c', str(config)])}"
         self.manager = self.target.start_manager(["/bin/sh", "-c", command], self.log)
 
     def update(self):
+        started = time.monotonic()
         content = self.target.read(self.log) or b""
         self.lines = content.rpartition(b"\n")[0].decode(errors="replace").splitlines()
         self.ready.clear()
@@ -71,6 +80,8 @@ class LifecycleScenario:
             for event, epoch, sequence, estimator in FRAME.findall(line):
                 frame = FrameRecord(int(epoch), int(sequence), int(estimator))
                 self.frames.setdefault(event, []).append((index, frame))
+        self.snapshot_count += 1
+        self.snapshot_seconds += time.monotonic() - started
 
     def wait(self, predicate, description, timeout=60):
         deadline = time.monotonic() + timeout
@@ -82,7 +93,7 @@ class LifecycleScenario:
             if result:
                 print(f"PASS: {description}", flush=True)
                 return result
-            time.sleep(0.05)
+            time.sleep(self.target.lifecycle_poll_interval)
         raise AssertionError(description)
 
     def saw(self, text, after=0):
@@ -125,17 +136,26 @@ class LifecycleScenario:
             None,
         )
 
-    def initial_overlay(self):
+    def rendered_overlay(self, after, condition):
+        overlay = self.matching_overlay(after, condition)
+        return overlay if overlay and self.rendered(True) else None
+
+    def initial_overlay(self, *, boot_started=None):
         self.wait(
             lambda: set(self.ready) == ROLES and self.saw("RUN_TARGET FullVision initial"),
             "Launch Manager accepted all readiness reports and settled into FullVision",
         )
-        self.verify_credentials()
-        self.require_supervision(ROLES)
-        return self.wait(
-            lambda: self.matching_overlay(0, lambda frame: True) if self.rendered(True) else None,
+        if boot_started is not None:
+            print(f"Host boot-to-observed readiness: {time.monotonic() - boot_started:.2f}s", flush=True)
+        overlay = self.wait(
+            lambda: self.rendered_overlay(0, lambda frame: True),
             "FullVision renders a green overlay for matching published Camera and Pose events",
         )
+        if boot_started is not None:
+            print(f"Host boot-to-observed rendered overlay: {time.monotonic() - boot_started:.2f}s", flush=True)
+        self.verify_credentials()
+        self.require_supervision(ROLES)
+        return overlay
 
     def raw_video(self, after, camera_epoch):
         records = [
@@ -201,22 +221,19 @@ class LifecycleScenario:
                     observed["raw"] = now
             if fault == "loop stall" and self.saw(f"ESTIMATOR_STALL {pids[role]} ", after):
                 observed.setdefault("stall", now)
-            overlay = self.matching_overlay(
-                after,
-                lambda frame: (
-                    frame.estimator_epoch != before.estimator_epoch
-                    and (frame.camera_epoch != before.camera_epoch) == (role == CAMERA)
-                ),
-            )
-            if overlay:
-                observed.setdefault("overlay", now)
-            if (
-                overlay
-                and self.saw("RUN_TARGET FullVision request", after)
-                and self.saw("RUN_TARGET fallback_run_target recovery", after)
-                and self.rendered(True)
+            if self.saw("RUN_TARGET FullVision request", after) and self.saw(
+                "RUN_TARGET fallback_run_target recovery", after
             ):
-                return overlay
+                overlay = self.rendered_overlay(
+                    after,
+                    lambda frame: (
+                        frame.estimator_epoch != before.estimator_epoch
+                        and (frame.camera_epoch != before.camera_epoch) == (role == CAMERA)
+                    ),
+                )
+                if overlay:
+                    observed["overlay"] = time.monotonic()
+                    return overlay
             return None
 
         overlay = self.wait(
@@ -259,7 +276,7 @@ class LifecycleScenario:
         print(f"{self.platform} {role} {fault} to host observation: {timings}", flush=True)
         return overlay
 
-    def persistent_stall(self, before):
+    def persistent_stall(self, before, recovery_delay):
         pids = self.latest_pids()
         after = len(self.lines)
         self.inject_fault(ESTIMATOR, pids[ESTIMATOR], "loop stall", before.estimator_epoch)
@@ -270,15 +287,26 @@ class LifecycleScenario:
         assert self.saw(f"ESTIMATOR_STALL {pids[ESTIMATOR]} ", after)
         assert self.supervision_killed(ESTIMATOR, pids[ESTIMATOR], after)
         assert not self.target.alive(pids[ESTIMATOR])
-        # Wait longer than the Linux recovery delay for an erroneous retry.
-        time.sleep(4)
-        self.update()
-        assert len(self.starts[ESTIMATOR]) == 5
-        assert sum("RECOVERY_REQUEST FullVision" in line for line in self.lines) == 4
         survivors = {role: pid for role, pid in pids.items() if role != ESTIMATOR}
-        assert all(self.latest_pids()[role] == pid and self.target.alive(pid) for role, pid in survivors.items())
+        self.observe_exhaustion(recovery_delay, survivors, before.camera_epoch)
         self.assert_subscriptions(survivors)
-        assert self.raw_video(after, before.camera_epoch)
+
+    def observe_exhaustion(self, recovery_delay, survivors, camera_epoch):
+        # Observe beyond a complete recovery timer, allowing another second
+        # for the State Manager's timer evaluation and guest scheduling.
+        deadline = time.monotonic() + recovery_delay + 1
+        after = len(self.lines)
+
+        def stable():
+            assert len(self.starts[ESTIMATOR]) == 5
+            assert sum("RECOVERY_REQUEST FullVision" in line for line in self.lines) == 4
+            assert all(self.latest_pids()[role] == pid for role, pid in survivors.items())
+            return time.monotonic() >= deadline and self.raw_video(after, camera_epoch)
+
+        self.wait(
+            stable, "RawVision stays active beyond the recovery delay without another attempt", recovery_delay + 16
+        )
+        assert all(self.target.alive(pid) for pid in survivors.values())
 
     def request_target(self, controller, name):
         argv = [str(controller), str(self.directory / "etc/vision_control.json"), name]
@@ -297,13 +325,13 @@ class LifecycleScenario:
         self.request_target(controller, "FullVision")
         overlay = self.wait(
             lambda: (
-                self.matching_overlay(
+                self.rendered_overlay(
                     after,
                     lambda frame: (
                         frame.camera_epoch == before.camera_epoch and frame.estimator_epoch != before.estimator_epoch
                     ),
                 )
-                if self.saw("RUN_TARGET FullVision request", after) and self.rendered(True)
+                if self.saw("RUN_TARGET FullVision request", after)
                 else None
             ),
             "explicit FullVision transition restores synchronized overlays",
@@ -315,11 +343,20 @@ class LifecycleScenario:
         self.verify_credentials()
         return overlay
 
-    def initialization_failure(self):
-        self.wait(
-            lambda: self.saw("RECOVERY_EXHAUSTED"),
-            "failed estimator initialization reaches the bounded recovery limit",
-            timeout=150,
+    def initialization_failure(self, recovery_delay):
+        started = time.monotonic()
+        requests = []
+
+        def exhausted():
+            count = sum("RECOVERY_REQUEST FullVision" in line for line in self.lines)
+            requests.extend([time.monotonic() - started] * (count - len(requests)))
+            return self.saw("RECOVERY_EXHAUSTED")
+
+        self.wait(exhausted, "failed estimator initialization reaches the bounded recovery limit", timeout=150)
+        print(
+            "Host FullVision request observations after scenario start: "
+            + ", ".join(f"{elapsed:.2f}s" for elapsed in requests),
+            flush=True,
         )
         assert ESTIMATOR not in self.ready
         self.require_supervision(ROLES - {ESTIMATOR})
@@ -333,19 +370,26 @@ class LifecycleScenario:
         camera_epoch = self.frames["FRAME"][-1][1].camera_epoch
         after = len(self.lines)
         self.wait(lambda: self.raw_video(after, camera_epoch), "latest fallback continues to render raw video")
-        time.sleep(4)
-        self.update()
-        assert len(self.starts[ESTIMATOR]) == 5
+        self.observe_exhaustion(recovery_delay, self.latest_pids(), camera_epoch)
+        assert ESTIMATOR not in self.ready
+        assert not any(ESTIMATOR in SUPERVISION_ACTIVE.findall(line) for line in self.lines)
+        assert not any(SUPERVISION_KILL.search(line) for line in self.lines)
+        assert not self.saw("RUN_TARGET FullVision")
+        print(f"Host bounded initialization-failure observation: {time.monotonic() - started:.2f}s", flush=True)
 
     def close(self, verify):
         self.update()
         pids = {pid for events in self.starts.values() for _, pid in events}
         after = len(self.lines)
+        shutdown_started = None
         try:
             if self.manager.poll() is None:
+                shutdown_started = time.monotonic()
                 self.manager.send_signal(signal.SIGTERM)
             status = self.manager.wait(timeout=25)
             if verify:
+                assert shutdown_started is not None, "Launch Manager exited before the shutdown request"
+                shutdown_elapsed = time.monotonic() - shutdown_started
                 assert status == 0, f"Launch Manager shut down with status {status}"
                 self.update()
                 assert self.saw("Launch Manager completed with exit code value: 0")
@@ -354,6 +398,7 @@ class LifecycleScenario:
                 assert not self.saw("Transition to Off Run Target timed out")
                 assert all(not self.target.alive(pid) for pid in pids)
                 print("PASS: Launch Manager shut down all managed applications", flush=True)
+                print(f"Host SIGTERM-to-observed Launch Manager exit: {shutdown_elapsed:.2f}s", flush=True)
         except subprocess.TimeoutExpired:
             self.manager.send_signal(signal.SIGKILL)
             self.manager.wait(timeout=5)
@@ -366,19 +411,28 @@ class LifecycleScenario:
 
 
 def verify_lifecycle(
-    target, directory, binaries, config, platform, identities, *, initialization_failure=False, supervision=False
+    target,
+    directory,
+    binaries,
+    config,
+    platform,
+    identities,
+    *,
+    recovery_delay,
+    initialization_failure=False,
+    supervision=False,
 ):
     scenario = LifecycleScenario(target, directory, platform, identities)
     scenario.start(binaries / "launch_manager", config)
     with observed_lifecycle(scenario):
         if initialization_failure:
-            scenario.initialization_failure()
+            scenario.initialization_failure(recovery_delay)
         elif supervision:
             overlay = scenario.initial_overlay()
             overlay = scenario.fault_and_recover(ESTIMATOR, overlay, "SIGSTOP")
             for _ in range(3):
                 overlay = scenario.fault_and_recover(ESTIMATOR, overlay, "loop stall")
-            scenario.persistent_stall(overlay)
+            scenario.persistent_stall(overlay, recovery_delay)
         else:
             verify_recovery(scenario, binaries / STATE_MANAGER, scenario.initial_overlay())
 
@@ -402,6 +456,11 @@ def observed_lifecycle(scenario):
         try:
             scenario.close(verified)
         finally:
+            print(
+                f"Host lifecycle log reads and parsing: {scenario.snapshot_seconds:.2f}s "
+                f"across {scenario.snapshot_count} snapshots",
+                flush=True,
+            )
             if not verified or sys.exc_info()[0]:
                 scenario.update()
                 relevant = [line for line in scenario.lines if not FRAME.search(line)]
@@ -412,6 +471,7 @@ def observed_lifecycle(scenario):
 
 
 class LocalLifecycleTarget(LocalTarget):
+    lifecycle_poll_interval = 0.05
     start_manager = staticmethod(LocalTarget.start)
 
     @staticmethod
@@ -473,6 +533,7 @@ def main():
                 directory / "etc/launch_manager_config.bin",
                 args.platform,
                 identities,
+                recovery_delay=configured_recovery_delay(directory / "etc/launch_manager_config.json"),
                 initialization_failure=failure,
                 supervision=args.supervision,
             )

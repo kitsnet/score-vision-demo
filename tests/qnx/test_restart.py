@@ -4,7 +4,7 @@ from pathlib import Path
 import secrets
 
 from tests.qnx.guest_target import GuestTarget
-from tests.qnx.qemu_diagnostics import report_qemu_acceleration_fallback as report_qemu_acceleration_fallback
+from tests.qnx.qemu_diagnostics import require_qemu_acceleration as require_qemu_acceleration
 from tests.restart import verify_restarts
 
 

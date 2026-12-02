@@ -65,6 +65,8 @@ class BootProcess:
 
 
 class GuestTarget:
+    lifecycle_poll_interval = 0.1
+
     def __init__(self, target, ssh, sftp, *, enforced_policy=False):
         self.target = target
         self.ssh = ssh
@@ -107,16 +109,24 @@ class GuestTarget:
 
     def verify_credentials(self, pid, identity):
         uid, gid = identity["uid"], identity["gid"]
-        lines = self.command(f"pidin -p {pid} users").splitlines()
+        command = f"pidin -p {pid} users"
+        if self.enforced_policy:
+            command += f" && printf '\\n---\\n' && pidin -p {pid} -F '%a %48_'"
+        users, _, security_type = self.command(command).partition("\n---\n")
+        lines = users.splitlines()
         records = [line.split() for line in lines if line.split() and line.split()[0] == str(pid)]
         assert len(records) == 1, lines
         assert records[0][2:] == [str(uid), str(gid)] * 3, lines
 
         if self.enforced_policy:
-            self.verify_security_type(pid, identity["security_type"])
+            self.check_security_type(pid, identity["security_type"], security_type)
 
     def verify_security_type(self, pid, expected):
-        lines = self.command(f"pidin -p {pid} -F '%a %48_'").splitlines()
+        self.check_security_type(pid, expected, self.command(f"pidin -p {pid} -F '%a %48_'"))
+
+    @staticmethod
+    def check_security_type(pid, expected, output):
+        lines = output.splitlines()
         records = [line.split() for line in lines if line.split() and line.split()[0] == str(pid)]
         assert records == [[str(pid), expected]], lines
         print(f"PASS: PID {pid} has QNX security type {expected}", flush=True)

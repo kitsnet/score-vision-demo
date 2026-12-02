@@ -1,0 +1,21 @@
+diff --git a/score/itf/plugins/qemu/qemu.py b/score/itf/plugins/qemu/qemu.py
+--- a/score/itf/plugins/qemu/qemu.py
++++ b/score/itf/plugins/qemu/qemu.py
+@@ -129,12 +129,13 @@ class Qemu:
+     def __build_qemu_command(self):
++        accelerator = os.environ.get("SCORE_ITF_QEMU_ACCEL", "kvm")
++        if accelerator not in ("kvm", "tcg"):
++            raise ValueError(f"Unknown QEMU accelerator: {accelerator!r}; expected kvm or tcg")
++
+         return (
+             [
+                 _get_qemu_path(self.__arch_config["architecture"]),
+-                # Use hardware virtualization if available
+-                "-accel",
+-                "kvm",
+                 "-accel",
+-                "tcg",
++                accelerator,
+                 "-smp",
+                 f"{self.__cores},maxcpus={self.__cores},cores={self.__cores}",
+                 "-machine",

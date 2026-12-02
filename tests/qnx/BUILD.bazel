@@ -5,7 +5,10 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@score_itf//:defs.bzl", "py_itf_test")
 load("@score_rules_imagefs//rules/qnx:ifs.bzl", "qnx_ifs")
 
-exports_files(["communication_qemu_environment.patch"])
+exports_files([
+    "communication_qemu_environment.patch",
+    "itf_qemu_acceleration.patch",
+])
 
 _QNX_X86_64 = [
     "@platforms//cpu:x86_64",
@@ -97,6 +100,7 @@ _LIFECYCLE_DATA = [
     ":lifecycle_image",
     "//deploy/lifecycle:control_manifest_template",
     "//deploy/lifecycle:logging.json",
+    "//deploy/lifecycle:platform_config",
     _ENVIRONMENT + ":qemu_config",
 ]
 
@@ -158,33 +162,38 @@ cc_binary(
     ],
 )
 
-py_itf_test(
-    name = "deployment",
-    size = "enormous",
-    timeout = "long",
-    srcs = [
-        "authorization.py",
-        "test_deployment.py",
-    ],
-    args = [
-        "-s",
-        "--qemu-config=$(location " + _ENVIRONMENT + ":qemu_config)",
-        "--qemu-kernel=$(location //deploy/qnx:image)",
-    ],
-    data = [
-        ":authorization_probe",
-        "//deploy/qnx:image",
-        _ENVIRONMENT + ":qemu_config",
-    ],
-    plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
-    tags = _QNX_TEST_TAGS,
-    target_compatible_with = _QNX_X86_64,
-    deps = [
-        ":qnx_test_support",
-        "//deploy/lifecycle:prepare",
-        "//tests:lifecycle_scenario",
-    ],
-)
+# Both scenarios boot the same autonomous image in independent guests.
+[
+    py_itf_test(
+        name = name,
+        size = "enormous",
+        timeout = "long",
+        srcs = [
+            "authorization.py",
+            "test_deployment.py",
+        ],
+        args = [
+            "-s",
+            "--qemu-config=$(location " + _ENVIRONMENT + ":qemu_config)",
+            "--qemu-kernel=$(location //deploy/qnx:image)",
+            "-k",
+            "test_autonomous_" + name,
+        ],
+        data = [
+            ":authorization_probe",
+            "//deploy/qnx:image",
+            _ENVIRONMENT + ":qemu_config",
+        ],
+        plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
+        tags = _QNX_TEST_TAGS,
+        target_compatible_with = _QNX_X86_64,
+        deps = _LIFECYCLE_DEPS,
+    )
+    for name in [
+        "deployment",
+        "supervision",
+    ]
+]
 
 py_library(
     name = "qnx_test_support",

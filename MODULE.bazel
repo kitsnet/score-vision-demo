@@ -73,14 +73,19 @@ git_override(
     remote = "https://github.com/eclipse-score/communication.git",
 )
 
-# Keep C++17 console logging and allow the readiness handshake more time on
-# QNX, where the clock can advance quickly under QEMU software emulation.
+# ITF 0.7.0 hardcodes KVM followed by TCG. Keep acceleration explicit.
+single_version_override(
+    module_name = "score_itf",
+    patch_strip = 1,
+    patches = ["//tests/qnx:itf_qemu_acceleration.patch"],
+)
+
+# Preserve Alive connection errors and C++17 console logging.
 single_version_override(
     module_name = "score_lifecycle",
     patch_strip = 1,
     patches = [
         "//deploy/lifecycle/patches:alive_connection_errors.patch",
         "//deploy/lifecycle/patches:cxx17_console_log.patch",
-        "//deploy/lifecycle/patches:qnx_running_handshake_timeout.patch",
     ],
 )

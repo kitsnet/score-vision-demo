@@ -1,14 +1,14 @@
-"""Report QEMU acceleration fallback in the pytest summary."""
+"""Reject unintended QEMU acceleration fallback."""
 
 import logging
-import warnings
+import os
 
 import pytest
 
 
 @pytest.fixture(scope="session", autouse=True)
-def report_qemu_acceleration_fallback():
-    # ITF logs the QEMU console at INFO. Repeat a fallback in pytest's summary.
+def require_qemu_acceleration():
+    # ITF logs QEMU stdout and stderr together. Treat regression to fallback as a failure.
     logger = logging.getLogger("QEMU")
     kvm_error = ""
     fell_back = False
@@ -27,10 +27,12 @@ def report_qemu_acceleration_fallback():
         yield
     finally:
         logger.removeFilter(observe)
-    if fell_back:
-        message = "QEMU fell back to TCG software emulation."
+    if fell_back or kvm_error:
+        message = f"QNX test infrastructure: unexpected QEMU acceleration (requested {os.getenv('SCORE_ITF_QEMU_ACCEL', 'kvm')})."
+        if fell_back:
+            message += " QEMU fell back to TCG software emulation."
         if kvm_error:
             message += f" {kvm_error}."
         if "Permission denied" in kvm_error:
             message += " Check that your shell has access to /dev/kvm, then run bazel shutdown before retrying."
-        warnings.warn(message, pytest.PytestWarning)
+        pytest.fail(message)

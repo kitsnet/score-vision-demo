@@ -8,7 +8,7 @@
 
 ## Pre-merge CI
 
-| Event | Linux CI | QNX CI |
+| Event | Linux CI | QNX x86_64 validation |
 | --- | --- | --- |
 | Push to a branch without an open PR | — | — |
 | Open, reopen, or push to a same-repository PR against `main` | Automatic | Automatic |
@@ -16,7 +16,7 @@
 | Merge into `main` | — | — |
 | Manual regression | Available on a selected branch | Available on `main`, with both inputs blank |
 
-PR validation tests GitHub's prospective merge commit. `qnx/validation` is a commit status on that SHA. Pending means validation is running, waiting for a maintainer, or stopped before publishing a result. Failure links to a QNX run that failed. Success means the x86_64 QEMU tests and AArch64 cross-build passed for that candidate. A skipped QNX job or a manual regression run cannot satisfy the gate.
+PR validation tests GitHub's prospective merge commit. `qnx/validation` is a commit status on that SHA. Pending means validation is running, waiting for a maintainer, or stopped before publishing a result. Failure links to a QNX run that failed. Success means the QNX x86_64 build and all five KVM runtime integration tests passed for that candidate. A skipped QNX job or a manual regression run cannot satisfy the gate.
 
 A new PR head or a new revision of `main` changes the merge candidate. Update the PR branch with current `main` when GitHub reports it is behind, then let Linux and internal QNX CI run for the new head. For a fork, review the new head before dispatching QNX again. If a candidate is missing because the PR has conflicts, resolve them first. If you retarget an existing PR to `main`, reopen it or push an update to trigger CI.
 
@@ -34,6 +34,19 @@ gh workflow run qnx.yml --ref main \
 
 For an ordinary QNX regression, select `main` and leave both fields blank, or run `gh workflow run qnx.yml --ref main`.
 
+## Optional QNX AArch64 Build
+
+Maintainers should run this check before merging changes to architecture-sensitive code, QNX toolchains, dependencies, BSP integration or AArch64-specific functionality. Ordinary PRs require the Linux checks and `qnx/validation`.
+
+Open **Actions → QNX AArch64 Build → Run workflow** and select **main**. Leave both inputs blank to build the main commit selected at dispatch. To build a PR candidate, review its full change as for a QNX fork dispatch and give the PR number and exact reviewed head SHA. Both internal and fork PRs are supported. The shared resolver pins the synthetic merge commit after verifying its parents against the current main base and the reviewed head.
+
+```bash
+gh workflow run qnx-aarch64.yml --ref main
+gh workflow run qnx-aarch64.yml --ref main -f pr_number=42 -f commit_sha="$REVIEWED_SHA"
+```
+
+The **Record the build commit** step prints the exact checked-out SHA. Use that SHA when recording the Actions result. For a PR whose head or base changes, dispatch a fresh run for the new candidate. The workflow reports its build result in Actions independently of `qnx/validation`. GitHub enables dispatch once the workflow file is on the default branch. Before rollout, use the [equivalent local Bazel command](docs/testing.md#qnx-aarch64-build-on-demand). [GitHub workflow dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
+
 ## Credentials and trust
 
 Write access to the repository is part of the CI trust boundary. Internal PR workflow definitions come from the PR merge commit. Restrict write access to people trusted with the QNX credentials and status gate. Keep fork PR workflows read-only and keep secret forwarding to fork PR workflows disabled in the repository and organization Actions settings.
@@ -50,7 +63,7 @@ Keep the three QNX credentials in the `ci` Actions environment only.
 | `SCORE_QNX_USER` | myQNX SDK download account |
 | `SCORE_QNX_PASSWORD` | myQNX SDK download password |
 
-Only the QNX build and test job uses that environment. The pinned setup action provisions the license and authentication immediately before the Bazel steps. Both Bazel invocations can use the credential helper when downloading the pinned SDK. Keep license files, credentials, the SDK archive, and proprietary build contents out of logs, artifacts and Actions caches. [QNX test configuration](docs/testing.md#github-actions-qnx-ci)
+The mandatory x86_64 build and test job and the manual AArch64 build job use that environment. The pinned setup action provisions the license and authentication immediately before the licensed Bazel work. Both jobs use the same credential helper for the pinned SDK download. The shared resolver uses a read-only token and runs without a checkout. The AArch64 workflow is dispatched from main, so its workflow definition and resolver come from the maintainer-controlled dispatch commit. Keep license files, credentials, the SDK archive, and proprietary build contents out of logs, artifacts and Actions caches. [QNX test configuration](docs/testing.md#github-actions-qnx-ci)
 
 For a public repository, consider selected deployment refs `main` and `refs/pull/*/merge` for `ci` where supported. The latter is needed for automatic internal PR runs and also matches fork merge refs, so GitHub's fork secret restriction remains essential. Required environment reviewers can add a checkpoint, but they would also hold internal QNX runs for approval. Keep reviewers optional while internal validation must run automatically, and keep the maintainer review before a manual fork dispatch. [GitHub environment rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags)
 
@@ -59,7 +72,7 @@ For a public repository, consider selected deployment refs `main` and `refs/pull
 In **Settings → Branches**, add a protection rule for `main` when the repository plan supports enforcement. A ruleset with the equivalent requirements is also suitable.
 
 - Enable **Require a pull request before merging** with zero required approving reviews while the project has one human maintainer.
-- Enable **Require status checks to pass before merging** and **Require branches to be up to date before merging**. Select **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, **Lifecycle managed recovery**, and **qnx/validation**. Select GitHub Actions as the expected source where GitHub offers it. Keep the QNX build job out of the required check list.
+- Enable **Require status checks to pass before merging** and **Require branches to be up to date before merging**. Select **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, **Lifecycle managed recovery**, and **qnx/validation**. Select GitHub Actions as the expected source where GitHub offers it. Use the commit status `qnx/validation` as the QNX gate and leave the AArch64 workflow optional.
 - Keep force pushes and branch deletions disallowed. Enable **Do not allow bypassing the above settings** or keep the ruleset bypass list empty.
 - Under **Settings → General → Pull Requests**, enable **Allow squash merging**.
 

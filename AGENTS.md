@@ -26,6 +26,7 @@ Read the [quick start](README.md) for the runnable demo and the [architecture](d
 
 ## Pull request validation
 
-- Keep Linux CI unprivileged on all PRs to `main`. Run QNX automatically for same-repository PRs. For a fork PR, wait for a maintainer to review its exact head and dispatch QNX from `main`.
+- Keep Linux CI unprivileged on all PRs to `main`. Run QNX x86_64 validation automatically for same-repository PRs. For a fork PR, wait for a maintainer to review its exact head and dispatch QNX from `main`.
 - Test GitHub's prospective merge commit. Require the four Linux checks and `qnx/validation` on the current candidate before merging. Status jobs use trusted metadata and run without a source checkout. Keep status-writing permissions and QNX credentials out of the same job.
+- Keep QNX AArch64 cross-builds on demand through the manual workflow. Require local Raspberry Pi 5 verification at relevant release milestones once the deployment exists. Defer hardware-in-the-loop CI until after the hackathon. [Verification strategy](docs/testing.md#verification-strategy)
 - Follow the [contribution guide](CONTRIBUTING.md) for dispatch, retries and required branch protection. Keep routine CI pre-merge and retain manual regression runs.

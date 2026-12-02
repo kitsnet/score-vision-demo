@@ -110,6 +110,12 @@ python3 tests/restart.py --bazel-bin bazel-bin --manifest config/mw_com_config.j
 
 For matcher unit tests, Docker and QNX integration tests, and formatting commands, see the [test guide](docs/testing.md). The [architecture](docs/architecture.md) explains the code and sample lifetimes. The [verification status](docs/status.md) records which platforms have passed.
 
+## PR and release verification
+
+Ordinary PRs require the four Linux checks and `qnx/validation`. The latter builds and runs the five QNX x86_64 integration targets under KVM, including two independent boots of the autonomous IFS shown above. The QEMU image is the project’s reference deployment for automated S-CORE regression testing.
+
+The manual **QNX AArch64 Build** workflow cross-builds the supported deployment payload on demand. The future Raspberry Pi 5 boot image will also be built on demand once its Bazel target exists. Raspberry Pi release and hackathon submission milestones require local runtime verification on the physical board. [AArch64 dispatch](CONTRIBUTING.md#optional-qnx-aarch64-build) · [Verification strategy](docs/testing.md#verification-strategy)
+
 ## Source layout
 
 Each process has its own package under `apps/`. The Camera and Pose contracts live in `interfaces/`. Shared application support, transport adapters, NV12 conversion, and the synthetic scene live in `libs/`. The managed deployment and manifest preparation live in `deploy/lifecycle/`.

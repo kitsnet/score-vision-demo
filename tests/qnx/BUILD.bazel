@@ -2,6 +2,7 @@ load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_python//python:defs.bzl", "py_library")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@score_itf//:defs.bzl", "py_itf_test")
 load("@score_rules_imagefs//rules/qnx:ifs.bzl", "qnx_ifs")
 
@@ -21,6 +22,17 @@ sh_binary(
     name = "isolated_network",
     srcs = ["isolated_network.sh"],
     tags = ["manual"],
+)
+
+sh_test(
+    name = "kvm_preflight",
+    size = "small",
+    srcs = ["isolated_network.sh"],
+    args = ["--check-kvm"],
+    tags = [
+        "block-network",
+        "manual",
+    ],
 )
 
 pkg_files(

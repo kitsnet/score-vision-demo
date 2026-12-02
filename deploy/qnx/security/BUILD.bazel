@@ -1,0 +1,67 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
+load("@rules_python//python:defs.bzl", "py_binary")
+
+_SDP = "@score_qcc_x86_64_toolchain_pkg//"
+
+_COMPILER = _SDP + ":host/linux/x86_64/usr/bin/secpolcompile"
+
+_LICENSE_LIBRARY = _SDP + ":host/linux/x86_64/usr/lib/liblicense.so.1"
+
+py_binary(
+    name = "generate_roles",
+    srcs = ["generate_roles.py"],
+)
+
+genrule(
+    name = "roles",
+    srcs = ["//deploy/lifecycle:identities.json"],
+    outs = ["roles.txt"],
+    cmd = "$(execpath :generate_roles) $< $@",
+    tools = [":generate_roles"],
+)
+
+# Both target toolchains select the same multiarch SDP archive. The policy
+# compiler runs on the Linux execution host and takes no guest CPU argument.
+genrule(
+    name = "policy",
+    srcs = [
+        "platform.txt",
+        "vision.txt",
+        ":roles",
+    ],
+    outs = ["secpol.bin"],
+    cmd = """
+        compiler=$(execpath %s)
+        export QNX_HOST="$$(cd "$$(dirname "$$compiler")/../.." && pwd)"
+        export QNX_CONFIGURATION_EXCLUSIVE=/var/tmp/.qnx
+        export QNX_SHARED_LICENSE_FILE=/opt/score_qnx/license/licenses
+        "$$compiler" -o "$@" $(location platform.txt) $(location :roles) $(location vision.txt)
+    """ % _COMPILER,
+    exec_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    target_compatible_with = ["@platforms//os:qnx"],
+    tools = [
+        _COMPILER,
+        _LICENSE_LIBRARY,
+    ],
+)
+
+pkg_files(
+    name = "image_policy",
+    srcs = [":policy"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/proc/boot",
+    strip_prefix = strip_prefix.files_only(),
+    visibility = ["//deploy/qnx:__pkg__"],
+)
+
+cc_binary(
+    name = "policy_exec",
+    srcs = ["policy_exec.cpp"],
+    linkopts = ["-lsecpol"],
+    target_compatible_with = ["@platforms//os:qnx"],
+    visibility = ["//deploy/qnx:__pkg__"],
+)

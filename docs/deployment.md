@@ -13,10 +13,11 @@ The launcher uses QEMU's PC machine with two CPUs and 1 GiB RAM. It tries KVM an
 
 The image uses the pinned S-CORE Communication platform build file. QNX starts the instrumented SMP process manager and reopens the console on the 8250 UART. It brings up slogger2, POSIX pipes, random and the filesystem event manager. QNX provides POSIX shared memory via the process manager. The script waits for the required device nodes, formats a 32 MiB RAM block device with QNX6 and mounts it at `/tmp_discovery`. QNX6 provides filesystem notifications to LoLa and atomic replacement for the viewer. The resource waits allow up to 120 guest seconds because the guest clock can advance faster under TCG. [Pinned platform source](https://github.com/eclipse-score/communication/blob/2b964fd93436b59839c017822fefbc9138083298/quality/integration_testing/environments/qnx8_qemu/init_x86_64.build)
 
-The common startup script creates a root-owned runtime directory and a viewer-owned render subdirectory and starts Launch Manager in the background. It publishes the manager PID on serial before the separate development access script starts PCI, pseudo-terminals, VirtIO networking and SSH. Launch Manager reads the compiled Run Target configuration and activates **FullVision**. The four managed components and the State Manager recovery policy are shared with the manual lifecycle tests, including the QNX guest-time adjustments.
+The common startup script invokes `secpolpush` and verifies the kernel reports an immutable policy ID. If either check fails, it reports failure on serial and exits before starting Launch Manager. It creates a root-owned runtime directory and a viewer-owned render subdirectory, then starts Launch Manager in `vision_launch_manager_t`. It publishes the manager PID on serial before the separate development access script starts typed PCI, pseudo-terminals, VirtIO networking and SSH. Launch Manager reads the compiled Run Target configuration and activates **FullVision**. The four managed components and the State Manager recovery policy are shared with the manual lifecycle tests, including the QNX guest-time adjustments.
 
 | Guest path | Contents |
 | --- | --- |
+| `/proc/boot/secpol.bin` | Immutable policy compiled from the reviewed sources with SDP 8.0.4 |
 | `/opt/score-vision/lifecycle/bin` | Read-only managed executables, boot script and console log writer |
 | `/opt/score-vision/lifecycle/etc` | Read-only compiled Launch Manager configuration, logging configuration and six LoLa manifests |
 | `/tmp_discovery` | Root-owned QNX6 mount point with writable LoLa discovery leaves and partial-restart markers |
@@ -25,16 +26,18 @@ The common startup script creates a root-owned runtime directory and a viewer-ow
 | `/var/score-vision/lifecycle.log`, `lifecycle.log.1` | Current and previous console logs, up to 8 MiB each. Rotation keeps frame, pose and lifecycle records available on unattended runs. |
 | `/var/score-vision/launch_manager.pid`, `launch_manager.exit` | Boot PID and exit status recorded by the wrapper. A new boot recreates the RAM filesystem. |
 
-Bazel generates the deployment manifests from the same Vision and Lifecycle Control templates used by the manual tests. Camera uses service ID **50001**, Pose **50002**, and Lifecycle Control **50003**. These IDs are outside the ranges used by the randomized tests. Camera, estimator, viewer, Launch Manager, State Manager and the external control client have application IDs **11001** through **11006**, respectively. The deployment applies the distinct Unix identities from `deploy/lifecycle/identities.json`. The control script starts the diagnostic client with its own UID and GID. [Authorization model](security.md)
+Bazel generates the deployment manifests from the same Vision and Lifecycle Control templates used by the manual tests. Camera uses service ID **50001**, Pose **50002**, and Lifecycle Control **50003**. These IDs are outside the ranges used by the randomized tests. Camera, estimator, viewer, Launch Manager, State Manager and the external control client have application IDs **11001** through **11006**, respectively. The deployment applies the distinct Unix identities from `deploy/lifecycle/identities.json`. The control script starts the diagnostic client with its own UID, GID and security type. [Authorization model](security.md)
 
-The IFS rule consumes the existing lifecycle packaging targets along with the generated manifests. `deploy/qnx/x86_64/` supplies the QEMU platform adaptation. `deploy/qnx/common/` owns the lifecycle bootstrap and log retention. An AArch64 image still needs board startup, drivers, filesystem and IPC verification. Raspberry Pi 5 work will also need board-specific packaging and hardware validation. Future secpol work covers process types, channel connections and ability restrictions.
+The IFS rule consumes the existing lifecycle packaging targets along with the generated manifests. `deploy/qnx/x86_64/` supplies the QEMU platform adaptation. `deploy/qnx/common/` owns the lifecycle bootstrap and log retention. An AArch64 image still needs board startup, drivers, filesystem and IPC verification. Raspberry Pi 5 work will also need board-specific packaging and hardware validation. The policy source and compilation instructions are shared across architectures. [Policy maintenance](../deploy/qnx/security/README.md)
 
 ## Inspect and control the guest
 
 Run these commands from the QNX serial shell or an interactive development SSH session.
 
 ```sh
-pidin -F '%a %e %n'
+pidin -F '%a %e %48_ %n'
+/opt/score-vision/lifecycle/bin/policy_exec
+secpol -f capability -t vision_camera_t
 pidin users
 df -k /tmp_discovery
 tail -n 40 /var/score-vision/lifecycle.log

@@ -120,6 +120,36 @@ pkg_files(
     ],
 )
 
+genrule(
+    name = "autonomous_platform_config",
+    srcs = [
+        "identities.json",
+        "launch_manager_config.json",
+    ],
+    outs = ["autonomous/launch_manager_config.json"],
+    cmd = "$(execpath :generate_launch_config) $(location launch_manager_config.json) " +
+          "$(location identities.json) $@ qnx-secpol",
+    tools = [":generate_launch_config"],
+)
+
+launch_manager_config(
+    name = "autonomous_config",
+    config = ":autonomous/launch_manager_config.json",
+)
+
+pkg_files(
+    name = "qnx_autonomous_config",
+    srcs = [
+        "logging.json",
+        ":autonomous_config_lm_bin",
+    ],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/opt/score-vision/lifecycle/etc",
+    strip_prefix = strip_prefix.files_only(),
+    target_compatible_with = ["@platforms//os:qnx"],
+    visibility = ["//deploy/qnx:__pkg__"],
+)
+
 pkg_files(
     name = "qnx_config",
     srcs = [
@@ -171,6 +201,7 @@ py_test(
     size = "small",
     srcs = ["manifest_test.py"],
     data = [
+        ":autonomous_platform_config",
         ":control_manifest_template",
         ":deployment_manifests",
         ":platform_config",
@@ -188,6 +219,7 @@ exports_files(
     ],
     visibility = [
         "//deploy/qnx:__pkg__",
+        "//deploy/qnx/security:__pkg__",
         "//tests/qnx:__pkg__",
     ],
 )

@@ -149,6 +149,7 @@ cc_binary(
     name = "authorization_probe",
     testonly = True,
     srcs = ["authorization_probe.cpp"],
+    linkopts = ["-lsecpol"],
     target_compatible_with = _QNX_X86_64,
     deps = [
         "//interfaces",

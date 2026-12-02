@@ -33,8 +33,8 @@ def main():
     build = replace_once(
         build,
         "    # Pseudo-terminal driver needed by sshd\n",
-        f"""    /opt/score-vision/lifecycle/bin/lola-abilities /bin/sh /opt/score-vision/lifecycle/bin/startup.sh
-    /bin/sh /proc/boot/development-access.sh </dev/null &
+        f"""    /opt/score-vision/lifecycle/bin/startup.sh
+    on -T vision_development_t /bin/sh /proc/boot/development-access.sh </dev/null &
 }}
 
 [uid=0 gid=0 perms=0700] development-access.sh = {{
@@ -61,6 +61,8 @@ def main():
 """,
         "",
     )
+    # io-sock's credential-only privilege drop is for systems without secpol.
+    build = replace_once(build, "    sysctl -w qnx.sec.droproot=33:33\n", "")
     # Under TCG a short guest timeout can expire before a driver is scheduled.
     for path in ("/dev/slog2", "/dev/pipe", "/dev/random", "/dev/fsnotify", "/dev/ram0", "/dev/pci", "/dev/socket"):
         build = replace_once(build, f"waitfor {path}\n", f"waitfor {path} 120\n")

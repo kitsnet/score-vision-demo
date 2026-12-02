@@ -96,15 +96,21 @@ bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --local_test_jobs=1 \
   //tests/qnx:deployment
 ```
 
-This target boots the same IFS as the direct launcher. ITF observes the boot PID on serial before the SSH daemon starts, then allows extra time for SSH authentication under TCG while the pipeline is already running. It confirms the four acknowledged components are children of the booted manager and checks FullVision against the actual Camera and Pose records and rendered PPM. It exercises SIGKILL recovery and Run Target requests and checks the exit status recorded by the guest's boot wrapper after SIGTERM. The QNX standalone test starts individual processes in the upstream-based image. The manual lifecycle tests stage randomized manifests and explicitly start Launch Manager. [Direct boot and guest paths](deployment.md)
+This target boots the same enforced IFS as the direct launcher. ITF requires the kernel’s immutable policy ID and checks that policy activation and Launch Manager startup precede SSH. It confirms the four acknowledged components are children of the booted manager and checks FullVision against the actual Camera and Pose records and rendered PPM. It exercises SIGKILL recovery, verified types after each restart, diagnostic Run Target requests and a zero Launch Manager exit status after SIGTERM. KVM is preferred. The test allows time for SSH authentication under TCG while the pipeline is already running. [Direct boot and guest paths](deployment.md)
 
-The managed Linux and manually staged QNX tests use randomized service IDs and the same distinct child credentials as the autonomous IFS. Both verify application-reported credentials and OS process credentials after startup and recovery. The autonomous ITF test also stages a test-only probe after boot and runs it under the intended identities. It checks Unix write and signal permissions, LoLa proxy authorization and Lifecycle Control using the deployed configuration. The [authorization model](security.md) describes the positive controls and middleware limitations.
+ITF stages the authorization probe after boot. The probe checks its own Unix credentials and security type before each operation. It tests denial of namespace registration, connection to a live development channel, and transition to the development type. Attachment and connection have controls using the same Unix identity with the development type. The test repeats the secpol checks after recovery. It also checks the existing Unix write and signal restrictions, LoLa proxy authorization and Lifecycle Control. [Authorization model](security.md)
 
-To cross-build the lifecycle deployment payload for QNX 8 AArch64, use the same SDK setup with the AArch64 toolchain config.
+The QNX standalone test starts individual processes in the upstream-based image. The manual lifecycle tests stage randomized manifests and explicitly start Launch Manager with their legacy QNX fixture. Linux and the manually staged QNX deployment verify application-reported and OS credentials with the same distinct Unix identities.
+
+To cross-build the lifecycle deployment payload and its autonomous security policy for QNX 8 AArch64, use the same SDK setup with the AArch64 toolchain config.
 
 ```sh
-bazel build --lockfile_mode=error --config=qnx-aarch64 //deploy/lifecycle:qnx_binaries //deploy/lifecycle:qnx_config
+bazel build --lockfile_mode=error --config=qnx-aarch64 \
+  //deploy/lifecycle:qnx_binaries //deploy/lifecycle:qnx_config \
+  //deploy/lifecycle:qnx_autonomous_config //deploy/qnx/security:policy //deploy/qnx/security:policy_exec
 ```
+
+[Policy diagnostics and maintenance](../deploy/qnx/security/README.md)
 
 ## Linux CI
 
@@ -124,7 +130,7 @@ The existing toolchain declarations in `MODULE.bazel` remain the only SDP versio
 
 Newer `score_bazel_cpp_toolchains` development versions have added QNX 8.0.5/8.0.6 package options distributed as private GitHub release assets, which require a separate GitHub package-read credential; their current integration guide also documents `score_qnx_sdp` for building a project-supplied SDP package. This PR keeps the existing 1.0.5 module and 8.0.4 QNX.com download path. Reevaluate the newer provisioning options during a dedicated toolchain upgrade, without storing the SDK in this repository or adding a private package repository.
 
-The QNX workflow installs QEMU and networking utilities, configures runner access to `/dev/kvm` and verifies unprivileged user and network namespaces. It runs the standalone LoLa restart, manual lifecycle recovery, bounded initialization failure and autonomous deployment tests serially in QNX x86_64 QEMU guests with network namespace isolation. It then cross-builds the AArch64 lifecycle binaries and compiled configuration. The autonomous IFS is a build input to the new test and stays on the runner. QEMU can fall back to TCG when KVM is unavailable. An intermittent Launch Manager shutdown abort has been observed under TCG. The lifecycle tests still require a successful Launch Manager exit during shutdown. [Verification history](status.md#pull-request-and-ci-workflow)
+The QNX workflow installs QEMU and networking utilities, configures runner access to `/dev/kvm` and verifies unprivileged user and network namespaces. It runs the standalone LoLa restart, manual lifecycle recovery, bounded initialization failure and autonomous deployment tests serially in QNX x86_64 QEMU guests with network namespace isolation. It then cross-builds the AArch64 lifecycle binaries, compiled configuration and security policy. The autonomous IFS is a build input to the new test and stays on the runner. QEMU can fall back to TCG when KVM is unavailable. An intermittent Launch Manager shutdown abort has been observed under TCG. The lifecycle tests still require a successful Launch Manager exit during shutdown. [Verification history](status.md#pull-request-and-ci-workflow)
 
 Run `actionlint` from the repository root after changing workflow YAML.
 

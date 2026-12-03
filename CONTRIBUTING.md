@@ -45,7 +45,7 @@ gh workflow run qnx-aarch64.yml --ref main
 gh workflow run qnx-aarch64.yml --ref main -f pr_number=42 -f commit_sha="$REVIEWED_SHA"
 ```
 
-The **Record the build commit** step prints the exact checked-out SHA. Use that SHA when recording the Actions result. For a PR whose head or base changes, dispatch a fresh run for the new candidate. The workflow reports its build result in Actions independently of `qnx/validation`. GitHub enables dispatch once the workflow file is on the default branch. Before rollout, use the [equivalent local Bazel command](docs/testing.md#qnx-aarch64-build-on-demand). [GitHub workflow dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
+The **Record the build commit** step prints the exact checked-out SHA. Use that SHA when recording the Actions result. For a PR whose head or base changes, dispatch a fresh run for the new candidate. The workflow reports its build result in Actions independently of `qnx/validation`. A successful payload cross-build can report an IFS skip if the licensed BCM2712 PCI package is unavailable. Before rollout, use the local [payload build](docs/testing.md#qnx-aarch64-build-on-demand) and [Pi 5 image build](deploy/qnx/rpi5/README.md#bsp-and-sdk). [GitHub workflow dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
 
 ## Credentials and trust
 

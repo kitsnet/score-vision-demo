@@ -1,0 +1,11 @@
+# Root sshd performs privilege separation and sets the development user's IDs.
+# Authenticated nonroot sessions can use public channels and existing PTYs.
+allow vision_rpi5_ssh_t self:ability default_priv;
+allow vision_rpi5_ssh_t self:ability {
+    nonroot
+    public_channel
+};
+allow vision_rpi5_ssh_t vision_rpi5_ssh_t:channel connect;
+allow vision_rpi5_ssh_t vision_development_t:channel connect;
+derive_type vision_rpi5_ssh_t privsep vision_ssh_preauth_t;
+allow vision_ssh_preauth_t vision_rpi5_ssh_t:channel connect;

@@ -13,6 +13,7 @@ type vision_lola_channel_t;
 
 type vision_development_t;
 type vision_ssh_preauth_t;
+type vision_rpi5_ssh_t;
 
 type vision_datarouter_t;
 type vision_logging_channel_t;

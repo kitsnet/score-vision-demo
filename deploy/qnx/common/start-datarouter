@@ -6,7 +6,7 @@ deployment=/opt/score-vision/lifecycle
 export MW_LOG_CONFIG_FILE="$deployment/etc/logging/datarouter.json"
 channels="$deployment/etc/log-channels.json"
 if [ ! -r "$MW_LOG_CONFIG_FILE" ] || [ ! -r "$channels" ]; then
-    echo "VISION_BOOT DataRouter configuration is missing" >&2
+    echo "VISION_BOOT DataRouter configuration is missing" >&2 || :
     exit 1
 fi
 exec on -T "$datarouter_type" -u "$datarouter_credentials" "$deployment/bin/datarouter" --no_adaptive_runtime --config "$channels"

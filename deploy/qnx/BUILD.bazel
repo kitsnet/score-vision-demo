@@ -1,5 +1,5 @@
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_filegroup", "pkg_files", "strip_prefix")
 load("@rules_python//python:defs.bzl", "py_binary")
 load("@score_rules_imagefs//rules/qnx:ifs.bzl", "qnx_ifs")
 
@@ -53,10 +53,15 @@ genrule(
 
 pkg_files(
     name = "runtime_config",
-    srcs = [
-        ":identity_settings",
-        ":qemu_log_channels",
-    ],
+    srcs = [":qemu_log_channels"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/opt/score-vision/lifecycle/etc",
+    strip_prefix = strip_prefix.files_only(),
+)
+
+pkg_files(
+    name = "runtime_identities",
+    srcs = [":identity_settings"],
     attributes = pkg_attributes(mode = "0444"),
     prefix = "/opt/score-vision/lifecycle/etc",
     strip_prefix = strip_prefix.files_only(),
@@ -95,13 +100,8 @@ pkg_files(
 qnx_ifs(
     name = "image",
     srcs = [
+        ":autonomous_payload",
         ":runtime_config",
-        ":startup",
-        "//deploy/lifecycle:qnx_autonomous_config",
-        "//deploy/lifecycle:qnx_binaries",
-        "//deploy/lifecycle:qnx_logging_config",
-        "//deploy/lifecycle:qnx_manifests",
-        "//deploy/qnx/security:image_policy",
         _COMMUNICATION_QEMU + ":qnx_config",
     ],
     out = "vision_deployment_x86_64.ifs",
@@ -110,4 +110,18 @@ qnx_ifs(
     tags = ["manual"],
     target_compatible_with = _QNX_X86_64,
     visibility = ["//tests/qnx:__pkg__"],
+)
+
+pkg_filegroup(
+    name = "autonomous_payload",
+    srcs = [
+        ":runtime_identities",
+        ":startup",
+        "//deploy/lifecycle:qnx_autonomous_config",
+        "//deploy/lifecycle:qnx_binaries",
+        "//deploy/lifecycle:qnx_logging_config",
+        "//deploy/lifecycle:qnx_manifests",
+        "//deploy/qnx/security:image_policy",
+    ],
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
 )

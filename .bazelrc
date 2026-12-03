@@ -44,6 +44,7 @@ test:itf-qnx-x86_64-tcg --test_env=SCORE_ITF_QEMU_ACCEL=tcg
 common:qnx-aarch64 --config=_qnx
 build:qnx-aarch64 --platforms=@score_bazel_platforms//:aarch64-qnx-sdp_8.0.0-posix
 build:qnx-aarch64 --extra_toolchains=@score_qcc_aarch64_toolchain//:aarch64-qnx-sdp_8.0.0
+build:qnx-aarch64 --extra_toolchains=@score_qnx_aarch64_ifs_toolchain//:ifs-aarch64-qnx-sdp_8.0.0
 
 # Build the DLTv1 remote client and the verbose UDP DataRouter.
 build:logging --@score_logging//score/mw/log/flags:KRemote_Logging=True

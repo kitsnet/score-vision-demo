@@ -1,0 +1,4 @@
+arm_64bit=1
+enable_uart=1
+force_turbo=1
+kernel=ifs-rpi5.bin

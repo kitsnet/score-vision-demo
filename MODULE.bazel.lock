@@ -1365,6 +1365,40 @@
   },
   "selectedYankedVersions": {},
   "moduleExtensions": {
+    "//deploy/qnx/rpi5:dependencies.bzl%rpi5": {
+      "general": {
+        "bzlTransitiveDigest": "rytFT+6xhLXKSfyUOfuUEfoPlSqLzxz4IqNCRVdjYXE=",
+        "usagesDigest": "KWQVmSdx8aHREogPd/8SkTU3xxsJH8FLeOHy0UEKFjg=",
+        "recordedInputs": [
+          "REPO_MAPPING:,bazel_tools bazel_tools"
+        ],
+        "generatedRepoSpecs": {
+          "qnx_rpi5_bsp": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://codeload.github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/tar.gz/573dda1a1ca387551e5413eeb84db5a4721e5ce3"
+              ],
+              "sha256": "f4c6e27ac9e83c167c123744609d834d0c48d0e44e044685d40bec1f8574105c",
+              "strip_prefix": "bsp_raspberrypi-bcm2712-rpi5-573dda1a1ca387551e5413eeb84db5a4721e5ce3",
+              "type": "tar.gz",
+              "build_file_content": "\nexports_files([\"Makefile\"])\nfilegroup(name = \"sources\", srcs = glob([\"src/**\"]), visibility = [\"//visibility:public\"])\n"
+            }
+          },
+          "qnx_rpi5_pci": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://www.qnx.com/download/download/83421/com.qnx.qnx800.target.pci.hw.bcm2712_3.0.0.03044T202509231229L.qpkg"
+              ],
+              "sha256": "117144f88203a332766283a0698f4fdd4af63cc847802ea73a7f111dc7327323",
+              "type": "tar.xz",
+              "build_file_content": "\nexports_files([\"target/qnx/aarch64le/lib/dll/pci/pci_hw-bcm2712-rpi5.so.3.0\"])\n"
+            }
+          }
+        }
+      }
+    },
     "@@aspect_rules_esbuild+//esbuild:extensions.bzl%esbuild": {
       "general": {
         "bzlTransitiveDigest": "pgfeMgg7HAkpeZss9l526tGxTYhs/t85W2NYmH93mqI=",
@@ -1972,8 +2006,9 @@
     "@@score_rules_imagefs+//extensions:imagefs.bzl%imagefs": {
       "general": {
         "bzlTransitiveDigest": "QhWu3S0r+BB5gCeNfjskCjQbAFsZrzik1VQs9hwJLfQ=",
-        "usagesDigest": "8cgXpUQMNbGmm5l5MgPKnd8ZyzEqlJ8sr/01QWmsjcM=",
+        "usagesDigest": "P0tPi0OsoZwdwwTTRWS3BbkQOJ4jO0Z4WzP6xbur31U=",
         "recordedInputs": [
+          "REPO_MAPPING:,score_qcc_aarch64_toolchain_pkg score_bazel_cpp_toolchains++gcc+score_qcc_aarch64_toolchain_pkg",
           "REPO_MAPPING:,score_qcc_x86_64_toolchain_pkg score_bazel_cpp_toolchains++gcc+score_qcc_x86_64_toolchain_pkg",
           "REPO_MAPPING:bazel_lib+,bazel_tools bazel_tools",
           "REPO_MAPPING:score_rules_imagefs+,bazel_lib bazel_lib+",
@@ -1987,6 +2022,17 @@
               "tc_cpu": "x86_64",
               "tc_os": "qnx",
               "tc_pkg_repo": "'@@score_bazel_cpp_toolchains++gcc+score_qcc_x86_64_toolchain_pkg'",
+              "sdp_version": "8.0.0",
+              "tc_type": "ifs",
+              "coreutils_pkg_repo": ""
+            }
+          },
+          "score_qnx_aarch64_ifs_toolchain": {
+            "repoRuleId": "@@score_rules_imagefs+//rules:imagefs_toolchain.bzl%imagefs_toolchain",
+            "attributes": {
+              "tc_cpu": "aarch64",
+              "tc_os": "qnx",
+              "tc_pkg_repo": "'@@score_bazel_cpp_toolchains++gcc+score_qcc_aarch64_toolchain_pkg'",
               "sdp_version": "8.0.0",
               "tc_type": "ifs",
               "coreutils_pkg_repo": ""

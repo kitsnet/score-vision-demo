@@ -11,16 +11,21 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib import error, request
+from urllib import error, parse, request
 
 ARCHITECTURES = ("x86_64", "aarch64")
 EXTENSION = "@@score_bazel_cpp_toolchains+//extensions:gcc.bzl%gcc"
+RPI5_EXTENSION = "//deploy/qnx/rpi5:dependencies.bzl%rpi5"
 RULE = "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive"
 PACKAGE = "ghcr.io/kitsnet/qnx-sdp"
 MEDIA_TYPE = "application/vnd.kitsnet.qnx.sdp.archive.v1"
 XZ_MAGIC = b"\xfd7zXZ\x00"
 SHA256 = re.compile(r"[0-9a-f]{64}")
 DOWNLOAD = re.compile(r"https://www\.qnx\.com/download/download/[0-9]+/(installation_qnx_[A-Za-z0-9_.-]+\.tar\.xz)")
+RPI5_DOWNLOAD = re.compile(
+    r"https://www\.qnx\.com/download/download/83421/"
+    r"(com\.qnx\.qnx800\.target\.pci\.hw\.bcm2712_[0-9.T]+L\.qpkg)"
+)
 HELPER = Path(__file__).resolve().parents[2] / "third_party/qnx_credential_helper.py"
 
 
@@ -40,21 +45,25 @@ def archives_from_lockfile(lockfile, architectures=ARCHITECTURES):
     """Return one archive per hash and retain all trusted URLs and filenames."""
     archives = {}
     try:
-        specs = lockfile["moduleExtensions"][EXTENSION]["general"]["generatedRepoSpecs"]
-        for architecture in architectures:
-            spec = specs[f"score_qcc_{architecture}_toolchain_pkg"]
+        extensions = lockfile["moduleExtensions"]
+        specs = extensions[EXTENSION]["general"]["generatedRepoSpecs"]
+        sources = [(specs[f"score_qcc_{arch}_toolchain_pkg"], DOWNLOAD, arch) for arch in architectures]
+        if "aarch64" in architectures and RPI5_EXTENSION in extensions:
+            pci = extensions[RPI5_EXTENSION]["general"]["generatedRepoSpecs"]["qnx_rpi5_pci"]
+            sources.append((pci, RPI5_DOWNLOAD, "Raspberry Pi 5 PCI"))
+        for spec, download, name in sources:
             if spec["repoRuleId"] != RULE:
-                raise UnsupportedMetadata(f"{architecture} no longer uses the expected http_archive rule")
+                raise UnsupportedMetadata(f"{name} no longer uses the expected http_archive rule")
             attributes = spec["attributes"]
             sha256, urls = attributes["sha256"], attributes["urls"]
             if not isinstance(sha256, str) or not SHA256.fullmatch(sha256):
-                raise UnsupportedMetadata(f"{architecture} has an invalid SHA-256")
+                raise UnsupportedMetadata(f"{name} has an invalid SHA-256")
             if (
                 not isinstance(urls, list)
                 or not urls
-                or any(not isinstance(url, str) or not DOWNLOAD.fullmatch(url) or len(url) > 240 for url in urls)
+                or any(not isinstance(url, str) or not download.fullmatch(url) or len(url) > 240 for url in urls)
             ):
-                raise UnsupportedMetadata(f"{architecture} has an unsupported QNX download URL or filename")
+                raise UnsupportedMetadata(f"{name} has an unsupported QNX download URL or filename")
             archive = archives.setdefault(sha256, {"sha256": sha256, "urls": []})
             for url in urls:
                 if url not in archive["urls"]:
@@ -278,9 +287,19 @@ class QnxRedirect(request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         original = req.full_url.replace("https://support7.qnx.com/", "https://www.qnx.com/", 1)
         support = original.replace("https://www.qnx.com/", "https://support7.qnx.com/", 1)
-        if not DOWNLOAD.fullmatch(original) or newurl not in {original, support}:
-            raise TransferError("QNX SDK redirected outside the allowed download origins or archive path")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        pci = RPI5_DOWNLOAD.fullmatch(original)
+        if (DOWNLOAD.fullmatch(original) or pci) and newurl in {original, support}:
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+        if pci:
+            redirected = parse.urlsplit(newurl)
+            path = rf"/[0-9]+/83421/{re.escape(pci[1])}"
+            if (
+                redirected.scheme == "https"
+                and redirected.netloc == "fusion.qnx.com"
+                and re.fullmatch(path, redirected.path)
+            ):
+                return super().redirect_request(req, fp, code, msg, headers, newurl)
+        raise TransferError("QNX SDK redirected outside the allowed download origins or archive path")
 
 
 def download_qnx(archive, destination):

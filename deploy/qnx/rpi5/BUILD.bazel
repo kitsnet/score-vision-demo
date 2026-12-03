@@ -1,0 +1,152 @@
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
+load("@rules_python//python:defs.bzl", "py_binary")
+load(":ifs.bzl", "rpi5_ifs")
+
+_SDP = "@score_qcc_aarch64_toolchain_pkg//:"
+
+_QNX_AARCH64 = [
+    "@platforms//cpu:aarch64",
+    "@platforms//os:qnx",
+]
+
+py_binary(
+    name = "verify_shell",
+    srcs = ["verify_shell.py"],
+)
+
+genrule(
+    name = "bsp_drivers",
+    srcs = [
+        "@qnx_rpi5_bsp//:Makefile",
+        "@qnx_rpi5_bsp//:sources",
+    ],
+    outs = [
+        "devc-serpl011-rpi5",
+        "fan-rpi5",
+        "gpio-rp1",
+        "msix-rp1",
+        "startup-bcm2712-rpi5",
+        "wdtkick",
+    ],
+    cmd = "bash $(location build_bsp.sh) $(location " + _SDP + "cc) $(location @qnx_rpi5_bsp//:Makefile) $(RULEDIR) $(location msix-ready.patch)",
+    exec_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+    tools = [
+        "build_bsp.sh",
+        "msix-ready.patch",
+        _SDP + "cc",
+        _SDP + "host_all",
+        _SDP + "target_all",
+    ],
+)
+
+pkg_files(
+    name = "platform_executables",
+    srcs = [
+        "boot-steps.sh",
+        "network.sh",
+        "start-ssh.sh",
+        "start-vision.sh",
+    ],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/proc/boot",
+    strip_prefix = strip_prefix.files_only(),
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+pkg_files(
+    name = "bsp_sbin",
+    srcs = [
+        ":devc-serpl011-rpi5",
+        ":fan-rpi5",
+        ":msix-rp1",
+    ],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/sbin",
+    strip_prefix = strip_prefix.files_only(),
+    target_compatible_with = _QNX_AARCH64,
+)
+
+pkg_files(
+    name = "bsp_bin",
+    srcs = [
+        ":gpio-rp1",
+        ":wdtkick",
+    ],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/bin",
+    strip_prefix = strip_prefix.files_only(),
+    target_compatible_with = _QNX_AARCH64,
+)
+
+pkg_files(
+    name = "pci_hardware_module",
+    srcs = ["@qnx_rpi5_pci//:target/qnx/aarch64le/lib/dll/pci/pci_hw-bcm2712-rpi5.so.3.0"],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/lib/dll/pci",
+    strip_prefix = strip_prefix.files_only(),
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+pkg_files(
+    name = "log_channels",
+    srcs = ["//deploy/lifecycle:log-channels.json"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/opt/score-vision/lifecycle/etc",
+    strip_prefix = strip_prefix.files_only(),
+)
+
+genrule(
+    name = "boot_build_files",
+    srcs = [
+        "boot.build",
+        ":startup-bcm2712-rpi5",
+    ],
+    outs = [
+        "firmware.build",
+        "uboot.build",
+    ],
+    cmd = """
+        sed 's|@STARTUP@|$(location :startup-bcm2712-rpi5)|; s/@FDT_INPUT@/reg/' $(location boot.build) > $(location firmware.build)
+        sed 's|@STARTUP@|$(location :startup-bcm2712-rpi5)|; s/@FDT_INPUT@/arg/' $(location boot.build) > $(location uboot.build)
+    """,
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+_IMAGE_INPUTS = [
+    ":bsp_bin",
+    ":bsp_sbin",
+    ":log_channels",
+    ":pci_hardware_module",
+    ":platform_executables",
+    "//deploy/qnx:autonomous_payload",
+]
+
+rpi5_ifs(
+    name = "image",
+    srcs = _IMAGE_INPUTS,
+    out = "ifs-rpi5.bin",
+    build_file = ":firmware.build",
+    extra_build_files = ["system.build"],
+    startup = ":startup-bcm2712-rpi5",
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+rpi5_ifs(
+    name = "uboot_image",
+    srcs = _IMAGE_INPUTS,
+    out = "ifs-rpi5.raw",
+    build_file = ":uboot.build",
+    extra_build_files = ["system.build"],
+    startup = ":startup-bcm2712-rpi5",
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)

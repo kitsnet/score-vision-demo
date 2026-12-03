@@ -18,6 +18,8 @@ CHECKSUM = hashlib.sha256(DATA).hexdigest()
 FILENAME = "installation_qnx_example.tar.xz"
 URL = f"https://www.qnx.com/download/download/42/{FILENAME}"
 ARCHIVE = {"sha256": CHECKSUM, "urls": [URL]}
+PCI_FILENAME = "com.qnx.qnx800.target.pci.hw.bcm2712_3.0.0.03044T202509231229L.qpkg"
+PCI_URL = f"https://www.qnx.com/download/download/83421/{PCI_FILENAME}"
 
 
 def lockfile():
@@ -41,6 +43,18 @@ class MetadataTest(unittest.TestCase):
             "sha256": "a" * 64,
         }
         self.assertEqual([x["sha256"] for x in qnx_sdk.archives_from_lockfile(data)], [CHECKSUM, "a" * 64])
+
+    def test_only_aarch64_stages_the_licensed_pci_archive(self):
+        data, _ = lockfile()
+        pci = {"urls": [PCI_URL], "sha256": "a" * 64}
+        data["moduleExtensions"][qnx_sdk.RPI5_EXTENSION] = {
+            "general": {"generatedRepoSpecs": {"qnx_rpi5_pci": {"repoRuleId": qnx_sdk.RULE, "attributes": pci}}}
+        }
+        self.assertEqual(qnx_sdk.archives_from_lockfile(data, ["aarch64"]), [ARCHIVE, pci])
+        self.assertEqual(qnx_sdk.archives_from_lockfile(data, ["x86_64"]), [ARCHIVE])
+        pci["urls"] = [PCI_URL.replace("83421", "42")]
+        with self.assertRaises(qnx_sdk.UnsupportedMetadata):
+            qnx_sdk.archives_from_lockfile(data, ["aarch64"])
 
     def test_unsupported_layout(self):
         for data in ({}, {"moduleExtensions": None}, None):
@@ -166,6 +180,22 @@ class RedirectTest(unittest.TestCase):
         for redirect in (URL.replace("42", "43"), URL.replace("www.qnx.com", "bad.example")):
             with self.subTest(redirect=redirect), self.assertRaises(qnx_sdk.TransferError):
                 handler.redirect_request(Request(URL), None, 302, "", {}, redirect)
+
+    def test_only_the_requested_pci_archive_can_redirect_to_fusion(self):
+        handler = qnx_sdk.QnxRedirect()
+        fusion_url = f"https://fusion.qnx.com/1/83421/{PCI_FILENAME}?tid=transaction&ending=.qpkg"
+        support_url = PCI_URL.replace("www.qnx.com", "support7.qnx.com")
+        redirected = handler.redirect_request(Request(support_url), None, 302, "", {}, fusion_url)
+        self.assertEqual(redirected.full_url, fusion_url)
+        for redirect in (
+            fusion_url.replace("83421", "42"),
+            fusion_url.replace("fusion.qnx.com", "fusion.qnx.com.invalid"),
+            fusion_url.replace(PCI_FILENAME, FILENAME),
+        ):
+            with self.subTest(redirect=redirect), self.assertRaises(qnx_sdk.TransferError):
+                handler.redirect_request(Request(PCI_URL), None, 302, "", {}, redirect)
+        with self.assertRaises(qnx_sdk.TransferError):
+            handler.redirect_request(Request(URL), None, 302, "", {}, fusion_url)
 
 
 class ProvisionTest(unittest.TestCase):

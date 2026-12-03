@@ -15,6 +15,7 @@ _POLICY_SOURCES = [
     "processes/datarouter.txt",
     "processes/development.txt",
     "processes/launch_manager.txt",
+    "processes/rpi5_ssh.txt",
     ":roles",
 ]
 

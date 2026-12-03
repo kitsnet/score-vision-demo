@@ -297,10 +297,19 @@ py_test(
 )
 
 exports_files(
+    ["log-channels.json"],
+    visibility = [
+        "//deploy/qnx:__pkg__",
+        "//deploy/qnx/rpi5:__pkg__",
+        "//deploy/qnx/security:__pkg__",
+        "//tests/qnx:__pkg__",
+    ],
+)
+
+exports_files(
     [
         "identities.json",
         "logging.json",
-        "log-channels.json",
     ],
     visibility = [
         "//deploy/qnx:__pkg__",

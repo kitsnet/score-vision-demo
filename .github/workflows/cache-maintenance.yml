@@ -24,6 +24,7 @@ jobs:
   provision:
     if: github.ref == 'refs/heads/main' && inputs.configuration != 'linux-x86_64'
     uses: ./.github/workflows/qnx-sdp.yml
+    secrets: inherit
     permissions:
       contents: read
       packages: write
@@ -67,6 +68,7 @@ jobs:
       !cancelled() && github.ref == 'refs/heads/main' &&
       (inputs.configuration == 'all' || inputs.configuration == 'qnx-x86_64')
     uses: ./.github/workflows/qnx-build.yml
+    secrets: inherit
     permissions:
       contents: read
       packages: read
@@ -83,6 +85,7 @@ jobs:
       !cancelled() && github.ref == 'refs/heads/main' &&
       (inputs.configuration == 'all' || inputs.configuration == 'qnx-aarch64')
     uses: ./.github/workflows/qnx-build.yml
+    secrets: inherit
     permissions:
       contents: read
       packages: read

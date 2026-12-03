@@ -1,0 +1,14 @@
+# The early BSP starts in the trusted default type.
+type default;
+
+attribute vision_lola;
+type vision_launch_manager_t, vision_lola;
+type vision_camera_t, vision_lola;
+type vision_estimator_t, vision_lola;
+type vision_viewer_t, vision_lola;
+type vision_state_manager_t, vision_lola;
+type vision_control_t, vision_lola;
+type vision_lola_channel_t;
+
+type vision_development_t;
+type vision_ssh_preauth_t;

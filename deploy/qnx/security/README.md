@@ -1,8 +1,8 @@
 # Autonomous QNX security policy
 
-- [platform.txt](platform.txt) defines development and early-platform policy.
-- [vision.txt](vision.txt) defines the LoLa namespace, channel permissions and Launch Manager abilities.
-- Bazel renders the application type declarations and Launch Manager credential and transition ranges from [identities.json](../../lifecycle/identities.json).
+- [types.txt](types.txt) is the manually maintained list of types, attributes, and memberships. Review any unrestricted declarations there.
+- [platform.txt](platform.txt) covers the early BSP. [lola.txt](lola.txt) defines shared LoLa rules. The files under [processes/](processes/) contain process-specific grants.
+- Bazel renders only Launch Manager's child credential and transition ranges from the managed entries in [identities.json](../../lifecycle/identities.json).
 - Bazel calls `secpolcompile` and its licensing library from the pinned QNX SDP 8.0.4 host package. The build uses the same shared license location as the pinned C++ toolchain. The ImageFS rule stages the result at `/proc/boot/secpol.bin`.
 
 ```sh

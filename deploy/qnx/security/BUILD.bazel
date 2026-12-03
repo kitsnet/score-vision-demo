@@ -8,6 +8,15 @@ _COMPILER = _SDP + ":host/linux/x86_64/usr/bin/secpolcompile"
 
 _LICENSE_LIBRARY = _SDP + ":host/linux/x86_64/usr/lib/liblicense.so.1"
 
+_POLICY_SOURCES = [
+    "types.txt",
+    "platform.txt",
+    "lola.txt",
+    "processes/development.txt",
+    "processes/launch_manager.txt",
+    ":roles",
+]
+
 py_binary(
     name = "generate_roles",
     srcs = ["generate_roles.py"],
@@ -25,19 +34,15 @@ genrule(
 # compiler runs on the Linux execution host and takes no guest CPU argument.
 genrule(
     name = "policy",
-    srcs = [
-        "platform.txt",
-        "vision.txt",
-        ":roles",
-    ],
+    srcs = _POLICY_SOURCES,
     outs = ["secpol.bin"],
     cmd = """
         compiler=$(execpath %s)
         export QNX_HOST="$$(cd "$$(dirname "$$compiler")/../.." && pwd)"
         export QNX_CONFIGURATION_EXCLUSIVE=/var/tmp/.qnx
         export QNX_SHARED_LICENSE_FILE=/opt/score_qnx/license/licenses
-        "$$compiler" -o "$@" $(location platform.txt) $(location :roles) $(location vision.txt)
-    """ % _COMPILER,
+        "$$compiler" -o "$@" %s
+    """ % (_COMPILER, " ".join(["$(location %s)" % source for source in _POLICY_SOURCES])),
     exec_compatible_with = [
         "@platforms//cpu:x86_64",
         "@platforms//os:linux",

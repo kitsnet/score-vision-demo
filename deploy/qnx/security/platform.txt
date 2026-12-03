@@ -1,25 +1,2 @@
 # The serial console and early BSP services start as the trusted default type.
-type default;
 allow_attach default /dev/name/local/_tracelog;
-
-# Development services and their root SSH observers share a type. The root
-# abilities here support driver startup, guest inspection and fault injection.
-type vision_development_t;
-allow vision_development_t self:ability default_priv;
-allow vision_development_t self:ability {
-    nonroot
-    public_channel
-};
-allow vision_development_t vision_development_t:channel connect;
-allow_attach vision_development_t {
-    /dev/...
-    all+:/dev/pci/...
-    socket+:/dev/socket/...
-    mount:/
-};
-allow_link vision_development_t /...;
-
-# QNX sshd selects a reduced type for its privilege-separation child.
-type vision_ssh_preauth_t;
-derive_type vision_development_t privsep vision_ssh_preauth_t;
-allow vision_ssh_preauth_t vision_development_t:channel connect;

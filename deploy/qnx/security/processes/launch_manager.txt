@@ -1,0 +1,5 @@
+allow vision_launch_manager_t self:ability {
+    schedule
+    signal:9,15,25
+    wait
+};

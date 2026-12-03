@@ -11,6 +11,8 @@ def launch_config(config, identities, platform):
     if platform == "linux":
         # Lifecycle requires an absolute path for the unpacked Linux bundle.
         defaults["bin_dir"] = "/proc/self/cwd/bin"
+    if set(config["components"]) != {role for role, identity in identities.items() if identity["managed"]}:
+        raise ValueError("Launch Manager components do not match the managed deployment identities")
     for role, component in config["components"].items():
         identity = identities[role]
         deployment = component.setdefault("deployment_config", {})

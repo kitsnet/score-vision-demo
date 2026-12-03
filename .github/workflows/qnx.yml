@@ -92,25 +92,46 @@ jobs:
     needs: [resolve, pending, provision]
     if: >-
       !cancelled() && needs.resolve.result == 'success' &&
+      needs.resolve.outputs.external != 'true' &&
       (needs.resolve.outputs.mode == 'regression' ||
        (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
     uses: ./.github/workflows/qnx-build.yml
     permissions:
       contents: read
       packages: read
-    cache-mode: ${{ needs.resolve.outputs.external == 'true' && 'none' || 'read' }}
+    cache-mode: read
     with:
       commit: ${{ needs.resolve.outputs.commit }}
       architecture: x86_64
       runtime: true
-      cache_access: ${{ needs.resolve.outputs.external == 'true' && 'none' || 'read' }}
+      cache_access: read
+
+  qnx-validation-external:
+    name: QNX x86_64 build and runtime validation
+    needs: [resolve, pending, provision]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      needs.resolve.outputs.external == 'true' &&
+      (needs.resolve.outputs.mode == 'regression' ||
+       (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
+    uses: ./.github/workflows/qnx-build.yml
+    permissions:
+      contents: read
+      packages: read
+    cache-mode: none
+    with:
+      commit: ${{ needs.resolve.outputs.commit }}
+      architecture: x86_64
+      runtime: true
+      cache_access: none
 
   report:
     name: Report QNX validation
-    needs: [resolve, pending, qnx-validation]
+    needs: [resolve, pending, qnx-validation, qnx-validation-external]
     if: >-
       !cancelled() && needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success' &&
-      (needs.qnx-validation.result == 'success' || needs.qnx-validation.result == 'failure')
+      (needs.qnx-validation.result == 'success' || needs.qnx-validation.result == 'failure' ||
+       needs.qnx-validation-external.result == 'success' || needs.qnx-validation-external.result == 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -128,7 +149,7 @@ jobs:
           HEAD_SHA: ${{ needs.resolve.outputs.head }}
           BASE_SHA: ${{ needs.resolve.outputs.base }}
           MERGE_SHA: ${{ needs.resolve.outputs.commit }}
-          VALIDATION_RESULT: ${{ needs.qnx-validation.result }}
+          VALIDATION_RESULT: ${{ needs.resolve.outputs.external == 'true' && needs.qnx-validation-external.result || needs.qnx-validation.result }}
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"

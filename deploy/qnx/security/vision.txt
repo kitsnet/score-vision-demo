@@ -11,7 +11,7 @@ allow vision_lola self:ability {
 };
 
 allow vision_launch_manager_t self:ability {
-    fork
-    signal:9,15
+    schedule
+    signal:9,15,25
     wait
 };

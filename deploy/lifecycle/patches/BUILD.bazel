@@ -1,4 +1,5 @@
 exports_files([
     "alive_connection_errors.patch",
     "cxx17_console_log.patch",
+    "unexpected_termination_status.patch",
 ])

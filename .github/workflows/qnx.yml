@@ -150,9 +150,9 @@ jobs:
           qnx-password: ${{ secrets.SCORE_QNX_PASSWORD }}
           qnx-credential-helper: third_party/qnx_credential_helper.py
           # QNX Everywhere client licenses do not use a floating license server.
-      - name: Run QNX LoLa restart, lifecycle, and enforced crash and supervision tests
+      - name: Build Logging and run QNX LoLa, Lifecycle, and autonomous tests
         run: >-
-          bazel test --lockfile_mode=error --config=itf-qnx-x86_64
+          bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --config=logging
           --local_test_jobs=1 --distdir="${RUNNER_TEMP}/qnx-distdir"
           --nocache_test_results --test_output=all
           //tests/qnx:restart
@@ -160,6 +160,7 @@ jobs:
           //tests/qnx:lifecycle_init_failure
           //tests/qnx:deployment
           //tests/qnx:supervision
+          //tests/logging
       - name: Record the autonomous IFS used by deployment and supervision
         run: |
           # bazel-bin still points to the outputs of the preceding test invocation.

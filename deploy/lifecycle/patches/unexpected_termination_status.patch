@@ -1,0 +1,16 @@
+Keep the wait status in the unexpected termination warning so the integration
+tests can verify SIGKILL for the specific process at the normal console level.
+
+diff --git a/score/launch_manager/src/daemon/src/process_group_manager/details/component.cpp b/score/launch_manager/src/daemon/src/process_group_manager/details/component.cpp
+--- a/score/launch_manager/src/daemon/src/process_group_manager/details/component.cpp
++++ b/score/launch_manager/src/daemon/src/process_group_manager/details/component.cpp
+@@ -456,7 +456,8 @@
+     }
+     else
+     {
+-        LM_LOG_WARN() << ComponentId{config_->name, &terminated} << "terminated" << phase << "(unexpected)";
++        LM_LOG_WARN() << ComponentId{config_->name, &terminated} << "terminated" << phase
++                      << "(unexpected), wait status:" << status;
+     }
+
+     // Invalidate the resource to prevent acting on something which is already gone.

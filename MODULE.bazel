@@ -3,21 +3,23 @@ module(
     version = "0.1.0",
 )
 
-# Follow the current reference_integration baseline for communication and
-# baselibs. Registry inputs and extension state are recorded in the lockfile.
+# Follow the current reference_integration baseline for Communication,
+# Baselibs and Lifecycle. Logging uses the registry release of the same commit.
+# Registry inputs and extension state are recorded in the lockfile.
 bazel_dep(name = "score_communication")
-bazel_dep(name = "score_baselibs", version = "0.2.19")
-bazel_dep(name = "score_lifecycle", version = "0.10.1")
-bazel_dep(name = "rules_cc", version = "0.2.25")
+bazel_dep(name = "score_baselibs", version = "0.2.21")
+bazel_dep(name = "score_lifecycle", version = "0.11.0")
+bazel_dep(name = "score_logging", version = "0.2.9")
+bazel_dep(name = "rules_cc", version = "0.2.26")
 
 # Match the ITF and QNX image tooling used by the pinned communication release.
 bazel_dep(name = "platforms", version = "1.1.0", dev_dependency = True)
 bazel_dep(name = "rules_pkg", version = "1.2.0", dev_dependency = True)
-bazel_dep(name = "rules_python", version = "1.8.5", dev_dependency = True)
+bazel_dep(name = "rules_python", version = "1.9.0", dev_dependency = True)
 bazel_dep(name = "rules_shell", version = "0.6.1", dev_dependency = True)
 bazel_dep(name = "aspect_rules_lint", version = "2.5.0", dev_dependency = True)
 bazel_dep(name = "buildifier_prebuilt", version = "8.5.1", dev_dependency = True)
-bazel_dep(name = "score_tooling", version = "3.0.2", dev_dependency = True)
+bazel_dep(name = "score_tooling", version = "3.1.0", dev_dependency = True)
 bazel_dep(name = "score_bazel_cpp_toolchains", version = "1.0.5", dev_dependency = True)
 bazel_dep(name = "score_bazel_platforms", version = "1.3.0", dev_dependency = True)
 bazel_dep(name = "score_itf", version = "0.7.0", dev_dependency = True)
@@ -67,7 +69,7 @@ use_repo(imagefs, "score_qnx_x86_64_ifs_toolchain")
 # Match reference_integration's known_good.json and expose its QNX test image inputs.
 git_override(
     module_name = "score_communication",
-    commit = "2b964fd93436b59839c017822fefbc9138083298",
+    commit = "5fb9ce19b40dd745232ebbf379f766f0b9d4ed20",
     patch_strip = 1,
     patches = ["//tests/qnx:communication_qemu_environment.patch"],
     remote = "https://github.com/eclipse-score/communication.git",
@@ -80,12 +82,13 @@ single_version_override(
     patches = ["//tests/qnx:itf_qemu_acceleration.patch"],
 )
 
-# Preserve Alive connection errors and C++17 console logging.
+# Preserve Alive connection errors, C++17 console logging and exit diagnostics.
 single_version_override(
     module_name = "score_lifecycle",
     patch_strip = 1,
     patches = [
         "//deploy/lifecycle/patches:alive_connection_errors.patch",
         "//deploy/lifecycle/patches:cxx17_console_log.patch",
+        "//deploy/lifecycle/patches:unexpected_termination_status.patch",
     ],
 )

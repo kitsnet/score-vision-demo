@@ -1,0 +1,28 @@
+name: Stage the pinned QNX SDK
+description: Restore a verified SDK from the runner or private GHCR, with authenticated QNX fallback
+inputs:
+  architecture:
+    required: true
+    description: QNX architecture selected for the build
+  registry-username:
+    required: false
+    description: Package-scoped GHCR username
+  registry-token:
+    required: false
+    description: Package-scoped GHCR read token
+runs:
+  using: composite
+  steps:
+    - if: inputs.registry-token != ''
+      uses: ./.github/actions/setup-oras
+      continue-on-error: true
+    - name: Make the SDK available through Bazel distdir
+      shell: bash
+      env:
+        QNX_ARCH: ${{ inputs.architecture }}
+        GHCR_USERNAME: ${{ inputs.registry-username }}
+        GHCR_TOKEN: ${{ inputs.registry-token }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/qnx-distdir"
+        python3 .github/ci/qnx_sdk.py stage MODULE.bazel.lock --architecture "$QNX_ARCH" \
+          --repository-cache "$HOME/.cache/bazel/repository_cache" --distdir "$RUNNER_TEMP/qnx-distdir"

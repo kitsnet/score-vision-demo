@@ -23,61 +23,50 @@ jobs:
       commit_sha: ${{ inputs.commit_sha }}
       allow_internal_dispatch: true
 
-  build:
-    name: Build the QNX AArch64 deployment payload
+  provision:
     needs: resolve
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    uses: ./.github/workflows/qnx-sdp.yml
+    secrets: inherit
     permissions:
       contents: read
-    environment: ci
-    timeout-minutes: 180
-    steps:
-      - name: Check out the pinned source
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ needs.resolve.outputs.commit }}
-          persist-credentials: false
-      - name: Record the build commit
-        env:
-          BUILD_SHA: ${{ needs.resolve.outputs.commit }}
-        run: |
-          commit=$(git rev-parse HEAD)
-          test "$commit" = "$BUILD_SHA"
-          printf 'QNX AArch64 build commit: %s\n' "$commit"
-      - name: Free disk space for QNX toolchains
-        run: |
-          for path in /usr/share/dotnet /opt/ghc \
-            /usr/local/share/powershell /usr/local/share/chromium \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
-            if [[ -d "$path" ]]; then
-              sudo rm -rf "$path"
-            fi
-          done
-          sudo apt-get clean
-          df -h /
-      - name: Set up Bazel
-        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
-      - name: Prepare optional Bazel distribution directory
-        run: mkdir -p "${RUNNER_TEMP}/qnx-distdir"
-      - name: Set up QNX client license and download authentication
-        uses: eclipse-score/cicd-actions/setup-qnx-sdp@92604d910af1122f9df441d94138759c8255ffaf # reviewed commit on main, 2026-12-01
-        with:
-          qnx-license: ${{ secrets.SCORE_QNX_LICENSE }}
-          qnx-license-dir: /opt/score_qnx/license
-          qnx-user: ${{ secrets.SCORE_QNX_USER }}
-          qnx-password: ${{ secrets.SCORE_QNX_PASSWORD }}
-          qnx-credential-helper: third_party/qnx_credential_helper.py
-          # QNX Everywhere client licenses do not use a floating license server.
-      - name: Cross-build QNX AArch64 deployment payload
-        run: >-
-          bazel build --lockfile_mode=error --config=qnx-aarch64 --config=logging
-          --define=vision_logging=remote
-          --distdir="${RUNNER_TEMP}/qnx-distdir"
-          //deploy/lifecycle:qnx_binaries
-          //deploy/lifecycle:qnx_config
-          //deploy/lifecycle:qnx_autonomous_config
-          //deploy/lifecycle:qnx_logging_config
-          //deploy/qnx/security:policy
-          //deploy/qnx/security:policy_exec
-          //tests/logging
+      packages: write
+    with:
+      commit: ${{ needs.resolve.outputs.commit }}
+      architecture: aarch64
+
+  build:
+    name: Build the QNX AArch64 deployment payload
+    needs: [resolve, provision]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      needs.resolve.outputs.external != 'true' &&
+      github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/qnx-build.yml
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+    cache-mode: read
+    with:
+      commit: ${{ needs.resolve.outputs.commit }}
+      architecture: aarch64
+      cache_access: read
+
+  build-external:
+    name: Build the QNX AArch64 deployment payload
+    needs: [resolve, provision]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      needs.resolve.outputs.external == 'true' &&
+      github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/qnx-build.yml
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+    cache-mode: none
+    with:
+      commit: ${{ needs.resolve.outputs.commit }}
+      architecture: aarch64
+      cache_access: none

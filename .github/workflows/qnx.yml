@@ -3,7 +3,7 @@ name: QNX CI
 on:
   pull_request:
     branches: [main]
-  # For forks, this event only publishes a pending status using the base workflow.
+  # The base workflow provisions and validates internal PRs, and only announces forks.
   pull_request_target:
     branches: [main]
   workflow_dispatch:
@@ -31,7 +31,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id) ||
-      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.id != github.event.repository.id)
+      github.event_name == 'pull_request_target'
     uses: ./.github/workflows/qnx-target.yml
     permissions:
       contents: read
@@ -72,108 +72,69 @@ jobs:
             -f context=qnx/validation -f state=pending -f description="$description" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
 
-  qnx-validation:
-    name: QNX x86_64 build and runtime validation
+  provision:
     needs: [resolve, pending]
     if: >-
       !cancelled() && needs.resolve.result == 'success' &&
-      github.event_name != 'pull_request_target' &&
       (needs.resolve.outputs.mode == 'regression' ||
-       (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
-    runs-on: ubuntu-24.04
+       (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success' &&
+        github.event_name != 'pull_request'))
+    uses: ./.github/workflows/qnx-sdp.yml
+    secrets: inherit
     permissions:
       contents: read
-    environment: ci
-    timeout-minutes: 180
-    steps:
-      - name: Check out source
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ needs.resolve.outputs.commit }}
-          persist-credentials: false
-      - name: Free disk space for QNX toolchains
-        run: |
-          for path in /usr/share/dotnet /opt/ghc \
-            /usr/local/share/powershell /usr/local/share/chromium \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
-            if [[ -d "$path" ]]; then
-              sudo rm -rf "$path"
-            fi
-          done
-          sudo apt-get clean
-          df -h /
-      - name: Set up Bazel
-        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
-      - name: Install QEMU and networking utilities
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
-            iproute2 iputils-ping openssh-client qemu-system-x86 qemu-utils util-linux
-      - name: Enable KVM acceleration
-        run: |
-          if [[ ! -c /dev/kvm ]]; then
-            echo "::error::QNX CI infrastructure: /dev/kvm is missing. This job requires KVM."
-            exit 1
-          fi
-          # The nested Bazel and test user namespaces need access beyond the runner UID ACL.
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          sudo udevadm settle
-          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            echo "::error::QNX CI infrastructure: the runner cannot read and write /dev/kvm."
-            exit 1
-          fi
-      - name: Configure and verify user namespaces
-        run: |
-          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
+      packages: write
+    with:
+      commit: ${{ needs.resolve.outputs.commit }}
+      architecture: x86_64
 
-          unshare --user --map-root-user --net -- sh -ec '
-            ip link set lo up
-            ip addr show lo
-          '
-      - name: Verify QEMU KVM inside the Bazel test sandbox
-        run: >-
-          bazel test --lockfile_mode=error --strategy=TestRunner=linux-sandbox
-          --nocache_test_results --test_output=all //tests/qnx:kvm_preflight
-      - name: Prepare optional Bazel distribution directory
-        run: mkdir -p "${RUNNER_TEMP}/qnx-distdir"
-      - name: Set up QNX client license and download authentication
-        uses: eclipse-score/cicd-actions/setup-qnx-sdp@92604d910af1122f9df441d94138759c8255ffaf # reviewed commit on main, 2026-12-01
-        with:
-          qnx-license: ${{ secrets.SCORE_QNX_LICENSE }}
-          qnx-license-dir: /opt/score_qnx/license
-          qnx-user: ${{ secrets.SCORE_QNX_USER }}
-          qnx-password: ${{ secrets.SCORE_QNX_PASSWORD }}
-          qnx-credential-helper: third_party/qnx_credential_helper.py
-          # QNX Everywhere client licenses do not use a floating license server.
-      - name: Build Logging and run QNX LoLa, Lifecycle, and autonomous tests
-        run: >-
-          bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --config=logging
-          --define=vision_logging=remote-diagnostic --local_test_jobs=1 --distdir="${RUNNER_TEMP}/qnx-distdir"
-          --nocache_test_results --test_output=all
-          //tests/qnx:restart
-          //tests/qnx:lifecycle
-          //tests/qnx:lifecycle_init_failure
-          //tests/qnx:deployment
-          //tests/qnx:supervision
-          //tests/logging
-      - name: Record the autonomous IFS used by deployment and supervision
-        run: |
-          # bazel-bin still points to the outputs of the preceding test invocation.
-          image=bazel-bin/deploy/qnx/vision_deployment_x86_64.ifs
-          stat -Lc 'Autonomous QNX IFS: %s bytes (%n)' "$image"
-          sha256sum "$image"
+  qnx-validation:
+    name: QNX x86_64 build and runtime validation
+    needs: [resolve, pending, provision]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      needs.resolve.outputs.external != 'true' &&
+      (needs.resolve.outputs.mode == 'regression' ||
+       (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
+    uses: ./.github/workflows/qnx-build.yml
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+    cache-mode: read
+    with:
+      commit: ${{ needs.resolve.outputs.commit }}
+      architecture: x86_64
+      runtime: true
+      cache_access: read
+
+  qnx-validation-external:
+    name: QNX x86_64 build and runtime validation
+    needs: [resolve, pending, provision]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      needs.resolve.outputs.external == 'true' &&
+      (needs.resolve.outputs.mode == 'regression' ||
+       (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
+    uses: ./.github/workflows/qnx-build.yml
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: read
+    cache-mode: none
+    with:
+      commit: ${{ needs.resolve.outputs.commit }}
+      architecture: x86_64
+      runtime: true
+      cache_access: none
 
   report:
     name: Report QNX validation
-    needs: [resolve, pending, qnx-validation]
+    needs: [resolve, pending, qnx-validation, qnx-validation-external]
     if: >-
       !cancelled() && needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success' &&
-      (needs.qnx-validation.result == 'success' || needs.qnx-validation.result == 'failure')
+      (needs.qnx-validation.result == 'success' || needs.qnx-validation.result == 'failure' ||
+       needs.qnx-validation-external.result == 'success' || needs.qnx-validation-external.result == 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -191,7 +152,7 @@ jobs:
           HEAD_SHA: ${{ needs.resolve.outputs.head }}
           BASE_SHA: ${{ needs.resolve.outputs.base }}
           MERGE_SHA: ${{ needs.resolve.outputs.commit }}
-          VALIDATION_RESULT: ${{ needs.qnx-validation.result }}
+          VALIDATION_RESULT: ${{ needs.resolve.outputs.external == 'true' && needs.qnx-validation-external.result || needs.qnx-validation.result }}
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"

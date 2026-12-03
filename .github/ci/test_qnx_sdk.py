@@ -1,0 +1,192 @@
+import copy
+import hashlib
+from pathlib import Path
+import tempfile
+import unittest
+from urllib.request import Request
+from unittest.mock import Mock, patch
+
+import qnx_sdk
+
+
+DATA = qnx_sdk.XZ_MAGIC + b"original sdk archive"
+CHECKSUM = hashlib.sha256(DATA).hexdigest()
+FILENAME = "installation_qnx_example.tar.xz"
+URL = f"https://www.qnx.com/download/download/42/{FILENAME}"
+ARCHIVE = {"sha256": CHECKSUM, "urls": [URL]}
+
+
+def lockfile():
+    spec = {"repoRuleId": qnx_sdk.RULE, "attributes": {"urls": [URL], "sha256": CHECKSUM}}
+    repos = {f"score_qcc_{arch}_toolchain_pkg": copy.deepcopy(spec) for arch in qnx_sdk.ARCHITECTURES}
+    return {"moduleExtensions": {qnx_sdk.EXTENSION: {"general": {"generatedRepoSpecs": repos}}}}, repos
+
+
+class MetadataTest(unittest.TestCase):
+    def test_extract_deduplicate_and_preserve_aliases(self):
+        data, repos = lockfile()
+        alias = URL.replace("example", "alternate")
+        repos["score_qcc_aarch64_toolchain_pkg"]["attributes"]["urls"] = [alias]
+        self.assertEqual(qnx_sdk.archives_from_lockfile(data), [{"sha256": CHECKSUM, "urls": [URL, alias]}])
+        self.assertEqual(qnx_sdk.archives_from_lockfile(data, ["aarch64"])[0]["urls"], [alias])
+
+    def test_distinct_archives(self):
+        data, repos = lockfile()
+        repos["score_qcc_aarch64_toolchain_pkg"]["attributes"] = {
+            "urls": [URL.replace("example", "different")],
+            "sha256": "a" * 64,
+        }
+        self.assertEqual([x["sha256"] for x in qnx_sdk.archives_from_lockfile(data)], [CHECKSUM, "a" * 64])
+
+    def test_unsupported_layout(self):
+        for data in ({}, {"moduleExtensions": None}, None):
+            with self.subTest(data=data), self.assertRaises(qnx_sdk.UnsupportedMetadata):
+                qnx_sdk.archives_from_lockfile(data)
+        data, repos = lockfile()
+        repos["score_qcc_aarch64_toolchain_pkg"]["repoRuleId"] = "custom_rule"
+        with self.assertRaises(qnx_sdk.UnsupportedMetadata):
+            qnx_sdk.archives_from_lockfile(data)
+
+    def test_malformed_or_unsafe_metadata(self):
+        for replacement in (
+            {"sha256": "bad"},
+            {"sha256": None},
+            {"urls": []},
+            {"urls": URL},
+            {"urls": [URL.replace("www.qnx.com", "www.qnx.com.attacker.invalid")]},
+            {"urls": [URL.replace("www.qnx.com", "user@www.qnx.com")]},
+            {"urls": [URL.replace(FILENAME, f"../{FILENAME}")]},
+            {"urls": [URL + "?cookie=bad"]},
+            {"sha256": "a" * 64},  # Different archive, same distdir filename.
+        ):
+            with self.subTest(replacement=replacement), self.assertRaises(qnx_sdk.UnsupportedMetadata):
+                data, repos = lockfile()
+                repos["score_qcc_aarch64_toolchain_pkg"]["attributes"].update(replacement)
+                qnx_sdk.archives_from_lockfile(data)
+
+
+class RegistryTest(unittest.TestCase):
+    def test_denied_lookup_initializes_by_digest_then_tags_after_confirming_absence(self):
+        registry = qnx_sdk.Registry(Path("unused"))
+        digest = "sha256:" + "a" * 64
+        with (
+            patch.object(registry, "manifest", side_effect=[qnx_sdk.RegistryDenied("denied"), None, digest]),
+            patch.object(registry, "_upload_untagged", return_value=digest) as upload,
+            patch.object(registry, "_oras") as oras,
+        ):
+            registry.push(ARCHIVE, Path(FILENAME))
+        upload.assert_called_once()
+        oras.assert_called_once_with(["tag", f"{qnx_sdk.PACKAGE}@{digest}", f"sha256-{CHECKSUM}"])
+
+    def test_denied_lookup_never_overwrites_existing_tag(self):
+        registry = qnx_sdk.Registry(Path("unused"))
+        digest = "sha256:" + "a" * 64
+        with (
+            patch.object(registry, "manifest", side_effect=[qnx_sdk.RegistryDenied("denied"), digest, digest]),
+            patch.object(registry, "_upload_untagged", return_value=digest),
+            patch.object(registry, "_oras") as oras,
+        ):
+            registry.push(ARCHIVE, Path(FILENAME))
+        oras.assert_not_called()
+
+
+class RedirectTest(unittest.TestCase):
+    def test_qnx_download_host_redirect_is_allowed(self):
+        support_url = URL.replace("www.qnx.com", "support7.qnx.com")
+        handler = qnx_sdk.QnxRedirect()
+        redirected = handler.redirect_request(Request(URL), None, 302, "", {}, support_url)
+        self.assertEqual(redirected.full_url, support_url)
+
+    def test_redirect_to_different_archive_or_origin_is_rejected(self):
+        handler = qnx_sdk.QnxRedirect()
+        for redirect in (URL.replace("42", "43"), URL.replace("www.qnx.com", "bad.example")):
+            with self.subTest(redirect=redirect), self.assertRaises(qnx_sdk.TransferError):
+                handler.redirect_request(Request(URL), None, 302, "", {}, redirect)
+
+
+class ProvisionTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.repository = self.root / "repository"
+        self.distdir = self.root / "distdir"
+        self.distdir.mkdir()
+        self.distfile = self.distdir / FILENAME
+        self.registry = Mock()
+        self.registry.manifest.return_value = None
+
+    def provision(self, *, publish=False):
+        qnx_sdk.provision(ARCHIVE, self.repository, self.distdir, self.registry, publish=publish)
+
+    @staticmethod
+    def write_direct(_archive, path):
+        path.write_bytes(DATA)
+
+    def test_verify_archive(self):
+        self.distfile.write_bytes(DATA)
+        self.assertTrue(qnx_sdk.verify(self.distfile, CHECKSUM))
+        self.distfile.write_bytes(b"bad")
+        self.assertFalse(qnx_sdk.verify(self.distfile, CHECKSUM))
+
+    def test_verified_repository_archive_avoids_registry_read(self):
+        source = self.repository / "content_addressable/sha256" / CHECKSUM / "file"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(DATA)
+        self.provision()
+        self.registry.manifest.assert_not_called()
+        self.assertEqual(self.distfile.read_bytes(), DATA)
+
+    def test_publish_from_local_cache_on_registry_miss(self):
+        self.distfile.write_bytes(DATA)
+        with patch.object(qnx_sdk, "download_qnx") as download:
+            self.provision(publish=True)
+        download.assert_not_called()
+        self.registry.push.assert_called_once()
+
+    def test_registry_hit_avoids_qnx(self):
+        self.registry.manifest.return_value = "sha256:manifest"
+        self.registry.pull.side_effect = lambda _manifest, _checksum, path: path.write_bytes(DATA)
+        with patch.object(qnx_sdk, "download_qnx") as download:
+            self.provision()
+        download.assert_not_called()
+        self.assertEqual(self.distfile.read_bytes(), DATA)
+
+    def test_miss_auth_error_and_interrupted_pull_fall_back_to_qnx(self):
+        scenarios = [None, qnx_sdk.TransferError("unauthorized"), "sha256:manifest"]
+        for result in scenarios:
+            with self.subTest(result=result), patch.object(qnx_sdk, "download_qnx", side_effect=self.write_direct):
+                self.distfile.unlink(missing_ok=True)
+                self.registry.manifest.side_effect = result if isinstance(result, Exception) else None
+                self.registry.manifest.return_value = result
+                self.registry.pull.side_effect = qnx_sdk.TransferError("interrupted")
+                self.provision()
+                self.assertEqual(self.distfile.read_bytes(), DATA)
+
+    def test_invalid_archive_is_neither_published_nor_staged(self):
+        for publish in (True, False):
+            with patch.object(qnx_sdk, "download_qnx", side_effect=lambda _, path: path.write_bytes(b"invalid")):
+                with self.assertRaises(qnx_sdk.TransferError):
+                    self.provision(publish=publish)
+        self.registry.push.assert_not_called()
+        self.assertFalse(self.distfile.exists())
+
+    def test_failed_publication_followed_by_successful_direct_download(self):
+        self.registry.push.side_effect = qnx_sdk.TransferError("upload failed")
+        with patch.object(qnx_sdk, "download_qnx", side_effect=self.write_direct):
+            with self.assertRaises(qnx_sdk.TransferError):
+                self.provision(publish=True)
+            self.provision()
+        self.assertEqual(self.distfile.read_bytes(), DATA)
+
+    def test_second_serialized_publisher_rechecks_registry(self):
+        self.registry.push.side_effect = lambda *_: setattr(self.registry.manifest, "return_value", "sha256:manifest")
+        with patch.object(qnx_sdk, "download_qnx", side_effect=self.write_direct) as download:
+            self.provision(publish=True)
+            self.provision(publish=True)
+        download.assert_called_once()
+        self.registry.push.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

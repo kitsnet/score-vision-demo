@@ -1,5 +1,12 @@
 # Verification status
 
+
+## Private QNX provisioning and Bazel caching
+
+The CI provisioning utility deduplicated the current lockfile's QNX entries and verified and staged the existing 923,703,816-byte SDK archive from a local Bazel repository cache. The unit tests cover metadata, archive validation, fallback, publisher rechecks and maintenance decisions. The introductory hosted candidate passed all four Linux checks and the five uncached QNX x86_64 KVM integration targets over genuine LoLa. That run used Bazel's authentication fallback, which exposed the QNX Download Center redirect to `support7.qnx.com`. The updated provisioner accepts that QNX origin for the same archive path. The local QNX AArch64 cross-build passed, including the Logging client and DataRouter. [Hosted Linux baseline](https://github.com/kitsnet/score-vision-demo/actions/runs/47078728455) · [Hosted QNX baseline](https://github.com/kitsnet/score-vision-demo/actions/runs/47078728422)
+
+Initial GHCR publication, a cross-architecture GHCR read and fresh-runner cache performance measurements require the trusted workflows on `main`. [Post-merge verification commands](ci-caching.md#rollout-measurements-and-troubleshooting)
+
 ## Application logging and DataRouter
 
 On Linux x86_64, native and Docker standalone SIGKILL/restart passed over genuine LoLa. Docker Lifecycle passed crash recovery, initialization failure, bounded recovery and Alive Supervision. In the crash scenario the non-root DataRouter sent decoded verbose DLTv1 records from all four vision apps to the multicast listener in the container. Those records included a replacement estimator's READY. The pinned Baselibs console-recorder unit target passed with the single-write record change. The Linux Docker Lifecycle test took 109.2 seconds including all three scenarios.

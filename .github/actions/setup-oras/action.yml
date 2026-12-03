@@ -1,0 +1,18 @@
+name: Install pinned ORAS
+description: Install the verified Linux x86_64 ORAS release on the runner
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        directory=$(mktemp -d)
+        trap 'rm -rf "$directory"' EXIT
+        curl --fail --silent --show-error --location --retry 2 --max-time 60 \
+          -o "$directory/oras.tar.gz" \
+          https://github.com/oras-project/oras/releases/download/v1.3.4/oras_1.3.4_linux_amd64.tar.gz
+        printf '%s  %s\n' f27adb935022d94df8dc77719c322dda592c78a0d57a6f7dcdd8d900b248c454 \
+          "$directory/oras.tar.gz" | sha256sum --check
+        mkdir -p "$RUNNER_TEMP/oras-bin"
+        tar -xzf "$directory/oras.tar.gz" -C "$RUNNER_TEMP/oras-bin" oras
+        echo "$RUNNER_TEMP/oras-bin" >> "$GITHUB_PATH"

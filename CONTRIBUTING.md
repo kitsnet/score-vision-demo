@@ -49,13 +49,13 @@ The **Record the build commit** step prints the exact checked-out SHA. Use that 
 
 ## Credentials and trust
 
-Write access to the repository is part of the CI trust boundary. Internal PR workflow definitions come from the PR merge commit. Restrict write access to people trusted with the QNX credentials and status gate. Keep fork PR workflows read-only and keep secret forwarding to fork PR workflows disabled in the repository and organization Actions settings.
+Write access to the repository is part of the CI trust boundary. Internal Linux workflow definitions come from the PR merge commit. Internal QNX validation uses the base-branch workflow and executes the pinned candidate only in the build job. Restrict write access to people trusted with the QNX credentials and status gate. Keep fork PR workflows read-only and keep secret forwarding to fork PR workflows disabled in the repository and organization Actions settings.
 
 To run Linux CI for fork PRs while the repository is private, enable **Run workflows from fork pull requests** in **Settings → Actions → General** where supported. Leave **Send write tokens to workflows from pull requests** and **Send secrets and variables to workflows from pull requests** disabled. For public forks, GitHub may require an initial Actions approval depending on the repository policy. [GitHub fork workflow settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#enabling-workflows-for-forks-of-private-repositories)
 
 Dispatching a fork PR for QNX means the maintainer trusts the exact revision to run with licensed resources and download credentials. Review the full change. Bazel repository and build rules, test scripts, compiler wrappers, and dependencies can all run commands or read the execution environment. Reviewing workflow YAML alone is insufficient. Environment approval controls when a job receives secrets and provides no runtime isolation.
 
-Keep the three QNX credentials in the `ci` Actions environment only.
+Keep the compiler license in the `ci` Actions environment. Configure myQNX download credentials in `ci` and in the main-restricted `sdk-publish` environment if you enable a separate publisher environment.
 
 | Secret | Value |
 | --- | --- |
@@ -63,7 +63,7 @@ Keep the three QNX credentials in the `ci` Actions environment only.
 | `SCORE_QNX_USER` | myQNX SDK download account |
 | `SCORE_QNX_PASSWORD` | myQNX SDK download password |
 
-The mandatory x86_64 build and test job and the manual AArch64 build job use that environment. The pinned setup action provisions the license and authentication immediately before the licensed Bazel work. Both jobs use the same credential helper for the pinned SDK download. The shared resolver uses a read-only token and runs without a checkout. The AArch64 workflow is dispatched from main, so its workflow definition and resolver come from the maintainer-controlled dispatch commit. Keep license files, credentials, the SDK archive, and proprietary build contents out of logs, artifacts and Actions caches. [QNX test configuration](docs/testing.md#github-actions-qnx-ci)
+The mandatory x86_64 build and test job and the manual AArch64 build job use that environment. The pinned setup action provisions the license and authentication immediately before the licensed Bazel work. Both jobs use the same credential helper for the pinned SDK download. The shared resolver uses a read-only token and runs without a checkout. The AArch64 workflow is dispatched from main, so its workflow definition and resolver come from the maintainer-controlled dispatch commit. Keep license files and credentials out of the registry, logs, artifacts and caches. The private GHCR package holds checksum-addressed SDK archives. Only trusted main maintenance publishes Bazel snapshots. [SDK provisioning and cache policy](docs/ci-caching.md)
 
 For a public repository, consider selected deployment refs `main` and `refs/pull/*/merge` for `ci` where supported. The latter is needed for automatic internal PR runs and also matches fork merge refs, so GitHub's fork secret restriction remains essential. Required environment reviewers can add a checkpoint, but they would also hold internal QNX runs for approval. Keep reviewers optional while internal validation must run automatically, and keep the maintainer review before a manual fork dispatch. [GitHub environment rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags)
 

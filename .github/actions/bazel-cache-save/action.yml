@@ -1,0 +1,111 @@
+name: Publish Bazel caches
+description: Upload bounded snapshots and remove superseded snapshots from main after verification
+inputs:
+  prefix:
+    description: Cache family prefix from Bazel setup
+    required: true
+  configuration:
+    description: Logical Bazel cache family
+    required: true
+  token:
+    description: Token with Actions write access for removing superseded snapshots
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Measure and prepare caches for publication
+      id: prepare
+      shell: bash
+      env:
+        CONFIGURATION: ${{ inputs.configuration }}
+      run: |
+        set -euo pipefail
+        [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]
+        repository="$HOME/.cache/bazel/repository_cache"
+        disk="$HOME/.cache/bazel/disk_cache"
+        # Bazel's GC runs in the background. Give it a bounded idle window,
+        # then shut the server down before measuring or archiving either cache.
+        sleep 15
+        bazel shutdown
+        rm -rf "$disk/gc" "$disk/tmp"
+
+        if [[ "$CONFIGURATION" == qnx-* ]]; then
+          if checksums=$(python3 .github/ci/qnx_sdk.py checksums MODULE.bazel.lock); then
+            while IFS= read -r checksum; do
+              rm -rf "$repository/content_addressable/sha256/$checksum"
+            done <<< "$checksums"
+          else
+            echo "::warning::Skipping QNX repository cache publication because the SDK archives could not be identified."
+            repository=''
+          fi
+        fi
+
+        measure() {
+          local kind="$1" directory="$2" limit="$3" size
+          if [[ ! -d "$directory" ]]; then return 0; fi
+          size=$(du --apparent-size --block-size=1 -s "$directory" | cut -f1)
+          printf '%s cache size: %s bytes\n' "$kind" "$size"
+          printf '%s cache size: %s bytes\n\n' "$kind" "$size" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$size" -gt "$limit" ]]; then
+            echo "::warning::$kind cache exceeds its publication budget. Keeping the previous snapshot."
+          elif [[ -n $(find "$directory" -type f -print -quit) ]]; then
+            echo "$kind=true" >> "$GITHUB_OUTPUT"
+          fi
+        }
+
+        if [[ -d "$repository" ]]; then
+          python3 .github/ci/prune_repository_cache.py "$repository" 640000000
+        fi
+        measure repository "$repository" 650000000
+        measure disk "$disk" 2100000000
+    - name: Save Bazel repository cache
+      id: repository
+      if: steps.prepare.outputs.repository == 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      continue-on-error: true
+      with:
+        path: ~/.cache/bazel/repository_cache
+        key: ${{ inputs.prefix }}-repository-${{ github.run_id }}-${{ github.run_attempt }}
+    - name: Save Bazel disk cache
+      id: disk
+      if: steps.prepare.outputs.disk == 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      continue-on-error: true
+      with:
+        path: ~/.cache/bazel/disk_cache
+        key: ${{ inputs.prefix }}-disk-${{ github.run_id }}-${{ github.run_attempt }}
+    - name: Confirm replacement snapshots before removing previous ones
+      if: steps.repository.outcome == 'success' || steps.disk.outcome == 'success'
+      shell: bash
+      continue-on-error: true
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PREFIX: ${{ inputs.prefix }}
+        REPOSITORY_OUTCOME: ${{ steps.repository.outcome }}
+        DISK_OUTCOME: ${{ steps.disk.outcome }}
+      run: |
+        set -euo pipefail
+        cleanup() {
+          local prefix="$PREFIX-$1-" key records bytes stale
+          key="$prefix$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          records=$(gh api --paginate --slurp --method GET "repos/$GITHUB_REPOSITORY/actions/caches" \
+            -f ref=refs/heads/main -f key="$prefix" -F per_page=100)
+          bytes=$(jq -r --arg key "$key" \
+            '[.[].actions_caches[] | select(.ref == "refs/heads/main" and .key == $key)] | first | .size_in_bytes // empty' \
+            <<< "$records")
+          if [[ -z "$bytes" || "$bytes" -eq 0 ]]; then
+            echo "::warning::The $1 cache upload is not visible on main. Keeping the previous snapshot."
+            return
+          fi
+          printf 'Compressed %s cache upload: %s bytes\n\n' "$1" "$bytes" >> "$GITHUB_STEP_SUMMARY"
+          stale=$(jq -r --arg prefix "$prefix" --arg key "$key" '
+            .[].actions_caches[]
+            | select(.ref == "refs/heads/main" and (.key | startswith($prefix)) and .key != $key)
+            | .id' <<< "$records")
+          for id in $stale; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" --silent
+          done
+        }
+
+        if [[ "$REPOSITORY_OUTCOME" == success ]]; then cleanup repository; fi
+        if [[ "$DISK_OUTCOME" == success ]]; then cleanup disk; fi

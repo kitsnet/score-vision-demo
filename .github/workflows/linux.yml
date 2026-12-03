@@ -16,105 +16,76 @@ jobs:
   matcher-and-format:
     name: Matcher and formatting
     runs-on: ubuntu-24.04
+    cache-mode: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.id == github.event.repository.id) && 'read' || 'none' }}
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Free disk space for Bazel toolchains
-        run: |
-          for path in /usr/share/dotnet /opt/ghc \
-            /usr/local/share/powershell /usr/local/share/chromium \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
-            if [[ -d "$path" ]]; then
-              sudo rm -rf "$path"
-            fi
-          done
-          sudo apt-get clean
-          df -h /
-      - name: Set up Bazel
-        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
+      - name: Set up Bazel and restore eligible caches
+        uses: ./.github/actions/bazel-setup
+        with:
+          configuration: linux-x86_64
+          access: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.id == github.event.repository.id) && 'read' || 'none' }}
       - name: Run matcher and manifest unit tests
         run: >-
           bazel test --lockfile_mode=error --test_output=errors
           //apps/pose_viewer:matcher_test //deploy/lifecycle:manifest_test
+      - name: Verify CI provisioning and cache policy
+        run: python3 -m unittest discover -s .github/ci -p "test_*.py"
       - name: Check C++, Python, and Starlark formatting
         run: bazel test --lockfile_mode=error --test_output=errors //:format.check
 
   application-build:
     name: Build all applications
     runs-on: ubuntu-24.04
+    cache-mode: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.id == github.event.repository.id) && 'read' || 'none' }}
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Free disk space for Bazel toolchains
-        run: |
-          for path in /usr/share/dotnet /opt/ghc \
-            /usr/local/share/powershell /usr/local/share/chromium \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
-            if [[ -d "$path" ]]; then
-              sudo rm -rf "$path"
-            fi
-          done
-          sudo apt-get clean
-          df -h /
-      - name: Set up Bazel
-        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
+      - name: Set up Bazel and restore eligible caches
+        uses: ./.github/actions/bazel-setup
+        with:
+          configuration: linux-x86_64
+          access: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.id == github.event.repository.id) && 'read' || 'none' }}
       - name: Build the vision apps and Logging verification targets
-        run: >-
-          bazel build --lockfile_mode=error --config=host --config=logging
-          //apps/camera_provider //apps/pose_estimator //apps/pose_viewer //apps/vision_state_manager
-          //tests/logging
+        run: bash .github/ci/build.sh linux-applications
 
   standalone-lola-restart:
     name: Standalone LoLa restart
     runs-on: ubuntu-24.04
+    cache-mode: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.id == github.event.repository.id) && 'read' || 'none' }}
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Free disk space for Bazel toolchains
-        run: |
-          for path in /usr/share/dotnet /opt/ghc \
-            /usr/local/share/powershell /usr/local/share/chromium \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
-            if [[ -d "$path" ]]; then
-              sudo rm -rf "$path"
-            fi
-          done
-          sudo apt-get clean
-          df -h /
-      - name: Set up Bazel
-        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
+      - name: Set up Bazel and restore eligible caches
+        uses: ./.github/actions/bazel-setup
+        with:
+          configuration: linux-x86_64
+          access: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.id == github.event.repository.id) && 'read' || 'none' }}
       - name: Run provider SIGKILL and LoLa reconnection test
         run: bazel test --lockfile_mode=error --config=host --test_output=errors //tests:native_restart
 
   lifecycle-managed-recovery:
     name: Lifecycle managed recovery
     runs-on: ubuntu-24.04
+    cache-mode: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.id == github.event.repository.id) && 'read' || 'none' }}
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Free disk space for Bazel toolchains
-        run: |
-          for path in /usr/share/dotnet /opt/ghc \
-            /usr/local/share/powershell /usr/local/share/chromium \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/vcpkg; do
-            if [[ -d "$path" ]]; then
-              sudo rm -rf "$path"
-            fi
-          done
-          sudo apt-get clean
-          df -h /
-      - name: Set up Bazel
-        uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
+      - name: Set up Bazel and restore eligible caches
+        uses: ./.github/actions/bazel-setup
+        with:
+          configuration: linux-x86_64
+          access: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event.pull_request.head.repo.id == github.event.repository.id) && 'read' || 'none' }}
       - name: Build lifecycle bundle
-        run: bazel build --lockfile_mode=error --config=host --define=vision_logging=remote-diagnostic //deploy/lifecycle:bundle
+        run: bash .github/ci/build.sh linux-lifecycle
       - name: Verify managed identities and lifecycle recovery
         run: sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar
       - name: Verify Alive Supervision and bounded stall recovery

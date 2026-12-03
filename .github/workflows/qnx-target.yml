@@ -19,6 +19,8 @@ on:
         value: ${{ jobs.resolve.outputs.head }}
       base:
         value: ${{ jobs.resolve.outputs.base }}
+      external:
+        value: ${{ jobs.resolve.outputs.external }}
       commit:
         value: ${{ jobs.resolve.outputs.commit }}
 
@@ -38,6 +40,7 @@ jobs:
       head: ${{ steps.target.outputs.head }}
       base: ${{ steps.target.outputs.base }}
       commit: ${{ steps.target.outputs.commit }}
+      external: ${{ steps.target.outputs.external }}
     steps:
       - name: Verify the PR and pin its test merge commit
         id: target
@@ -54,6 +57,7 @@ jobs:
             exit 1
           }
 
+          external=false
           case "$GITHUB_EVENT_NAME" in
             workflow_dispatch)
               [[ "$GITHUB_REF" == refs/heads/main ]] || fail "Dispatch this QNX workflow from main."
@@ -64,7 +68,7 @@ jobs:
               mode=validate
               ;;
             pull_request) mode=validate ;;
-            pull_request_target) mode=await-review ;;
+            pull_request_target) mode=validate ;;
             *) fail "Unsupported QNX workflow event." ;;
           esac
 
@@ -82,13 +86,14 @@ jobs:
             [[ $(jq -r '.head.sha' <<< "$pr") == "$HEAD_SHA" ]] ||
               fail "The PR head changed. Review the current head SHA before validating again."
             head_repo=$(jq -r '.head.repo.id' <<< "$pr")
+            [[ "$head_repo" != null ]] || fail "The PR head repository is unavailable."
+            if [[ "$head_repo" != "$GITHUB_REPOSITORY_ID" ]]; then external=true; fi
             if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
               [[ "$head_repo" == "$GITHUB_REPOSITORY_ID" ]] || fail "Automatic QNX validation requires an internal PR."
-            elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ALLOW_INTERNAL_DISPATCH" == true ]]; then
-              [[ "$head_repo" != null ]] || fail "The PR head repository is unavailable."
-            else
-              [[ "$head_repo" != null && "$head_repo" != "$GITHUB_REPOSITORY_ID" ]] ||
-                fail "This validation path requires a PR from a fork."
+            elif [[ "$GITHUB_EVENT_NAME" == pull_request_target && "$external" == true ]]; then
+              mode=await-review
+            elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ALLOW_INTERNAL_DISPATCH" != true ]]; then
+              [[ "$external" == true ]] || fail "This validation path requires a PR from a fork."
             fi
 
             mergeable=$(jq -r '.mergeable' <<< "$pr")
@@ -103,8 +108,18 @@ jobs:
                   if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_SHA" != "$merge" ]]; then
                     fail "The PR event's merge commit was superseded. Run CI for the current PR revision."
                   fi
-                  printf 'mode=%s\npr_number=%s\nhead=%s\nbase=%s\ncommit=%s\n' \
-                    "$mode" "$PR_NUMBER" "$HEAD_SHA" "$base" "$merge" >> "$GITHUB_OUTPUT"
+                  if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+                    # Bootstrap the introductory PR with read-only package access.
+                    # Once main contains the publisher, the base workflow owns QNX validation.
+                    active=$(gh api --method GET "$repo/contents/.github/workflows" -f ref="$base" \
+                      --jq 'any(.[]; .name == "qnx-sdp.yml")')
+                    if [[ "$active" == true ]]; then
+                      echo "The main-branch workflow handles this internal QNX validation."
+                      exit 0
+                    fi
+                  fi
+                  printf 'mode=%s\npr_number=%s\nhead=%s\nbase=%s\ncommit=%s\nexternal=%s\n' \
+                    "$mode" "$PR_NUMBER" "$HEAD_SHA" "$base" "$merge" "$external" >> "$GITHUB_OUTPUT"
                   printf 'PR #%s merge candidate %s (main %s, head %s)\n' "$PR_NUMBER" "$merge" "$base" "$HEAD_SHA"
                   exit 0
                 fi

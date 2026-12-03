@@ -94,6 +94,7 @@ jobs:
           qnx-credential-helper: third_party/qnx_credential_helper.py
           # QNX Everywhere client licenses do not use a floating license server.
       - name: Stage the QNX SDK
+        continue-on-error: true
         env:
           SCORE_QNX_USER: ${{ secrets.SCORE_QNX_USER }}
           SCORE_QNX_PASSWORD: ${{ secrets.SCORE_QNX_PASSWORD }}

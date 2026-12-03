@@ -1,6 +1,10 @@
 import copy
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+from io import StringIO
+import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from urllib.request import Request
@@ -66,6 +70,66 @@ class MetadataTest(unittest.TestCase):
 
 
 class RegistryTest(unittest.TestCase):
+    def test_digest_copy_uses_destination_registry_config(self):
+        config = Path("isolated-registry.json")
+        registry = qnx_sdk.Registry(config)
+        digest = "sha256:" + "a" * 64
+        results = [
+            subprocess.CompletedProcess([], 0, stdout=""),
+            subprocess.CompletedProcess([], 0, stdout=json.dumps({"digest": digest})),
+            subprocess.CompletedProcess([], 0, stdout=""),
+        ]
+        with tempfile.TemporaryDirectory() as temp, patch.object(subprocess, "run", side_effect=results) as run:
+            path = Path(temp) / FILENAME
+            self.assertEqual(registry._upload_untagged(path, path.name, "annotation"), digest)
+
+        push, fetch, copy = (call.args[0] for call in run.call_args_list)
+        self.assertEqual(push[-2:], ["--registry-config", str(config)])
+        self.assertEqual(fetch[-2:], ["--registry-config", str(config)])
+        layout = push[-4].removesuffix(":sdk")
+        self.assertEqual(
+            copy,
+            [
+                "oras",
+                "cp",
+                "--from-oci-layout",
+                f"{layout}@{digest}",
+                qnx_sdk.PACKAGE,
+                "--to-registry-config",
+                str(config),
+            ],
+        )
+
+    def test_oras_diagnostics_omit_credentials_and_response_text(self):
+        registry = qnx_sdk.Registry(Path("unused"))
+        target = f"{qnx_sdk.PACKAGE}:sha256-{CHECKSUM}"
+        cases = (
+            ("Error: unknown flag: --registry-config\n", qnx_sdk.TransferError, "unknown flag: --registry-config"),
+            (
+                f'Error response from registry: HEAD "https://user:test-secret@{target}?token=test-secret"'
+                ": response status code 403: test-secret\nAuthorization: Bearer test-secret",
+                qnx_sdk.RegistryDenied,
+                "registry access denied (HTTP 403)",
+            ),
+            ("Error: connection refused on https://test-secret.example/", qnx_sdk.TransferError, "connection refused"),
+            ("Error: response status code 503: access denied for test-secret", qnx_sdk.TransferError, "HTTP 503"),
+        )
+        for stderr, error_type, diagnostic in cases:
+            result = subprocess.CompletedProcess([], 1, stderr=stderr)
+            with self.subTest(diagnostic=diagnostic), patch.object(subprocess, "run", return_value=result):
+                with self.assertRaises(error_type) as caught:
+                    registry._oras(["manifest", "fetch", "--descriptor", target], missing_ok=True)
+                self.assertEqual(str(caught.exception), f"ORAS manifest failed (exit 1): {diagnostic}")
+
+    def test_oras_definitive_missing_tag(self):
+        registry = qnx_sdk.Registry(Path("unused"))
+        # A checksum can contain 403 without the registry having returned HTTP 403.
+        checksum = "403" + "0" * 61
+        target = f"{qnx_sdk.PACKAGE}:sha256-{checksum}"
+        result = subprocess.CompletedProcess([], 1, stderr=f'Error: failed to find "{target}": {target}: not found\n')
+        with patch.object(subprocess, "run", return_value=result):
+            self.assertIsNone(registry._oras(["manifest", "fetch", "--descriptor", target], missing_ok=True))
+
     def test_denied_lookup_initializes_by_digest_then_tags_after_confirming_absence(self):
         registry = qnx_sdk.Registry(Path("unused"))
         digest = "sha256:" + "a" * 64
@@ -144,6 +208,13 @@ class ProvisionTest(unittest.TestCase):
         download.assert_not_called()
         self.registry.push.assert_called_once()
 
+    def test_authenticated_denial_still_attempts_publication(self):
+        self.distfile.write_bytes(DATA)
+        self.registry.manifest.side_effect = qnx_sdk.RegistryDenied("access denied")
+        self.registry.authenticated = True
+        self.provision(publish=True)
+        self.registry.push.assert_called_once()
+
     def test_registry_hit_avoids_qnx(self):
         self.registry.manifest.return_value = "sha256:manifest"
         self.registry.pull.side_effect = lambda _manifest, _checksum, path: path.write_bytes(DATA)
@@ -179,6 +250,19 @@ class ProvisionTest(unittest.TestCase):
             self.provision()
         self.assertEqual(self.distfile.read_bytes(), DATA)
 
+    def test_publisher_reports_failed_lookup_without_downloading(self):
+        for failure, authenticated in (
+            (qnx_sdk.TransferError("registry unavailable"), True),
+            (qnx_sdk.RegistryDenied("login denied"), False),
+        ):
+            with self.subTest(failure=failure), patch.object(qnx_sdk, "download_qnx") as download:
+                self.registry.manifest.side_effect = failure
+                self.registry.authenticated = authenticated
+                with self.assertRaises(type(failure)):
+                    self.provision(publish=True)
+                download.assert_not_called()
+        self.registry.push.assert_not_called()
+
     def test_second_serialized_publisher_rechecks_registry(self):
         self.registry.push.side_effect = lambda *_: setattr(self.registry.manifest, "return_value", "sha256:manifest")
         with patch.object(qnx_sdk, "download_qnx", side_effect=self.write_direct) as download:
@@ -186,6 +270,27 @@ class ProvisionTest(unittest.TestCase):
             self.provision(publish=True)
         download.assert_called_once()
         self.registry.push.assert_called_once()
+
+
+class CommandTest(unittest.TestCase):
+    def test_publish_failure_is_fatal_and_stage_failure_is_nonfatal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "MODULE.bazel.lock"
+            path.write_text(json.dumps(lockfile()[0]))
+            for command, expected in (("publish", 1), ("stage", None)):
+                argv = ["qnx_sdk.py", command, str(path), "--checksum", CHECKSUM, "--distdir", temp]
+                with (
+                    self.subTest(command=command),
+                    patch("sys.argv", argv),
+                    patch.object(qnx_sdk, "provision", side_effect=qnx_sdk.TransferError("transfer failed")),
+                    redirect_stderr(StringIO()) as stderr,
+                    redirect_stdout(StringIO()) as stdout,
+                ):
+                    self.assertEqual(qnx_sdk.main(), expected)
+                    if command == "publish":
+                        self.assertIn("::error::SDK publication failed (transfer failed)", stderr.getvalue())
+                    else:
+                        self.assertIn("Bazel authenticated download remains available", stdout.getvalue())
 
 
 if __name__ == "__main__":

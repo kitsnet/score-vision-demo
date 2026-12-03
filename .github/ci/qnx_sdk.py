@@ -116,23 +116,64 @@ class Registry:
         self.authenticated = False
 
     def _oras(self, args, *, cwd=None, token=None, timeout=600, missing_ok=False):
-        result = subprocess.run(
-            ["oras", *args, "--registry-config", str(self.config)],
-            cwd=cwd,
-            input=token,
-            text=True,
-            capture_output=True,
-            timeout=timeout,
-            check=False,
-        )
+        # Copies here read a local OCI layout and authenticate only at the destination.
+        config_flag = "--to-registry-config" if args[0] == "cp" else "--registry-config"
+        try:
+            result = subprocess.run(
+                ["oras", *args, config_flag, str(self.config)],
+                cwd=cwd,
+                input=token,
+                text=True,
+                capture_output=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise TransferError(f"ORAS {args[0]} timed out after {timeout}s") from exc
         if result.returncode:
             diagnostic = result.stderr.lower()
-            if "unauthorized" in diagnostic or "denied" in diagnostic or "403" in diagnostic:
-                raise RegistryDenied("registry access denied")
-            missing_codes = ("manifest unknown", "manifest_unknown", "name unknown", "name_unknown", ": not found")
-            if missing_ok and any(code in diagnostic for code in missing_codes):
+            status_match = re.search(
+                r"\b(?:response status code|unexpected status(?: code)?)\s*:?\s*([45][0-9]{2})\b", diagnostic
+            )
+            status = status_match[1] if status_match else None
+            auth_errors = (
+                "unauthorized",
+                "access denied",
+                "denied:",
+                "authentication required",
+                "basic credential not found",
+            )
+            missing_codes = (
+                "manifest unknown",
+                "manifest_unknown",
+                "name unknown",
+                "name_unknown",
+                f"{args[-1].lower()}: not found",
+            )
+            failure = f"ORAS {args[0]} failed (exit {result.returncode})"
+            # Report diagnostic categories without forwarding URLs, headers or registry response bodies.
+            if status in {"401", "403"} or (status is None and any(reason in diagnostic for reason in auth_errors)):
+                detail = f" (HTTP {status})" if status else ""
+                raise RegistryDenied(f"{failure}: registry access denied{detail}")
+            if missing_ok and status in {None, "404"} and any(code in diagnostic for code in missing_codes):
                 return None
-            raise TransferError(f"ORAS {args[0]} failed (exit {result.returncode})")
+            if status:
+                raise TransferError(f"{failure}: HTTP {status}")
+            if diagnostic.partition("\n")[0].strip() == f"error: unknown flag: {config_flag}":
+                raise TransferError(f"{failure}: unknown flag: {config_flag}")
+            for reason in (
+                "connection refused",
+                "connection reset",
+                "no such host",
+                "i/o timeout",
+                "context deadline exceeded",
+                "certificate signed by unknown authority",
+                "no such file or directory",
+                "invalid reference",
+            ):
+                if reason in diagnostic:
+                    raise TransferError(f"{failure}: {reason}")
+            raise TransferError(failure)
         return result.stdout
 
     def login(self):
@@ -144,7 +185,7 @@ class Registry:
             lambda: self._oras(
                 ["login", "ghcr.io", "--username", username, "--password-stdin"], token=token, timeout=30
             ),
-            (TransferError, OSError, subprocess.TimeoutExpired),
+            (TransferError, OSError),
         )
         self.authenticated = True
 
@@ -170,7 +211,7 @@ class Registry:
         return retry(
             "GHCR manifest lookup",
             lookup,
-            (TransferError, OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError),
+            (TransferError, OSError, ValueError, KeyError, TypeError),
         )
 
     def pull(self, manifest, checksum, destination):
@@ -182,7 +223,7 @@ class Registry:
             if not verify(destination, checksum):
                 raise TransferError("downloaded GHCR archive has the wrong checksum")
 
-        retry(f"GHCR SDK transfer ({manifest})", fetch, (TransferError, OSError, subprocess.TimeoutExpired))
+        retry(f"GHCR SDK transfer ({manifest})", fetch, (TransferError, OSError))
 
     def _upload_untagged(self, path, layer, annotation):
         # GHCR can deny a pull before the first package version exists. A
@@ -230,7 +271,7 @@ class Registry:
             if self.manifest(checksum) is None:
                 raise TransferError("published SDK manifest is not visible")
 
-        retry("GHCR SDK publication", publish, (TransferError, OSError, subprocess.TimeoutExpired))
+        retry("GHCR SDK publication", publish, (TransferError, OSError))
 
 
 class QnxRedirect(request.HTTPRedirectHandler):
@@ -296,6 +337,8 @@ def stage_archive(source, destination):
 
 
 def provision(archive, repository_cache, distdir, registry, *, publish=False):
+    if publish and registry is None:
+        raise TransferError("registry credentials unavailable")
     checksum = archive["sha256"]
     names = archive_names(archive)
     source = local_archive(archive, repository_cache, distdir)
@@ -304,11 +347,9 @@ def provision(archive, repository_cache, distdir, registry, *, publish=False):
             stage_archive(source, distdir / name)
         return
     manifest = None
-    registry_missing = False
     if registry:
         try:
             manifest = registry.manifest(checksum)
-            registry_missing = manifest is None
             if manifest:
                 print(f"GHCR SDK manifest: {manifest}", flush=True)
                 if publish:
@@ -316,15 +357,16 @@ def provision(archive, repository_cache, distdir, registry, *, publish=False):
             else:
                 print(f"GHCR SDK tag missing: sha256-{checksum}", flush=True)
         except RegistryDenied as exc:
-            if publish and registry.authenticated:
-                registry_missing = True
-                print("GHCR lookup denied; will attempt digest-only package initialization.", flush=True)
+            if publish:
+                if not registry.authenticated:
+                    raise
+                print(f"{exc}. Attempting digest-only package initialization.", flush=True)
             else:
                 print(f"::warning::{exc}", flush=True)
         except TransferError as exc:
+            if publish:
+                raise
             print(f"::warning::{exc}", flush=True)
-    if publish and not registry_missing:
-        return
 
     with tempfile.TemporaryDirectory(dir=distdir) as temp:
         incoming = Path(temp) / names[0]
@@ -376,8 +418,12 @@ def main():
             print(item["sha256"])
         return
 
-    if args.command == "publish":
+    publish = args.command == "publish"
+    if publish:
         archives = [item for item in archives if item["sha256"] == args.checksum]
+        if not archives:
+            print("::error::No supported QNX SDK archive matches the requested checksum.", file=sys.stderr)
+            return 1
     if not archives:
         return
 
@@ -386,8 +432,11 @@ def main():
         registry = Registry(Path(temp) / "registry.json") if os.environ.get("GHCR_TOKEN") else None
         for archive in archives:
             try:
-                provision(archive, args.repository_cache, args.distdir, registry, publish=args.command == "publish")
+                provision(archive, args.repository_cache, args.distdir, registry, publish=publish)
             except (OSError, TransferError) as exc:
+                if publish:
+                    print(f"::error::SDK publication failed ({exc}).", file=sys.stderr)
+                    return 1
                 print(
                     f"::warning::SDK provisioning failed ({exc}). Bazel authenticated download remains available.",
                     flush=True,
@@ -395,4 +444,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

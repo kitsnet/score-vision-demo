@@ -18,12 +18,14 @@ case "$1" in
     ;;
   qnx-x86_64|qnx-x86_64-runtime)
     verb=build
+    config=qnx-x86_64
     test_flags=()
     if [[ "$1" == qnx-x86_64-runtime ]]; then
       verb=test
+      config=itf-qnx-x86_64
       test_flags=(--local_test_jobs=1 --nocache_test_results --test_output=all)
     fi
-    time bazel "$verb" --lockfile_mode=error --config=itf-qnx-x86_64 --config=logging \
+    time bazel "$verb" --lockfile_mode=error --config="$config" --config=logging \
       --define=vision_logging=remote-diagnostic --distdir="${RUNNER_TEMP}/qnx-distdir" "${test_flags[@]}" \
       //tests/qnx:restart //tests/qnx:lifecycle //tests/qnx:lifecycle_init_failure \
       //tests/qnx:deployment //tests/qnx:supervision //tests/logging

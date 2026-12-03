@@ -32,6 +32,10 @@ class TransferError(RuntimeError):
     pass
 
 
+class RegistryDenied(TransferError):
+    pass
+
+
 def archives_from_lockfile(lockfile, architectures=ARCHITECTURES):
     """Return one archive per hash and retain all trusted URLs and filenames."""
     archives = {}
@@ -97,6 +101,8 @@ def retry(label, operation, exceptions=(TransferError,)):
             result = operation()
             print(f"{label}: {time.monotonic() - start:.1f}s", flush=True)
             return result
+        except RegistryDenied:
+            raise
         except exceptions as exc:
             if attempt == 3:
                 raise TransferError(f"{label} failed after {attempt} attempts: {exc}") from exc
@@ -122,7 +128,7 @@ class Registry:
         if result.returncode:
             diagnostic = result.stderr.lower()
             if "unauthorized" in diagnostic or "denied" in diagnostic or "403" in diagnostic:
-                raise TransferError("registry access denied")
+                raise RegistryDenied("registry access denied")
             missing_codes = ("manifest unknown", "manifest_unknown", "name unknown", "name_unknown", ": not found")
             if missing_ok and any(code in diagnostic for code in missing_codes):
                 return None
@@ -178,24 +184,49 @@ class Registry:
 
         retry(f"GHCR SDK transfer ({manifest})", fetch, (TransferError, OSError, subprocess.TimeoutExpired))
 
+    def _upload_untagged(self, path, layer, annotation):
+        # GHCR can deny a pull before the first package version exists. A
+        # digest-only copy can initialize the package without changing any tag.
+        with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+            layout = Path(temp) / "sdk"
+            self._oras(
+                [
+                    "push",
+                    "--oci-layout",
+                    "--artifact-type",
+                    MEDIA_TYPE,
+                    "--annotation",
+                    annotation,
+                    f"{layout}:sdk",
+                    layer,
+                ],
+                cwd=path.parent,
+            )
+            descriptor = json.loads(self._oras(["manifest", "fetch", "--oci-layout", "--descriptor", f"{layout}:sdk"]))
+            digest = descriptor["digest"]
+            self._oras(["cp", "--from-oci-layout", f"{layout}@{digest}", PACKAGE])
+            return digest
+
     def push(self, archive, path):
         checksum = archive["sha256"]
+        tag = f"sha256-{checksum}"
+        layer = f"{path.name}:{MEDIA_TYPE}"
+        annotation = "org.opencontainers.image.source=https://github.com/kitsnet/score-vision-demo"
 
         def publish():
             # Recheck on retries in case a previous request committed its manifest.
-            if self.manifest(checksum) is None:
-                self._oras(
-                    [
-                        "push",
-                        "--artifact-type",
-                        MEDIA_TYPE,
-                        "--annotation",
-                        "org.opencontainers.image.source=https://github.com/kitsnet/score-vision-demo",
-                        f"{PACKAGE}:sha256-{checksum}",
-                        f"{path.name}:{MEDIA_TYPE}",
-                    ],
-                    cwd=path.parent,
-                )
+            try:
+                current = self.manifest(checksum)
+            except RegistryDenied:
+                digest = self._upload_untagged(path, layer, annotation)
+                if self.manifest(checksum) is None:
+                    self._oras(["tag", f"{PACKAGE}@{digest}", tag])
+            else:
+                if current is None:
+                    self._oras(
+                        ["push", "--artifact-type", MEDIA_TYPE, "--annotation", annotation, f"{PACKAGE}:{tag}", layer],
+                        cwd=path.parent,
+                    )
             if self.manifest(checksum) is None:
                 raise TransferError("published SDK manifest is not visible")
 
@@ -204,13 +235,16 @@ class Registry:
 
 class QnxRedirect(request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not DOWNLOAD.fullmatch(newurl):
-            raise TransferError("QNX SDK redirected outside the allowed download origin or path")
+        original = req.full_url.replace("https://support7.qnx.com/", "https://www.qnx.com/", 1)
+        support = original.replace("https://www.qnx.com/", "https://support7.qnx.com/", 1)
+        if not DOWNLOAD.fullmatch(original) or newurl not in {original, support}:
+            raise TransferError("QNX SDK redirected outside the allowed download origins or archive path")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def download_qnx(archive, destination):
-    if not os.environ.get("SCORE_QNX_USER") or not os.environ.get("SCORE_QNX_PASSWORD"):
+    credentials_in_env = os.environ.get("SCORE_QNX_USER") and os.environ.get("SCORE_QNX_PASSWORD")
+    if not credentials_in_env and not (Path.home() / ".netrc").is_file():
         raise TransferError("myQNX download credentials unavailable")
 
     def download(url):
@@ -281,6 +315,12 @@ def provision(archive, repository_cache, distdir, registry, *, publish=False):
                     return
             else:
                 print(f"GHCR SDK tag missing: sha256-{checksum}", flush=True)
+        except RegistryDenied as exc:
+            if publish and registry.authenticated:
+                registry_missing = True
+                print("GHCR lookup denied; will attempt digest-only package initialization.", flush=True)
+            else:
+                print(f"::warning::{exc}", flush=True)
         except TransferError as exc:
             print(f"::warning::{exc}", flush=True)
     if publish and not registry_missing:

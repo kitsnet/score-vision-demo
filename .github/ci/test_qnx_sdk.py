@@ -3,6 +3,7 @@ import hashlib
 from pathlib import Path
 import tempfile
 import unittest
+from urllib.request import Request
 from unittest.mock import Mock, patch
 
 import qnx_sdk
@@ -62,6 +63,45 @@ class MetadataTest(unittest.TestCase):
                 data, repos = lockfile()
                 repos["score_qcc_aarch64_toolchain_pkg"]["attributes"].update(replacement)
                 qnx_sdk.archives_from_lockfile(data)
+
+
+class RegistryTest(unittest.TestCase):
+    def test_denied_lookup_initializes_by_digest_then_tags_after_confirming_absence(self):
+        registry = qnx_sdk.Registry(Path("unused"))
+        digest = "sha256:" + "a" * 64
+        with (
+            patch.object(registry, "manifest", side_effect=[qnx_sdk.RegistryDenied("denied"), None, digest]),
+            patch.object(registry, "_upload_untagged", return_value=digest) as upload,
+            patch.object(registry, "_oras") as oras,
+        ):
+            registry.push(ARCHIVE, Path(FILENAME))
+        upload.assert_called_once()
+        oras.assert_called_once_with(["tag", f"{qnx_sdk.PACKAGE}@{digest}", f"sha256-{CHECKSUM}"])
+
+    def test_denied_lookup_never_overwrites_existing_tag(self):
+        registry = qnx_sdk.Registry(Path("unused"))
+        digest = "sha256:" + "a" * 64
+        with (
+            patch.object(registry, "manifest", side_effect=[qnx_sdk.RegistryDenied("denied"), digest, digest]),
+            patch.object(registry, "_upload_untagged", return_value=digest),
+            patch.object(registry, "_oras") as oras,
+        ):
+            registry.push(ARCHIVE, Path(FILENAME))
+        oras.assert_not_called()
+
+
+class RedirectTest(unittest.TestCase):
+    def test_qnx_download_host_redirect_is_allowed(self):
+        support_url = URL.replace("www.qnx.com", "support7.qnx.com")
+        handler = qnx_sdk.QnxRedirect()
+        redirected = handler.redirect_request(Request(URL), None, 302, "", {}, support_url)
+        self.assertEqual(redirected.full_url, support_url)
+
+    def test_redirect_to_different_archive_or_origin_is_rejected(self):
+        handler = qnx_sdk.QnxRedirect()
+        for redirect in (URL.replace("42", "43"), URL.replace("www.qnx.com", "bad.example")):
+            with self.subTest(redirect=redirect), self.assertRaises(qnx_sdk.TransferError):
+                handler.redirect_request(Request(URL), None, 302, "", {}, redirect)
 
 
 class ProvisionTest(unittest.TestCase):

@@ -41,3 +41,13 @@ test:itf-qnx-x86_64-tcg --test_env=SCORE_ITF_QEMU_ACCEL=tcg
 common:qnx-aarch64 --config=_qnx
 build:qnx-aarch64 --platforms=@score_bazel_platforms//:aarch64-qnx-sdp_8.0.0-posix
 build:qnx-aarch64 --extra_toolchains=@score_qcc_aarch64_toolchain//:aarch64-qnx-sdp_8.0.0
+
+# Build the DLTv1 remote client and the verbose UDP DataRouter.
+build:logging --@score_logging//score/mw/log/flags:KRemote_Logging=True
+build:logging --@score_logging//score/mw/log/flags:shm_dma_enabled=False
+build:logging --@score_logging//score/datarouter/build_configuration_flags:enable_nonverbose_dlt=False
+build:logging --@score_logging//score/datarouter/build_configuration_flags:enable_dynamic_configuration=False
+build:logging --@score_logging//score/datarouter/build_configuration_flags:file_transfer=False
+build:logging --@score_logging//score/datarouter/build_configuration_flags:dlt_output_enable=True
+build:logging --@score_logging//score/datarouter/build_configuration_flags:use_local_vlan=True
+build:logging --@score_logging//score/mw/log/detail/flags:KFile_Logging=False

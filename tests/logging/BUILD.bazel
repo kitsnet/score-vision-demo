@@ -1,0 +1,23 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "client",
+    srcs = ["client.cpp"],
+    deps = [
+        "@score_baselibs//score/mw/log",
+        "@score_logging//score/mw/log/backend:remote",
+    ],
+)
+
+alias(
+    name = "datarouter",
+    actual = "@score_logging//score/datarouter",
+)
+
+filegroup(
+    name = "logging",
+    srcs = [
+        ":client",
+        ":datarouter",
+    ],
+)

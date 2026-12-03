@@ -25,7 +25,7 @@ PROCESS = re.compile(r"\b(START|READY) (\w+) (\d+)\b")
 CREDENTIALS = re.compile(r"\bREADY (\w+) (\d+) uid=(\d+) gid=(\d+) supplementary_groups=(\d+)\b")
 FRAME = re.compile(r"\b(FRAME|POSE|RAW|OVERLAY) (\d+) (\d+) (\d+)\b")
 SUPERVISION_ACTIVE = re.compile(r"Alive Supervision \( (\w+) \) switched to OK")
-SUPERVISION_KILL = re.compile(r"Alive supervision failed for component (\w+) \( pid (\d+) \), killing the process")
+SUPERVISION_KILL = re.compile(r"Component: (\w+) pid: (\d+) alive supervision failed, stopping the resource forcefully")
 GREEN = b"\x14\xff\x32"
 # The synthetic head pose is between rows 85 and 100. Read a prefix to
 # avoid transferring an entire 900 KiB image on every QNX SSH poll.
@@ -208,7 +208,10 @@ class LifecycleScenario:
                     observed.setdefault("detection", now)
                 if self.supervision_killed(role, pids[role], after):
                     observed.setdefault("termination", now)
-            if self.saw(f"unexpected termination of process {role} ( pid 0 status {signal.SIGKILL} )", after):
+            if self.saw(
+                f"Component: {role} pid: {pids[role]} terminated while ready (unexpected), wait status: {signal.SIGKILL} ",
+                after,
+            ):
                 observed.setdefault("exit", now)
             if any(index >= after and pid != pids[role] for index, pid in self.starts.get(role, ())):
                 observed.setdefault("startup", now)
@@ -394,7 +397,7 @@ class LifecycleScenario:
                 self.update()
                 assert self.saw("Launch Manager completed with exit code value: 0")
                 assert not any(SUPERVISION_KILL.search(line) for line in self.lines[after:])
-                assert not self.saw("did not respond to SIGTERM")
+                assert not self.saw("did not terminate within the shutdown timeout, stopping it forcefully")
                 assert not self.saw("Transition to Off Run Target timed out")
                 assert all(not self.target.alive(pid) for pid in pids)
                 print("PASS: Launch Manager shut down all managed applications", flush=True)

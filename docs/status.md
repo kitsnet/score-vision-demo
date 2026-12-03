@@ -1,5 +1,15 @@
 # Verification status
 
+## S-CORE dependency alignment and Logging build verification
+
+On Linux x86_64, the C++17 vision apps, Launch Manager bundle, remote Logging client and DataRouter linked with the lockfile enforced. The client exited successfully with the default console fallback. Its symbol table included both the remote registrant and recorder factory. Unit tests and C++, Python and Starlark formatting passed. The native and Docker ITF standalone restart tests and Docker ITF managed crash recovery, initialization failure and Alive Supervision passed using typed `mw::com` over genuine LoLa.
+
+The local QNX AArch64 cross-build passed with QNX SDP 8.0.4 and the lockfile enforced. It built the five deployment binaries, both compiled Lifecycle configurations, the security policy and activation helper, and both Logging executables. The client contained the remote registrant and recorder factory. The trusted AArch64 workflow on the previous main revision builds the deployment payload. The updated hosted target list requires a dispatch from main after merge.
+
+The local QNX x86_64 KVM preflight and all five uncached integration targets passed with C++17, QNX SDP 8.0.4 and the lockfile enforced. The remote Logging client and DataRouter linked for QNX x86_64. The staged and autonomous tests used genuine LoLa and exercised restart, bounded initialization failure, managed recovery, enforced authorization, and all five autonomous supervision scenarios. Both autonomous tests booted the same 74,463,844-byte IFS with SHA-256 `2191bdc03a29b531c9472e28b4a2261b79bcf917d85f0c8ecbbd2047a53d47d5`. They verified the active immutable policy and zero-exit Launch Manager shutdown. The five tests totaled 208.5 s. The warm combined invocation took 225.3 s.
+
+The serial policy observer recorded the old policy denying Lifecycle 0.11.0’s `SPAWN_SETUID` request. The final policy generated from the same managed identities compiled byte-identically for both QNX builds. The autonomous tests confirmed all four security-type and credential assignments across recovery and verified the expected authorization denials. Runtime DLT transmission and deployment are deferred. [Selected versions, flags and build commands](testing.md#logging-build-verification) · [QNX authorization](security.md#what-secpol-controls)
+
 ## QNX runtime and AArch64 build verification
 
 `qnx/validation` covers the five serial x86_64 KVM integration targets and logs the byte size and SHA-256 of the tested autonomous IFS. The AArch64 deployment payload has a separate manual workflow whose Actions result records the checked-out commit. Hosted dispatch of that workflow becomes available after it reaches main. The Raspberry Pi 5 deployment image and physical runtime checks remain future work. [Verification strategy](testing.md#verification-strategy)

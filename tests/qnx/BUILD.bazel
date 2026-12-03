@@ -73,6 +73,7 @@ py_itf_test(
     ],
     data = [
         ":image",
+        "//deploy/lifecycle:standalone_logging_config",
         _ENVIRONMENT + ":qemu_config",
     ],
     plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
@@ -93,6 +94,7 @@ qnx_ifs(
     srcs = [
         "//deploy/lifecycle:qnx_binaries",
         "//deploy/lifecycle:qnx_config",
+        "//deploy/lifecycle:qnx_logging_config",
         "//deploy/qnx:lola_abilities",
         _ENVIRONMENT + ":qnx_config",
     ],
@@ -111,7 +113,6 @@ _LIFECYCLE_ARGS = [
 _LIFECYCLE_DATA = [
     ":lifecycle_image",
     "//deploy/lifecycle:control_manifest_template",
-    "//deploy/lifecycle:logging.json",
     "//deploy/lifecycle:platform_config",
     _ENVIRONMENT + ":qemu_config",
 ]
@@ -170,8 +171,17 @@ cc_binary(
     deps = [
         "//interfaces",
         "//libs/transport",
+        "@score_baselibs//score/mw/log",
         "@score_lifecycle//score/launch_manager:control_cc",
     ],
+)
+
+cc_binary(
+    name = "multicast_capture",
+    testonly = True,
+    srcs = ["multicast_capture.cpp"],
+    linkopts = ["-lsocket"],
+    target_compatible_with = _QNX_X86_64,
 )
 
 # Both scenarios boot the same autonomous image in independent guests.
@@ -193,6 +203,7 @@ cc_binary(
         ],
         data = [
             ":authorization_probe",
+            ":multicast_capture",
             "//deploy/qnx:image",
             _ENVIRONMENT + ":qemu_config",
         ],

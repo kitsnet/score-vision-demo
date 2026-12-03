@@ -9,9 +9,13 @@ from generate_manifests import APPLICATION_IDS
 def test_three_process_restart(target):
     runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
     directory = "/opt/score-vision"
-    assert target.execute(f"mkdir -p {directory}/config {directory}/tests").exit_code == 0
+    assert target.execute(f"mkdir -p {directory}/config {directory}/tests {directory}/logging").exit_code == 0
     for role in APPLICATION_IDS:
         target.upload(str(runfiles / "apps" / role / role), f"{directory}/{role}")
+        target.upload(
+            str(runfiles / f"deploy/lifecycle/standalone_logging/{role}.json"),
+            f"{directory}/logging/{role}.json",
+        )
     for file in (
         "generate_manifests.py",
         "config/mw_com_config.json",
@@ -21,7 +25,7 @@ def test_three_process_restart(target):
         target.upload(str(runfiles / file), f"{directory}/{file}")
 
     result = target.execute(
-        f"cd {directory} && python3 -u -m tests.restart --bin-dir . --manifest config/mw_com_config.json"
+        f"cd {directory} && python3 -u -m tests.restart --bin-dir . --logging-config logging --manifest config/mw_com_config.json"
     )
     print(result.output.decode(errors="replace"), end="")
     assert result.exit_code == 0

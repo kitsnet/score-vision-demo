@@ -1,6 +1,14 @@
 # Verification status
 
-## S-CORE dependency alignment and Logging build verification
+## Application logging and DataRouter
+
+On Linux x86_64, native and Docker standalone SIGKILL/restart passed over genuine LoLa. Docker Lifecycle passed crash recovery, initialization failure, bounded recovery and Alive Supervision. In the crash scenario the non-root DataRouter sent decoded verbose DLTv1 records from all four vision apps to the multicast listener in the container. Those records included a replacement estimator's READY. The pinned Baselibs console-recorder unit target passed with the single-write record change. The Linux Docker Lifecycle test took 109.2 seconds including all three scenarios.
+
+The QNX x86_64 KVM autonomous deployment used genuine LoLa and the enforced immutable policy. DataRouter ran as UID/GID 21006 in `vision_datarouter_t` outside Launch Manager and registered its logging endpoint. The guest-local receiver decoded verbose DLTv1 `DIAG` from all four apps, including the replacement estimator's READY. The policy denied Camera registration of the logging endpoint and DataRouter registration of a LoLa endpoint. `secpolmonitor` had identified the non-root socket client's missing `network/jailroot` ability before the grant was added. The deployment test took 52.4 seconds and verified zero-exit shutdown. A separate KVM boot with the remote-enabled configuration and no network adapter reported readiness and rendered synchronized overlays. [Deployment](deployment.md#logging-profiles-and-datarouter) · [DataRouter policy](security.md#datarouter-policy)
+
+The local QNX AArch64 cross-build passed with QNX SDP 8.0.4 and lockfile enforcement. It covered the vision apps, Launch Manager, DataRouter, both compiled Lifecycle configurations, the per-process logging configurations, policy activation helper and Logging verification targets. The final x86_64 and AArch64 builds produced byte-identical policy binaries.
+
+## Previous dependency alignment and Logging build verification
 
 On Linux x86_64, the C++17 vision apps, Launch Manager bundle, remote Logging client and DataRouter linked with the lockfile enforced. The client exited successfully with the default console fallback. Its symbol table included both the remote registrant and recorder factory. Unit tests and C++, Python and Starlark formatting passed. The native and Docker ITF standalone restart tests and Docker ITF managed crash recovery, initialization failure and Alive Supervision passed using typed `mw::com` over genuine LoLa.
 
@@ -8,7 +16,7 @@ The local QNX AArch64 cross-build passed with QNX SDP 8.0.4 and the lockfile enf
 
 The local QNX x86_64 KVM preflight and all five uncached integration targets passed with C++17, QNX SDP 8.0.4 and the lockfile enforced. The remote Logging client and DataRouter linked for QNX x86_64. The staged and autonomous tests used genuine LoLa and exercised restart, bounded initialization failure, managed recovery, enforced authorization, and all five autonomous supervision scenarios. Both autonomous tests booted the same 74,463,844-byte IFS with SHA-256 `2191bdc03a29b531c9472e28b4a2261b79bcf917d85f0c8ecbbd2047a53d47d5`. They verified the active immutable policy and zero-exit Launch Manager shutdown. The five tests totaled 208.5 s. The warm combined invocation took 225.3 s.
 
-The serial policy observer recorded the old policy denying Lifecycle 0.11.0’s `SPAWN_SETUID` request. The final policy generated from the same managed identities compiled byte-identically for both QNX builds. The autonomous tests confirmed all four security-type and credential assignments across recovery and verified the expected authorization denials. Runtime DLT transmission and deployment are deferred. [Selected versions, flags and build commands](testing.md#logging-build-verification) · [QNX authorization](security.md#what-secpol-controls)
+The serial policy observer recorded the old policy denying Lifecycle 0.11.0’s `SPAWN_SETUID` request. The final policy generated from the same managed identities compiled byte-identically for both QNX builds. The autonomous tests confirmed all four security-type and credential assignments across recovery and verified the expected authorization denials. That baseline verified the client and DataRouter builds. [Selected versions, flags and build commands](testing.md#logging-build-verification) · [QNX authorization](security.md#what-secpol-controls)
 
 ## QNX runtime and AArch64 build verification
 

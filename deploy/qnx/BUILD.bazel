@@ -35,13 +35,28 @@ genrule(
     name = "identity_settings",
     srcs = ["//deploy/lifecycle:identities.json"],
     outs = ["identities.sh"],
-    cmd = "$(execpath :generate_identity_settings) $< $@",
+    cmd = "$(execpath :generate_identity_settings) $< $@ " + select({
+        "//deploy/lifecycle:remote_diagnostic_logging": "1",
+        "//deploy/lifecycle:remote_logging": "1",
+        "//conditions:default": "0",
+    }),
     tools = [":generate_identity_settings"],
+)
+
+# QEMU's SSH network has no default route. Select its guest interface for DLT.
+genrule(
+    name = "qemu_log_channels",
+    srcs = ["//deploy/lifecycle:log-channels.json"],
+    outs = ["qemu_logging/log-channels.json"],
+    cmd = "sed 's/\"address\":/\"multicastInterface\": \"10.0.2.15\", \"address\":/' $< > $@",
 )
 
 pkg_files(
     name = "runtime_config",
-    srcs = [":identity_settings"],
+    srcs = [
+        ":identity_settings",
+        ":qemu_log_channels",
+    ],
     attributes = pkg_attributes(mode = "0444"),
     prefix = "/opt/score-vision/lifecycle/etc",
     strip_prefix = strip_prefix.files_only(),
@@ -66,6 +81,7 @@ pkg_files(
 pkg_files(
     name = "startup",
     srcs = [
+        "common/start-datarouter",
         "common/startup.sh",
         "common/vision-control",
         ":bounded_log",
@@ -83,6 +99,7 @@ qnx_ifs(
         ":startup",
         "//deploy/lifecycle:qnx_autonomous_config",
         "//deploy/lifecycle:qnx_binaries",
+        "//deploy/lifecycle:qnx_logging_config",
         "//deploy/lifecycle:qnx_manifests",
         "//deploy/qnx/security:image_policy",
         _COMMUNICATION_QEMU + ":qnx_config",

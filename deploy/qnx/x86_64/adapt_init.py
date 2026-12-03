@@ -61,6 +61,16 @@ def main():
 """,
         "",
     )
+    build = replace_once(
+        build,
+        "    ifconfig vtnet0 10.0.2.15 netmask 255.255.255.0\n",
+        """    ifconfig vtnet0 10.0.2.15 netmask 255.255.255.0
+    . /opt/score-vision/lifecycle/etc/identities.sh
+    if [ "$remote_logging" = 1 ]; then
+        /opt/score-vision/lifecycle/bin/start-datarouter </dev/null &
+    fi
+""",
+    )
     # io-sock's credential-only privilege drop is for systems without secpol.
     build = replace_once(build, "    sysctl -w qnx.sec.droproot=33:33\n", "")
     args.output.write_text(build)

@@ -4,12 +4,13 @@
 #include "interfaces/types.h"
 #include "score/mw/com/runtime.h"
 #include "score/mw/com/types.h"
+#include "score/mw/log/logging.h"
 #include <unistd.h>
 #include <array>
-#include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace vision
@@ -106,8 +107,7 @@ class Subscriber
             if (!candidate->sample.Subscribe(4U).has_value())
                 return;
             proxy_ = std::move(candidate);
-            std::cout << (std::string("SUBSCRIBED ") + Service::name + ' ' + std::to_string(getpid()) + '\n')
-                      << std::flush;
+            score::mw::log::LogInfo("DIAG") << "SUBSCRIBED" << std::string_view(Service::name) << getpid();
         }
         // LoLa reconnects this subscription when the provider offers the service again.
         (void)proxy_->sample.GetNewSamples(

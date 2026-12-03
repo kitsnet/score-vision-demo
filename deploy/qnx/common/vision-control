@@ -4,4 +4,6 @@ set -eu
 deployment=/opt/score-vision/lifecycle
 . "$deployment/etc/identities.sh"
 cd /var/score-vision
+export MW_LOG_CONFIG_FILE="$deployment/etc/logging/vision_control.json"
+test -r "$MW_LOG_CONFIG_FILE"
 exec on -T "$vision_control_type" -u "$vision_control_credentials" "$deployment/bin/vision_state_manager" etc/vision_control.json "$@"

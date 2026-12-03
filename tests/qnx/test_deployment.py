@@ -1,10 +1,12 @@
 """Observe and fault-inject the autonomous QNX deployment over ITF."""
 
+from contextlib import contextmanager
 import json
 import logging
 import os
 from pathlib import Path
 import re
+import signal
 import threading
 import time
 
@@ -12,6 +14,7 @@ import pytest
 from score.itf.plugins.qemu.qemu_target import qemu_target
 
 from deploy.lifecycle.prepare import IDENTITIES
+from tests.dlt import diagnostic_records
 from tests.qnx.authorization import Authorization
 from tests.lifecycle import (
     CAMERA,
@@ -109,6 +112,80 @@ def observe_full_vision(scenario, guest, pid, boot_started):
     return overlay
 
 
+class GuestDltCapture:
+    def __init__(self, guest, path):
+        self.guest = guest
+        self.path = path
+        self.offset = 0
+        self.observed = set()
+        self.ready = set()
+
+    def drain(self):
+        try:
+            with self.guest.sftp.open(str(self.path), "rb") as stream:
+                stream.seek(self.offset)
+                data = stream.read()
+        except FileNotFoundError:
+            return
+        while len(data) >= 2:
+            size = int.from_bytes(data[:2], "big")
+            if len(data) < size + 2:
+                break
+            for app_id, payload in diagnostic_records(data[2 : size + 2]):
+                self.observed.add((app_id, payload.split(maxsplit=1)[0]))
+                if payload.startswith("READY "):
+                    self.ready.add((app_id, int(payload.split()[2])))
+            data = data[size + 2 :]
+            self.offset += size + 2
+
+
+@contextmanager
+def capture_remote(guest, runfiles, identities, manager_pid):
+    etc = BIN.parent / "etc"
+    config = json.loads(guest.read(etc / "logging/camera_provider.json"))
+    if "kRemote" not in config["logMode"]:
+        yield None
+        return
+
+    processes = guest.command("pidin -F '%a %e %n'")
+    routers = [
+        (int(child), int(parent)) for child, parent, exe in PROCESS.findall(processes) if Path(exe).name == "datarouter"
+    ]
+    assert len(routers) == 1, processes
+    pid, parent = routers[0]
+    assert parent != manager_pid
+    identity = identities["datarouter"]
+    guest.verify_credentials(pid, identity)
+    # The observer can enumerate the namespace without opening the logging channel.
+    endpoints = guest.command("ls /mw_com/message_passing")
+    assert endpoints.split().count("logging.datarouter_recv") == 1, endpoints
+    print("PASS: optional DataRouter registered the logging endpoint outside Launch Manager", flush=True)
+    print(guest.command("df -k /tmp"), flush=True)
+
+    channels = json.loads(guest.read(etc / "log-channels.json"))
+    channel = channels["channels"][channels["defaultChannel"]]
+    binary = RUNTIME / "multicast_capture"
+    capture = RUNTIME / "multicast.datagrams"
+    errors = RUNTIME / "multicast.stderr"
+    guest.sftp.put(str(runfiles / "tests/qnx/multicast_capture"), str(binary))
+    guest.command(f"chmod 500 {binary}")
+    process = guest.start(
+        [str(binary), channel["dstAddress"], str(channel["dstPort"]), channel["multicastInterface"]],
+        capture,
+        stderr=errors,
+    )
+    try:
+        yield GuestDltCapture(guest, capture)
+        assert guest.alive(pid), "DataRouter left during a vision Run Target transition"
+    except AssertionError:
+        print((guest.read(errors) or b"").decode(errors="replace"), flush=True)
+        raise
+    finally:
+        if process.poll() is None:
+            process.send_signal(signal.SIGTERM)
+        process.wait(timeout=5)
+
+
 def test_autonomous_deployment(autonomous_scenario):
     scenario, guest, identities, pid, boot_started = autonomous_scenario
     with observed_lifecycle(scenario):
@@ -116,19 +193,23 @@ def test_autonomous_deployment(autonomous_scenario):
         runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
         started = time.monotonic()
         authorization = Authorization(guest, identities, runfiles / "tests/qnx/authorization_probe")
-        authorization.security_policy("boot")
-        authorization.filesystem(scenario, scenario.manager.pid)
-        authorization.consumer()
-        authorization.control()
-        authorization.provider()
-        print(f"Host boot authorization probes: {time.monotonic() - started:.2f}s", flush=True)
-        scenario.update()
-        verify_recovery(scenario, BIN / "vision_state_manager", overlay)
-        started = time.monotonic()
-        authorization.security_policy("after-recovery")
-        authorization.consumer()
-        authorization.control()
-        print(f"Host post-recovery authorization probes: {time.monotonic() - started:.2f}s", flush=True)
+        with capture_remote(guest, runfiles, identities, pid) as remote:
+            authorization.security_policy("boot")
+            authorization.logging_endpoints()
+            authorization.filesystem(scenario, scenario.manager.pid)
+            authorization.consumer()
+            authorization.control()
+            authorization.provider()
+            print(f"Host boot authorization probes: {time.monotonic() - started:.2f}s", flush=True)
+            scenario.update()
+            verify_recovery(scenario, BIN / "vision_state_manager", overlay)
+            started = time.monotonic()
+            authorization.security_policy("after-recovery")
+            authorization.consumer()
+            authorization.control()
+            print(f"Host post-recovery authorization probes: {time.monotonic() - started:.2f}s", flush=True)
+            if remote:
+                scenario.verify_remote(remote)
 
 
 def test_autonomous_supervision(autonomous_scenario):

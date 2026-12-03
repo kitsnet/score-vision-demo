@@ -41,5 +41,7 @@ cc_binary(
         "//libs/application:frame_time",
         "//libs/image",
         "//libs/transport",
+        "@score_baselibs//score/mw/log",
+        "@score_logging//score/mw/log/backend:remote",
     ],
 )

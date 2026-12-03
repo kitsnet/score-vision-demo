@@ -28,7 +28,6 @@ def test_lifecycle_recovery(target, initialization_failure):
         guest.command(f"mkdir -m 755 {directory} {directory}/etc && mkdir -m 700 {directory}/render")
         viewer = identities["pose_viewer"]
         guest.command(f"chown {viewer['uid']}:{viewer['gid']} {directory}/render")
-        guest.write(directory / "etc/logging.json", (runfiles / "deploy/lifecycle/logging.json").read_text())
         for role, content in lifecycle_manifests(SERVICE_TEMPLATE, control_template, identities):
             if initialization_failure and role == ESTIMATOR:
                 content = without_pose_service(content)

@@ -9,6 +9,17 @@ _BINARIES = [
     "//apps/pose_viewer",
     "//apps/vision_state_manager",
     "@score_lifecycle//score/launch_manager:launch_manager",
+    "@score_logging//score/datarouter",
+]
+
+_LOGGING_ROLES = [
+    "camera_provider",
+    "datarouter",
+    "launch_manager",
+    "pose_estimator",
+    "pose_viewer",
+    "vision_control",
+    "vision_state_manager",
 ]
 
 _MANIFESTS = [
@@ -19,6 +30,72 @@ _MANIFESTS = [
     "manifests/vision_control.json",
     "manifests/vision_state_manager.json",
 ]
+
+py_binary(
+    name = "generate_logging_config",
+    srcs = ["generate_logging_config.py"],
+)
+
+config_setting(
+    name = "diagnostic_logging",
+    define_values = {"vision_logging": "diagnostic"},
+)
+
+config_setting(
+    name = "remote_logging",
+    define_values = {"vision_logging": "remote"},
+    visibility = ["//deploy/qnx:__pkg__"],
+)
+
+config_setting(
+    name = "remote_diagnostic_logging",
+    define_values = {"vision_logging": "remote-diagnostic"},
+    visibility = ["//deploy/qnx:__pkg__"],
+)
+
+genrule(
+    name = "logging_config",
+    srcs = ["identities.json"],
+    outs = ["logging/" + role + ".json" for role in _LOGGING_ROLES],
+    cmd = "$(execpath :generate_logging_config) $< $(RULEDIR)/logging " + select({
+        ":diagnostic_logging": "diagnostic",
+        ":remote_diagnostic_logging": "remote-diagnostic",
+        ":remote_logging": "remote",
+        "//conditions:default": "console",
+    }),
+    tools = [":generate_logging_config"],
+    visibility = ["//tests:__subpackages__"],
+)
+
+genrule(
+    name = "standalone_logging_config",
+    srcs = ["identities.json"],
+    outs = ["standalone_logging/" + role + ".json" for role in _LOGGING_ROLES],
+    cmd = "$(execpath :generate_logging_config) $< $(RULEDIR)/standalone_logging diagnostic",
+    tools = [":generate_logging_config"],
+    visibility = ["//tests:__subpackages__"],
+)
+
+pkg_files(
+    name = "bundle_logging_config",
+    srcs = [":logging_config"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "etc/logging",
+    strip_prefix = strip_prefix.files_only(),
+)
+
+pkg_files(
+    name = "qnx_logging_config",
+    srcs = [":logging_config"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/opt/score-vision/lifecycle/etc/logging",
+    strip_prefix = strip_prefix.files_only(),
+    target_compatible_with = ["@platforms//os:qnx"],
+    visibility = [
+        "//deploy/qnx:__pkg__",
+        "//tests/qnx:__pkg__",
+    ],
+)
 
 genrule(
     name = "control_manifest_template",
@@ -65,6 +142,7 @@ pkg_files(
 pkg_files(
     name = "bundle_config",
     srcs = [
+        "log-channels.json",
         "logging.json",
         ":config_lm_bin",
         ":platform_config",
@@ -91,6 +169,7 @@ pkg_files(
     srcs = [
         "identities.json",
         "prepare.py",
+        "run_datarouter.py",
         "//:generate_manifests.py",
     ],
     strip_prefix = strip_prefix.files_only(),
@@ -101,6 +180,7 @@ pkg_tar(
     srcs = [
         ":bundle_binaries",
         ":bundle_config",
+        ":bundle_logging_config",
         ":bundle_templates",
         ":bundle_tools",
     ],
@@ -155,6 +235,7 @@ pkg_files(
 pkg_files(
     name = "qnx_config",
     srcs = [
+        "log-channels.json",
         "logging.json",
         ":config_lm_bin",
     ],
@@ -206,6 +287,7 @@ py_test(
         ":autonomous_platform_config",
         ":control_manifest_template",
         ":deployment_manifests",
+        ":logging_config",
         ":platform_config",
     ],
     deps = [
@@ -218,6 +300,7 @@ exports_files(
     [
         "identities.json",
         "logging.json",
+        "log-channels.json",
     ],
     visibility = [
         "//deploy/qnx:__pkg__",

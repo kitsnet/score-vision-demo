@@ -1,0 +1,11 @@
+# The server owns this single QNX dispatch resource-manager path.
+allow_attach vision_datarouter_t /mw_com/message_passing/logging.datarouter_recv vision_logging_channel_t;
+allow vision_logging_client vision_logging_channel_t:channel connect;
+allow vision_datarouter_t self:ability {
+    nonroot
+    public_channel
+    network/jailroot
+};
+
+# The QEMU io-sock service shares the development type with PCI and SSH.
+allow vision_datarouter_t vision_development_t:channel connect;

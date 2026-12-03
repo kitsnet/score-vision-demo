@@ -4,6 +4,7 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -16,6 +17,21 @@ if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from generate_manifests import APPLICATION_IDS, SERVICE_TEMPLATE, role_manifests
+
+LOG_APP_IDS = {
+    "camera_provider": "CAM",
+    "pose_estimator": "POSE",
+    "pose_viewer": "VIEW",
+    "vision_state_manager": "VSM",
+}
+DIAGNOSTIC = re.compile(r"\b(CAM|POSE|VIEW|VSM)\s+DIAG\s+log\s+\w+\s+verbose\s+\d+\s+(.*)")
+
+
+def diagnostic(line):
+    """Extract the App ID and payload from a Baselibs console record."""
+    match = DIAGNOSTIC.search(line)
+    return (match[1], match[2].strip()) if match else (None, "")
+
 
 PPM_HEADER = b"P6\n640 480\n255\n"
 
@@ -30,9 +46,9 @@ class LocalTarget:
     uid = os.geteuid()
 
     @staticmethod
-    def start(argv, log):
+    def start(argv, log, *, env=None):
         with log.open("w") as output:
-            return subprocess.Popen(argv, stdout=output, stderr=subprocess.STDOUT)
+            return subprocess.Popen(argv, stdout=output, stderr=subprocess.STDOUT, env={**os.environ, **(env or {})})
 
     @staticmethod
     def write(path, content):
@@ -48,7 +64,7 @@ class LocalTarget:
 
 
 class RestartScenario:
-    def __init__(self, target, executables, directory, manifest_path):
+    def __init__(self, target, executables, directory, manifest_path, logging_config):
         self.target = target
         self.executables = executables
         self.directory = directory
@@ -60,6 +76,10 @@ class RestartScenario:
             path = directory / f"{role}.json"
             target.write(path, content)
             self.configs[role] = path
+            target.write(self.logging_path(role), (logging_config / f"{role}.json").read_text())
+
+    def logging_path(self, role):
+        return self.directory / f"logging-{role}.json"
 
     def start(self, role):
         log = self.directory / f"{role}-{len(self.logs[role])}.log"
@@ -67,7 +87,7 @@ class RestartScenario:
         argv = [str(self.executables[role]), str(self.configs[role])]
         if role == "pose_viewer":
             argv.append(str(self.output))
-        self.processes[role] = self.target.start(argv, log)
+        self.processes[role] = self.target.start(argv, log, env={"MW_LOG_CONFIG_FILE": str(self.logging_path(role))})
 
     def lines(self, log):
         content = self.target.read(log)
@@ -78,7 +98,8 @@ class RestartScenario:
 
     def records(self, log, kind):
         for line in self.lines(log):
-            fields = line.split()
+            _, payload = diagnostic(line)
+            fields = payload.split()
             if len(fields) == 4 and fields[0] == kind:
                 yield FrameRecord(*map(int, fields[1:]))
 
@@ -92,7 +113,7 @@ class RestartScenario:
         )
 
     def offline_count(self):
-        return self.lines(self.logs["pose_viewer"][-1]).count("CAMERA_OFFLINE")
+        return sum(diagnostic(line) == ("VIEW", "CAMERA_OFFLINE") for line in self.lines(self.logs["pose_viewer"][-1]))
 
     def wait_for(self, predicate, description, timeout=15):
         deadline = time.monotonic() + timeout
@@ -209,9 +230,9 @@ class RestartScenario:
         self.wait_for(published, "each recovered overlay matches a published camera frame and pose")
 
 
-def verify_restarts(target, bin_dir, directory, manifest=SERVICE_TEMPLATE, *, bazel_layout=False):
+def verify_restarts(target, bin_dir, directory, logging_config, manifest=SERVICE_TEMPLATE, *, bazel_layout=False):
     executables = {role: bin_dir / "apps" / role / role if bazel_layout else bin_dir / role for role in APPLICATION_IDS}
-    scenario = RestartScenario(target, executables, directory, manifest)
+    scenario = RestartScenario(target, executables, directory, manifest, logging_config)
     try:
         scenario.run()
     except Exception:
@@ -229,13 +250,18 @@ def main():
     binaries = parser.add_mutually_exclusive_group(required=True)
     binaries.add_argument("--bin-dir", type=Path, help="directory with the three executables")
     binaries.add_argument("--bazel-bin", type=Path, help="Bazel output directory containing the apps subtree")
+    parser.add_argument("--logging-config", type=Path)
     parser.add_argument("--manifest", type=Path, default=SERVICE_TEMPLATE, help="override the LoLa deployment template")
     args = parser.parse_args()
+    logging_config = args.logging_config or (args.bazel_bin or Path("bazel-bin")) / (
+        "deploy/lifecycle/standalone_logging"
+    )
     with tempfile.TemporaryDirectory(prefix="vision-test-") as directory:
         verify_restarts(
             LocalTarget(),
             (args.bazel_bin or args.bin_dir).resolve(),
             Path(directory),
+            logging_config,
             args.manifest,
             bazel_layout=args.bazel_bin is not None,
         )

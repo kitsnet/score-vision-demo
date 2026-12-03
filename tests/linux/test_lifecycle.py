@@ -12,6 +12,7 @@ def test_lifecycle_recovery(target):
         "generate_manifests.py",
         "tests/__init__.py",
         "tests/restart.py",
+        "tests/dlt.py",
         "tests/lifecycle.py",
         "deploy/lifecycle/vision_lifecycle.tar",
     ):

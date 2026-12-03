@@ -61,13 +61,14 @@ def main():
     render = directory / "render"
     if render.exists() or any(path.exists() for path, _ in files):
         parser.error("this deployment has already been prepared")
-    for path in (directory, directory / "bin", directory / "etc"):
+    for path in (directory, directory / "bin", directory / "etc", directory / "etc/logging"):
         os.chown(path, 0, 0)
         path.chmod(0o755)
-    for folder, mode in (("bin", 0o555), ("etc", 0o444)):
+    for folder, mode in (("bin", 0o555), ("etc", 0o444), ("etc/logging", 0o444)):
         for path in (directory / folder).iterdir():
-            os.chown(path, 0, 0)
-            path.chmod(mode)
+            if path.is_file():
+                os.chown(path, 0, 0)
+                path.chmod(mode)
     identity_file = directory / IDENTITIES.name
     os.chown(identity_file, 0, 0)
     identity_file.chmod(0o444)

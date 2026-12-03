@@ -45,7 +45,7 @@ The lifecycle test starts Launch Manager and uses the deployed State Manager for
 On native Linux, build the bundle and run the test from the repository root with Python 3.12. The test extracts fresh deployments under the system temporary directory. Launch Manager applies the shared credentials defined in the deployment.
 
 ```sh
-bazel build --lockfile_mode=error --config=host //deploy/lifecycle:bundle
+bazel build --lockfile_mode=error --config=host --define=vision_logging=diagnostic //deploy/lifecycle:bundle
 sudo python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar
 ```
 
@@ -167,16 +167,17 @@ The client uses `LogInfo` from `@score_baselibs//score/mw/log`, which provides t
 | `use_local_vlan` | True | Selects Logging's local VLAN adapter, as in reference integration. QNX 8 skips per-socket VLAN priority and still uses the UDP sender. |
 | `enable_thin_network_sender` | False (upstream default) | The selected release defines this flag without a DataRouter consumer. |
 
-The targets build the upstream nonadaptive DataRouter executable. Runtime DLT transmission, including multicast routing and deployment with `--no_adaptive_runtime`, is deferred. [Upstream build flags](https://github.com/eclipse-score/logging/blob/v0.2.9/score/datarouter/build_configuration_flags/BUILD) · [UDP output and VLAN adapter](https://github.com/eclipse-score/logging/tree/v0.2.9/score/datarouter/network)
+The Linux Lifecycle integration uses `remote-diagnostic` to verify decoded verbose DLTv1 records during the existing crash-recovery scenario, including a replacement estimator's READY. The receiver joins the same route-selected interface inside the Linux test environment. Hosted QNX validation selects the same profile. The autonomous deployment test stages a bounded multicast receiver in the guest on `vtnet0`. ITF decodes the captured datagrams on the host. Console diagnostics remain the basis of the functional and supervision assertions. The console backend writes each complete record together through a small patch to Baselibs 0.2.21. Stock Baselibs sends the header and payload separately and can interleave them with another writer on the shared Launch Manager console. [Upstream build flags](https://github.com/eclipse-score/logging/blob/v0.2.9/score/datarouter/build_configuration_flags/BUILD) · [UDP output and VLAN adapter](https://github.com/eclipse-score/logging/tree/v0.2.9/score/datarouter/network)
 
 ## QNX AArch64 build on demand
 
 The manual **QNX AArch64 Build** workflow builds the supported deployment payload using the pinned SDK on hosted Linux. It covers the managed vision binaries, Launch Manager, Vision State Manager, both compiled Lifecycle configurations, the security policy, its activation helper, and the two Logging verification executables. Run the same command locally with the [QNX SDK setup](#qnx-8-with-lola-in-qemu). The cross-build requires a licensed SDK and Linux build host.
 
 ```sh
-bazel build --lockfile_mode=error --config=qnx-aarch64 --config=logging \
+bazel build --lockfile_mode=error --config=qnx-aarch64 --config=logging --define=vision_logging=remote \
   //deploy/lifecycle:qnx_binaries //deploy/lifecycle:qnx_config \
-  //deploy/lifecycle:qnx_autonomous_config //deploy/qnx/security:policy //deploy/qnx/security:policy_exec \
+  //deploy/lifecycle:qnx_autonomous_config //deploy/lifecycle:qnx_logging_config \
+  //deploy/qnx/security:policy //deploy/qnx/security:policy_exec \
   //tests/logging
 ```
 
@@ -184,7 +185,7 @@ Use the Actions result and its recorded checkout SHA when reporting hosted verif
 
 ## Linux CI
 
-The Linux workflow exposes four stable checks: **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, and **Lifecycle managed recovery**. They run the matcher and manifest tests, C++, Python and Starlark formatting checks, all three application builds, both Logging verification executables, the standalone provider SIGKILL/restart scenario, and Launch Manager recovery including bounded initialization failure. The managed step uses the runner's passwordless sudo to apply process credentials. The C++ format check runs through the full formatting target below, whose LLVM toolchain takes about 11 GiB of disk space after extraction.
+The Linux workflow exposes four stable checks: **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, and **Lifecycle managed recovery**. They run the matcher and manifest tests, C++, Python and Starlark formatting checks, all four application builds, both Logging verification executables, decoded multicast DLTv1, the standalone provider SIGKILL/restart scenario, and Launch Manager recovery including bounded initialization failure. The managed step uses the runner's passwordless sudo to apply process credentials. The C++ format check runs through the full formatting target below, whose LLVM toolchain takes about 11 GiB of disk space after extraction.
 
 The four jobs run on GitHub's prospective merge commit for internal and fork PRs targeting `main`, subject to GitHub's fork workflow approval policy. They use a read-only contents token and no QNX credentials. A manual regression can build a selected branch. A merge to `main` does not trigger a new run.
 

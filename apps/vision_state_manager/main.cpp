@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "libs/application/application.h"
 #include "score/mw/lifecycle/ilm_control.hpp"
+#include "score/mw/log/logging.h"
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
@@ -83,6 +84,7 @@ void run(const char* requested_target)
         auto control = connect_control();
         if (!control->activate_run_target(RunTargetName{target}, true).has_value())
             throw std::runtime_error("Launch Manager rejected the Run Target request");
+        score::mw::log::LogInfo("CTRL") << "Requested Run Target" << target;
         return;
     }
 
@@ -114,8 +116,8 @@ void run(const char* requested_target)
         if (pending)
         {
             const auto target = pending->target.as_string_view();
-            std::cout << ("RUN_TARGET " + std::string(target) + ' ' + source_name(pending->source) + '\n')
-                      << std::flush;
+            score::mw::log::LogInfo("DIAG")
+                << "RUN_TARGET" << std::string_view(target) << std::string_view(source_name(pending->source));
             recover_at.reset();
             if (pending->source == RunTargetActivationSource::kStateManagerRequest)
                 restore_full_vision = target == full_vision;
@@ -125,7 +127,7 @@ void run(const char* requested_target)
                 if (attempts < max_recovery_attempts)
                     recover_at = Clock::now() + delay;
                 else
-                    std::cout << "RECOVERY_EXHAUSTED\n" << std::flush;
+                    score::mw::log::LogWarn("DIAG") << "RECOVERY_EXHAUSTED";
             }
         }
 
@@ -140,13 +142,13 @@ void run(const char* requested_target)
             else if (current.value().as_string_view() == fallback)
             {
                 ++attempts;
-                std::cout << ("RECOVERY_REQUEST FullVision " + std::to_string(attempts) + '\n') << std::flush;
+                score::mw::log::LogInfo("DIAG") << "RECOVERY_REQUEST FullVision" << attempts;
                 if (!control->activate_run_target(RunTargetName{full_vision}, true).has_value())
                 {
                     if (attempts < max_recovery_attempts)
                         recover_at = Clock::now() + delay;
                     else
-                        std::cout << "RECOVERY_EXHAUSTED\n" << std::flush;
+                        score::mw::log::LogWarn("DIAG") << "RECOVERY_EXHAUSTED";
                 }
             }
         }

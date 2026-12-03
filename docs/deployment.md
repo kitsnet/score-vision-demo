@@ -71,3 +71,22 @@ The two autonomous ITF tests each boot `//deploy/qnx:image`, the same IFS as the
 Once the Raspberry Pi 5 Bazel image target exists, extend the manual AArch64 workflow to build the actual boot image on hosted Linux. That build should cover application compilation and linking, BSP integration, runtime libraries, Lifecycle and LoLa deployment configuration, security policy compilation, camera and display components, and boot image assembly. The QNX x86_64 IFS remains the hosted runtime reference.
 
 Boot, device and driver operation, deployed policy enforcement, and end-to-end application behavior need evidence from the assembled image running on the physical board. Use a developer workstation for release verification once the board deployment is available. [Release verification and test harness](testing.md#raspberry-pi-5-release-verification)
+
+## Logging profiles and DataRouter
+
+The bundle and QNX image install per-process JSON under `etc/logging/`. Use the default build for console-only operation or select a profile with Bazel.
+
+| `--define=vision_logging=…` | Vision application logging |
+| --- | --- |
+| `console` (default) | Console with operational and fault records |
+| `diagnostic` | Console including frame-level `DIAG` records |
+| `remote` | Operational console records and frame-level verbose DLTv1 |
+| `remote-diagnostic` | Console and verbose DLTv1 including frame-level records |
+
+The managed children receive `MW_LOG_CONFIG_FILE` from their Launch Manager configuration. Launch wrappers set it before starting Launch Manager, Control and DataRouter. Use an explicit, readable file when launching binaries from a shell. The standalone restart test stages its own diagnostic configurations and keeps the working directory shared. Baselibs loads `/etc/ecu_logging_config.json` first when it exists. The bundle-level `etc/logging.json` is the fallback for tools without an explicit file. [Baselibs configuration discovery](https://github.com/eclipse-score/baselibs/blob/v0.2.21/score/mw/log/configuration/configuration_file_discoverer.cpp)
+
+With a remote-enabled Linux bundle, run `sudo python3 run_datarouter.py` from the prepared bundle in a separate terminal. This starts the upstream executable with `--no_adaptive_runtime` and the UID and GID from `identities.json`. Send it SIGTERM when done. On autonomous QNX, the optional development startup runs DataRouter in the background after Ethernet configuration. Launch Manager starts before this startup path. DataRouter has a separate console descriptor, stays independent of FullVision, RawVision and Off, and ends with the platform. Vision remains available when the QEMU launcher omits networking.
+
+The channel in `etc/log-channels.json` sends verbose DLTv1 to UDP group `239.255.42.99`, port `3490`, using source port `3491`. The sender uses the route-selected interface unless the channel specifies `multicastInterface` as a local IPv4 address. Configure an external viewer that supports UDP multicast, such as Wireshark with DLT decoding, on a host that can receive traffic for that group. The receiver must join the group on the interface used by the sender. The x86_64 QEMU image selects `10.0.2.15` explicitly. With QEMU user-mode networking, run the receiver inside the guest on that interface; ITF copies the bounded binary capture over its existing SSH connection. A Raspberry Pi deployment will select its board's Ethernet address and multicast-capable route.
+
+A client creates `/tmp/logging.APPID.UID.shmem`, truncates and maps it writable, and removes its name after the protocol exchange. DataRouter opens and maps it read-only. Each vision client allocates 128 KiB of buffer space plus the upstream shared metadata. Budget for old and replacement mappings to overlap during recovery. QNX uses its existing `/tmp` link to `/dev/shmem`, which is independent of LoLa discovery storage. The files are readable by the router using ordinary Unix permissions. Existing QNX deletion semantics apply. [Logging writer](https://github.com/eclipse-score/logging/blob/v0.2.9/score/mw/log/detail/data_router/shared_memory/writer_factory.cpp) · [Logging reader](https://github.com/eclipse-score/logging/blob/v0.2.9/score/mw/log/detail/data_router/shared_memory/reader_factory_impl.cpp)

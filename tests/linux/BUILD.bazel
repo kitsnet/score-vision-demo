@@ -12,6 +12,7 @@ py_itf_test(
         "//apps/camera_provider",
         "//apps/pose_estimator",
         "//apps/pose_viewer",
+        "//deploy/lifecycle:standalone_logging_config",
     ],
     plugins = ["@score_itf//score/itf/plugins:docker_plugin"],
     tags = [

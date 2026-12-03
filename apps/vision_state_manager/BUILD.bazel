@@ -6,6 +6,8 @@ cc_binary(
     visibility = ["//deploy/lifecycle:__pkg__"],
     deps = [
         "//libs/application",
+        "@score_baselibs//score/mw/log",
         "@score_lifecycle//score/launch_manager:control_cc",
+        "@score_logging//score/mw/log/backend:remote",
     ],
 )

@@ -22,12 +22,13 @@ The launcher requires KVM and opens the serial console with networking disabled.
 The lifecycle demo starts in **FullVision** with synthetic NV12 video and dummy poses. The bundle contains Launch Manager, the three vision applications, the State Manager, and the compiled Run Target configuration. The preparation step creates role manifests for this session. Use an x86_64 Linux host with Python 3, a C++17 compiler and Bazelisk.
 
 ```sh
-bazel build --lockfile_mode=error --config=host //deploy/lifecycle:bundle
+bazel build --lockfile_mode=error --config=host --define=vision_logging=diagnostic //deploy/lifecycle:bundle
 demo=$(mktemp -d)
 tar -xf bazel-bin/deploy/lifecycle/vision_lifecycle.tar -C "$demo"
 sudo python3 "$demo/prepare.py"
 cd "$demo"
-sudo ./bin/launch_manager -c etc/launch_manager_config.bin
+test -r etc/logging/launch_manager.json &&
+  sudo env MW_LOG_CONFIG_FILE="$PWD/etc/logging/launch_manager.json" ./bin/launch_manager -c etc/launch_manager_config.bin
 ```
 
 Launch Manager 0.11.0 applies process credentials when spawning children. The four managed applications run with distinct unprivileged UIDs and GIDs. Keep the working directory at the unpacked bundle root. Wait for an `OVERLAY`, then copy the viewer image with `sudo cat render/latest.ppm > /tmp/vision-latest.ppm`. In another terminal, take the estimator PID from the latest `READY pose_estimator PID` line and run `sudo kill -KILL PID`. Look for `RAW`, the fallback Run Target and the replacement estimator’s `READY` line. The camera and viewer keep their PIDs and overlays resume after about three seconds. Press Ctrl-C in the Launch Manager terminal for an orderly shutdown.
@@ -39,6 +40,7 @@ To switch explicitly, run this from the bundle root. Use `FullVision` to restore
 ```sh
 control=$(python3 -c 'import json; i = json.load(open("identities.json"))["vision_control"]; print("{}:{}".format(i["uid"], i["gid"]))')
 sudo setpriv --reuid="${control%:*}" --regid="${control#*:}" --clear-groups \
+  env MW_LOG_CONFIG_FILE="$PWD/etc/logging/vision_control.json" \
   ./bin/vision_state_manager etc/vision_control.json RawVision
 ```
 
@@ -49,7 +51,8 @@ A deliberate switch to RawVision stays there until another request. The [archite
 Use an x86_64 Linux host with a C++17 compiler, Python 3 and Bazelisk. The repository selects Bazel 8.8.2 and pins the S-CORE modules. The first build downloads the dependencies. Run these commands from the repository root.
 
 ```sh
-bazel build --lockfile_mode=error --config=host //apps/camera_provider //apps/pose_estimator //apps/pose_viewer
+bazel build --lockfile_mode=error --config=host //apps/camera_provider //apps/pose_estimator //apps/pose_viewer \
+  //deploy/lifecycle:standalone_logging_config
 python3 generate_manifests.py build/demo
 ```
 
@@ -59,9 +62,9 @@ Start each command in a separate terminal, from the repository root. You can sta
 
 | Terminal | Command |
 | --- | --- |
-| Viewer | `bazel-bin/apps/pose_viewer/pose_viewer build/demo/pose_viewer.json build/demo/latest.ppm` |
-| Estimator | `bazel-bin/apps/pose_estimator/pose_estimator build/demo/pose_estimator.json` |
-| Camera | `bazel-bin/apps/camera_provider/camera_provider build/demo/camera_provider.json` |
+| Viewer | `MW_LOG_CONFIG_FILE=bazel-bin/deploy/lifecycle/standalone_logging/pose_viewer.json bazel-bin/apps/pose_viewer/pose_viewer build/demo/pose_viewer.json build/demo/latest.ppm` |
+| Estimator | `MW_LOG_CONFIG_FILE=bazel-bin/deploy/lifecycle/standalone_logging/pose_estimator.json bazel-bin/apps/pose_estimator/pose_estimator build/demo/pose_estimator.json` |
+| Camera | `MW_LOG_CONFIG_FILE=bazel-bin/deploy/lifecycle/standalone_logging/camera_provider.json bazel-bin/apps/camera_provider/camera_provider build/demo/camera_provider.json` |
 
 Open `build/demo/latest.ppm` in an image viewer. Reload it to see a later frame. The viewer prints `OVERLAY` when it draws a pose and `RAW` when it shows the camera alone. Press Ctrl-C in the estimator terminal, watch for `RAW`, then rerun the estimator command. The camera and viewer keep their PIDs. When finished, stop the viewer, then the estimator, then the camera.
 
@@ -90,9 +93,9 @@ Start these in separate terminals.
 
 | Terminal | Command |
 | --- | --- |
-| Viewer | `bazel-bin/apps/pose_viewer/pose_viewer build/demo/pose_viewer.json build/demo/latest.ppm` |
-| Estimator | `VISION_TFLITE_LIBRARY="$PWD/build/tflite/libtensorflowlite_c.so" bazel-bin/apps/pose_estimator/pose_estimator build/demo/pose_estimator.json build/demo/movenet-multipose.tflite` |
-| Camera | `bazel-bin/apps/camera_provider/camera_provider build/demo/camera_provider.json build/demo/recording.nv12 640 360` |
+| Viewer | `MW_LOG_CONFIG_FILE=bazel-bin/deploy/lifecycle/standalone_logging/pose_viewer.json bazel-bin/apps/pose_viewer/pose_viewer build/demo/pose_viewer.json build/demo/latest.ppm` |
+| Estimator | `MW_LOG_CONFIG_FILE=bazel-bin/deploy/lifecycle/standalone_logging/pose_estimator.json VISION_TFLITE_LIBRARY="$PWD/build/tflite/libtensorflowlite_c.so" bazel-bin/apps/pose_estimator/pose_estimator build/demo/pose_estimator.json build/demo/movenet-multipose.tflite` |
+| Camera | `MW_LOG_CONFIG_FILE=bazel-bin/deploy/lifecycle/standalone_logging/camera_provider.json bazel-bin/apps/camera_provider/camera_provider build/demo/camera_provider.json build/demo/recording.nv12 640 360` |
 
 The estimator logs the number of people and capture-to-pose latency for each published result. To swap back to dummy inference, stop the estimator and relaunch it with the same manifest and no model argument. Leave the camera and viewer running.
 
@@ -108,7 +111,7 @@ After the standalone Linux build, run the following in a shell that permits loca
 python3 tests/restart.py --bazel-bin bazel-bin --manifest config/mw_com_config.json
 ```
 
-For matcher unit tests, Docker and QNX integration tests, and formatting commands, see the [test guide](docs/testing.md). The [architecture](docs/architecture.md) explains the code and sample lifetimes. The [verification status](docs/status.md) records which platforms have passed.
+For optional [DataRouter multicast logging](docs/deployment.md#logging-profiles-and-datarouter), see the deployment guide. For matcher unit tests, Docker and QNX integration tests, and formatting commands, see the [test guide](docs/testing.md). The [architecture](docs/architecture.md) explains the code and sample lifetimes. The [verification status](docs/status.md) records which platforms have passed.
 
 ## PR and release verification
 

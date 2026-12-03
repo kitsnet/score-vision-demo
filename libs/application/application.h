@@ -5,13 +5,14 @@
 #include "libs/transport/score_transport.h"
 #include "score/mw/lifecycle/alive.h"
 #include "score/mw/lifecycle/report_running.h"
+#include "score/mw/log/logging.h"
 #include <charconv>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <exception>
-#include <iostream>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -30,11 +31,6 @@ inline bool lifecycle_managed()
 {
     const auto* managed = std::getenv("VISION_LIFECYCLE_MANAGED");
     return managed && std::string_view(managed) == "1";
-}
-
-inline void log_process(const char* event, std::string_view role)
-{
-    std::cout << (std::string(event) + ' ' + std::string(role) + ' ' + std::to_string(getpid()) + '\n') << std::flush;
 }
 
 // Own one Alive client on the same thread that reports completed loop work.
@@ -58,10 +54,9 @@ class ApplicationHealth
         alive_.emplace(role);
         if (score_mw_lifecycle_report_running() != 0)
             throw std::runtime_error("Launch Manager did not acknowledge readiness");
-        std::cout << (std::string("READY ") + role + ' ' + std::to_string(getpid()) +
-                      " uid=" + std::to_string(geteuid()) + " gid=" + std::to_string(getegid()) +
-                      " supplementary_groups=" + std::to_string(getgroups(0, nullptr)) + '\n')
-                  << std::flush;
+        score::mw::log::LogInfo("DIAG") << (std::string("READY ") + role + ' ' + std::to_string(getpid()) +
+                                            " uid=" + std::to_string(geteuid()) + " gid=" + std::to_string(getegid()) +
+                                            " supplementary_groups=" + std::to_string(getgroups(0, nullptr)));
     }
 
     void report_progress()
@@ -86,20 +81,28 @@ class ApplicationHealth
 
 inline void log_frame(const char* kind, FrameId id, uint64_t estimator_epoch = 0)
 {
-    std::cout << (std::string(kind) + ' ' + std::to_string(id.epoch) + ' ' + std::to_string(id.sequence) + ' ' +
-                  std::to_string(estimator_epoch) + '\n')
-              << std::flush;
+    score::mw::log::LogDebug("DIAG") << std::string_view(kind) << id.epoch << id.sequence << estimator_epoch;
 }
 
 template <class Run>
 int run_application(int argc, char** argv, Run run, const char* optional_arguments = nullptr, int optional_count = 1)
 {
+    if (const auto* config = std::getenv("MW_LOG_CONFIG_FILE"))
+    {
+        struct stat info{};
+        if (stat(config, &info) != 0 || !S_ISREG(info.st_mode) || access(config, R_OK) != 0)
+        {
+            score::mw::log::LogError("INIT") << "Cannot read MW_LOG_CONFIG_FILE" << std::string_view(config);
+            return 1;
+        }
+    }
+
     if (argc != 2 && (!optional_arguments || argc != 2 + optional_count))
     {
-        std::cerr << "usage: " << argv[0] << ' ' << transport_argument;
+        auto usage = score::mw::log::LogError("INIT");
+        usage << "usage:" << std::string_view(argv[0]) << std::string_view(transport_argument);
         if (optional_arguments)
-            std::cerr << ' ' << optional_arguments;
-        std::cerr << '\n';
+            usage << std::string_view(optional_arguments);
         return 2;
     }
 
@@ -110,7 +113,8 @@ int run_application(int argc, char** argv, Run run, const char* optional_argumen
         if (lifecycle_managed())
         {
             const std::string_view executable(argv[0]);
-            log_process("START", executable.substr(executable.find_last_of('/') + 1));
+            score::mw::log::LogInfo("DIAG")
+                << "START" << executable.substr(executable.find_last_of('/') + 1) << getpid();
         }
         init_transport(argv[1]);
         run();
@@ -118,7 +122,7 @@ int run_application(int argc, char** argv, Run run, const char* optional_argumen
     }
     catch (const std::exception& error)
     {
-        std::cerr << argv[0] << ": " << error.what() << '\n';
+        score::mw::log::LogError("INIT") << std::string_view(argv[0]) << std::string_view(error.what());
         return 1;
     }
 }

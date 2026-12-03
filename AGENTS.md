@@ -12,9 +12,12 @@ Read the [quick start](README.md) for the runnable demo and the [architecture](d
 - Require KVM in hosted QNX validation. Keep TCG explicit for local development. Run the autonomous crash and authorization scenario and the autonomous supervision scenario as separate mandatory QNX targets.
 - Generate the autonomous image's manifests at build time. Keep ITF an external observer and fault injector for the booted image, and keep the separate test that stages randomized manifests and launches Lifecycle manually. [QNX deployment](docs/deployment.md)
 - Derive managed credentials, LoLa authorization, autonomous QNX application security types and runtime ownership from `deploy/lifecycle/identities.json`. Keep standalone development unprivileged. Record tested authorization separately from configuration in the [authorization model](docs/security.md).
+- Keep per-process QNX policy rules under `deploy/qnx/security/processes/` and declarations and attribute membership in the manually maintained `types.txt`.
 - Compile the reviewed QNX policy with the pinned SDK and enforce it before autonomous Launch Manager starts. Keep LoLa endpoint and recovery permissions consistent with the pinned implementation and its Assumptions of Use. Keep policy diagnostics and faults external to ordinary application domains.
 - Update [architecture](docs/architecture.md) for changed design decisions and [status](docs/status.md) for verified behavior and open work. Raspberry Pi 5 deployment on QNX 8, physical capture and neural-network inference are later milestones. Safety qualification is outside the project scope.
 - Scope changes to the task and preserve unrelated user work.
+
+- Use Baselibs `mw::log` for application diagnostics and `DIAG` for integration records. Keep optional DataRouter startup independent of the vision Run Targets and Alive Supervision. [Logging deployment](docs/deployment.md#logging-profiles-and-datarouter)
 
 ## Component layout
 

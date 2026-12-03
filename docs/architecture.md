@@ -52,9 +52,13 @@ The two services share one deployment template. The manifest generator assigns t
 
 Application logic such as frame matching can be unit tested without starting S-CORE middleware. Multiprocess integration tests exercise LoLa allocation, discovery and reconnection through the applications’ normal entry points. [Test guide](testing.md)
 
-## Logging build verification
+## Application logging
 
-The build checks link the Baselibs logging frontend and its console backend with the Logging module’s remote registrant. The client and the upstream DataRouter use the same Communication Message Passing library as LoLa. The logging artifacts are built separately from the deployed binaries and the autonomous image. [Dependency baseline and build commands](testing.md#logging-build-verification)
+The four vision applications use the Baselibs `score::mw::log` frontend. The deployment assigns `CAM`, `POSE`, `VIEW` and `VSM` to those applications, `CTRL` to the State Manager's operator entry point, and preserves the upstream `LCLM` and `DR` identifiers. The common `DIAG` context carries START, READY, subscriptions, frame and pose identities, render state, Run Target and recovery events, and the estimator stall marker. `INIT`, `INFR` and `CTRL` carry startup, inference and operator diagnostics. Frame-level records use debug severity. Normal console output filters them out.
+
+The four application binaries link Baselibs' console recorder and Logging's statically registered DLTv1 remote backend. Each launched process selects its own configuration through `MW_LOG_CONFIG_FILE`. Baselibs reads the optional ECU configuration before the process configuration. Launch Manager retains Lifecycle's upstream C++ console logger. Its build selects either that logger or the Baselibs frontend, with no switch for remote registration. The project keeps the existing console option. [Logging profiles](deployment.md#logging-profiles-and-datarouter) · [Verification](testing.md#logging-build-verification)
+
+DataRouter is an optional unmonitored QM platform process. It reads shared logging buffers and sends verbose DLTv1 over UDP multicast. The vision Run Targets and Alive Supervision have no dependency on it. [Logging deployment](deployment.md#logging-profiles-and-datarouter)
 
 ## Managed lifecycle
 

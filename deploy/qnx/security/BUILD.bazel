@@ -12,6 +12,7 @@ _POLICY_SOURCES = [
     "types.txt",
     "platform.txt",
     "lola.txt",
+    "processes/datarouter.txt",
     "processes/development.txt",
     "processes/launch_manager.txt",
     ":roles",
@@ -42,7 +43,10 @@ genrule(
         export QNX_CONFIGURATION_EXCLUSIVE=/var/tmp/.qnx
         export QNX_SHARED_LICENSE_FILE=/opt/score_qnx/license/licenses
         "$$compiler" -o "$@" %s
-    """ % (_COMPILER, " ".join(["$(location %s)" % source for source in _POLICY_SOURCES])),
+    """ % (
+        _COMPILER,
+        " ".join(["$(location %s)" % source for source in _POLICY_SOURCES]),
+    ),
     exec_compatible_with = [
         "@platforms//cpu:x86_64",
         "@platforms//os:linux",

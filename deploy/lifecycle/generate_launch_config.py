@@ -13,6 +13,7 @@ def launch_config(config, identities, platform):
         defaults["bin_dir"] = "/proc/self/cwd/bin"
     if set(config["components"]) != {role for role, identity in identities.items() if identity["managed"]}:
         raise ValueError("Launch Manager components do not match the managed deployment identities")
+    config_root = "etc" if platform == "linux" else "/opt/score-vision/lifecycle/etc"
     for role, component in config["components"].items():
         identity = identities[role]
         deployment = component.setdefault("deployment_config", {})
@@ -21,7 +22,9 @@ def launch_config(config, identities, platform):
         cycle = supervision["reporting_cycle_ms"]
         # Target eight reports per reporting window with headroom for scheduling jitter.
         interval = (cycle + 7) // 8
-        deployment.setdefault("environmental_variables", {})["VISION_ALIVE_INTERVAL_MS"] = str(interval)
+        environment = deployment.setdefault("environmental_variables", {})
+        environment["VISION_ALIVE_INTERVAL_MS"] = str(interval)
+        environment["MW_LOG_CONFIG_FILE"] = f"{config_root}/logging/{role}.json"
         sandbox = deployment["sandbox"] = {
             **defaults["sandbox"],
             "uid": identity["uid"],

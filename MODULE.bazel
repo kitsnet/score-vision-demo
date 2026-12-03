@@ -92,3 +92,10 @@ single_version_override(
         "//deploy/lifecycle/patches:unexpected_termination_status.patch",
     ],
 )
+
+# Keep the console envelope and payload together on shared Launch Manager stdout.
+single_version_override(
+    module_name = "score_baselibs",
+    patch_strip = 1,
+    patches = ["//deploy/lifecycle/patches:atomic_console_record.patch"],
+)

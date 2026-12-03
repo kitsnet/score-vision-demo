@@ -5,10 +5,10 @@
 #include "libs/application/application.h"
 #include "libs/application/frame_time.h"
 #include "libs/transport/score_transport.h"
+#include "score/mw/log/logging.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -60,7 +60,7 @@ void viewer(const char* output)
             {
                 std::error_code ec;
                 std::filesystem::remove(output_path, ec);
-                std::cout << "CAMERA_OFFLINE" << std::endl;
+                score::mw::log::LogInfo("DIAG") << "CAMERA_OFFLINE";
                 offline = true;
             }
             matcher.clear();

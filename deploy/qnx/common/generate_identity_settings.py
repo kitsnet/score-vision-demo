@@ -11,14 +11,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("identities", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("remote_logging", choices=("0", "1"))
     args = parser.parse_args()
     identities = json.loads(args.identities.read_text())
     services = (*DEPLOYMENT_VISION_IDS.values(), DEPLOYMENT_CONTROL_ID)
-    lines = [f"vision_service_ids='{' '.join(map(str, services))}'"]
-    for role in ("pose_viewer", "vision_control"):
+    lines = [f"vision_service_ids='{' '.join(map(str, services))}'", f"remote_logging={args.remote_logging}"]
+    for role in ("pose_viewer", "vision_control", "datarouter"):
         uid, gid = (identities[role][field] for field in ("uid", "gid"))
         lines.append(f"{role}_credentials={uid}:{gid}")
-    lines.append(f"vision_control_type={identities['vision_control']['security_type']}")
+        lines.append(f"{role}_type={identities[role]['security_type']}")
     args.output.write_text("\n".join(lines) + "\n")
 
 

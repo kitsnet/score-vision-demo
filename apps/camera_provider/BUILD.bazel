@@ -16,5 +16,6 @@ cc_binary(
         "//libs/application:frame_time",
         "//libs/synthetic_scene",
         "//libs/transport",
+        "@score_logging//score/mw/log/backend:remote",
     ],
 )

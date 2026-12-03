@@ -65,7 +65,7 @@ jobs:
       - name: Build the vision apps and Logging verification targets
         run: >-
           bazel build --lockfile_mode=error --config=host --config=logging
-          //apps/camera_provider //apps/pose_estimator //apps/pose_viewer
+          //apps/camera_provider //apps/pose_estimator //apps/pose_viewer //apps/vision_state_manager
           //tests/logging
 
   standalone-lola-restart:
@@ -114,7 +114,7 @@ jobs:
       - name: Set up Bazel
         uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
       - name: Build lifecycle bundle
-        run: bazel build --lockfile_mode=error --config=host //deploy/lifecycle:bundle
+        run: bazel build --lockfile_mode=error --config=host --define=vision_logging=remote-diagnostic //deploy/lifecycle:bundle
       - name: Verify managed identities and lifecycle recovery
         run: sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar
       - name: Verify Alive Supervision and bounded stall recovery

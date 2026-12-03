@@ -1,5 +1,3 @@
-type vision_lola_channel_t;
-
 # LoLa's QNX dispatch endpoints use dynamically allocated names. Use one
 # channel type for these endpoints because messaging runs in both directions.
 allow_attach vision_lola /mw_com/message_passing/LoLa_* vision_lola_channel_t;
@@ -8,10 +6,4 @@ allow vision_lola self:ability {
     nonroot
     public_channel
     spawn
-};
-
-allow vision_launch_manager_t self:ability {
-    schedule
-    signal:9,15,25
-    wait
 };

@@ -20,8 +20,10 @@ class Authorization:
         self.guest = guest
         self.identities = identities
         self.binary = PROBE_DIR / "authorization_probe"
+        self.logging_config = PROBE_DIR / "logging.json"
         guest.command(f"mkdir -m 755 {PROBE_DIR}")
         guest.sftp.put(str(executable), str(self.binary))
+        guest.write(self.logging_config, json.dumps({"appId": "AUTH", "logMode": "kConsole", "logLevel": "kWarn"}))
         guest.command(f"chmod 555 {self.binary}")
 
     def command(self, role, operation, argument, service="-", *, security_type=None):
@@ -37,7 +39,7 @@ class Authorization:
 
     def run(self, role, operation, argument, service="-", *, status=0, evidence=(), security_type=None):
         argv, credentials = self.command(role, operation, argument, service, security_type=security_type)
-        command = f"cd /var/score-vision && {shlex.join(argv)} 2>&1"
+        command = f"cd /var/score-vision && MW_LOG_CONFIG_FILE={self.logging_config} {shlex.join(argv)} 2>&1"
         result, output, errors = self.guest.command_result(command)
         log = output + errors
         assert result == status, (argv, result, log)
@@ -88,6 +90,19 @@ class Authorization:
                 evidence=(re.compile(rf"SECPOL_RESULT connect {pid} (Operation not permitted|Permission denied)"),),
             )
 
+    def logging_endpoints(self):
+        for role, path in (
+            ("camera_provider", "/mw_com/message_passing/logging.datarouter_recv"),
+            ("datarouter", "/mw_com/message_passing/LoLa_vision_probe"),
+        ):
+            self.run(
+                role,
+                "attach",
+                path,
+                status=3,
+                evidence=(re.compile(r"SECPOL_RESULT attach .* (Operation not permitted|Permission denied)"),),
+            )
+
     def filesystem(self, scenario, manager_pid):
         viewer = "pose_viewer"
         self.run(viewer, "create", scenario.output.with_name("probe.tmp"), evidence=("UNIX_ALLOWED create",))
@@ -95,10 +110,12 @@ class Authorization:
         for role in self.identities:
             for path in (
                 ETC / "launch_manager_config.bin",
-                ETC / f"{role}.json",
+                ETC / "logging" / f"{role}.json",
                 scenario.directory / "launch_manager.pid",
             ):
                 self.run(role, "write", path, status=3, evidence=("UNIX_ERROR write",))
+            if role != "datarouter":
+                self.run(role, "write", ETC / f"{role}.json", status=3, evidence=("UNIX_ERROR write",))
             binary = role if role != "vision_control" else "vision_state_manager"
             self.run(role, "write", ETC.parent / "bin" / binary, status=3, evidence=("UNIX_ERROR write",))
             self.run(
@@ -137,7 +154,7 @@ class Authorization:
 
     @contextmanager
     def running_probe(self, argv, credentials, log, ready):
-        process = self.guest.start(argv, log)
+        process = self.guest.start(argv, log, env={"MW_LOG_CONFIG_FILE": str(self.logging_config)})
         pid = None
         try:
             deadline = time.monotonic() + 15

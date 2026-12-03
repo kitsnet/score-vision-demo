@@ -10,6 +10,7 @@ cc_library(
     ],
     deps = [
         "//interfaces",
+        "@score_baselibs//score/mw/log",
         "@score_communication//score/mw/com",
     ],
 )

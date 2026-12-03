@@ -153,7 +153,7 @@ jobs:
       - name: Build Logging and run QNX LoLa, Lifecycle, and autonomous tests
         run: >-
           bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --config=logging
-          --local_test_jobs=1 --distdir="${RUNNER_TEMP}/qnx-distdir"
+          --define=vision_logging=remote-diagnostic --local_test_jobs=1 --distdir="${RUNNER_TEMP}/qnx-distdir"
           --nocache_test_results --test_output=all
           //tests/qnx:restart
           //tests/qnx:lifecycle

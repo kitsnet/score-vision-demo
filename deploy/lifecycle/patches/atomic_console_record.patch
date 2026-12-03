@@ -1,0 +1,278 @@
+diff --git a/score/mw/log/detail/text_recorder/console_recorder_factory.cpp b/score/mw/log/detail/text_recorder/console_recorder_factory.cpp
+--- a/score/mw/log/detail/text_recorder/console_recorder_factory.cpp
++++ b/score/mw/log/detail/text_recorder/console_recorder_factory.cpp
+@@ -35,7 +35,7 @@
+     const Configuration& config,
+     score::cpp::pmr::memory_resource* memory_resource) noexcept
+ {
+-    auto message_builder = std::make_unique<TextMessageBuilder>(config.GetEcuId());
++    auto message_builder = std::make_unique<TextMessageBuilder>(config.GetEcuId(), config.GetSlotSizeInBytes());
+     auto allocator = std::make_unique<CircularAllocator<LogRecord>>(config.GetNumberOfSlots(),
+                                                                     LogRecord{config.GetSlotSizeInBytes()});
+
+diff --git a/score/mw/log/detail/text_recorder/text_message_builder.cpp b/score/mw/log/detail/text_recorder/text_message_builder.cpp
+--- a/score/mw/log/detail/text_recorder/text_message_builder.cpp
++++ b/score/mw/log/detail/text_recorder/text_message_builder.cpp
+@@ -73,68 +73,43 @@
+
+ }  // namespace
+
+-TextMessageBuilder::TextMessageBuilder(const std::string_view ecu_id) noexcept
++TextMessageBuilder::TextMessageBuilder(const std::string_view ecu_id, std::size_t max_payload_size) noexcept
+     : IMessageBuilder(),
+-      header_payload_(kMaxHeaderSize, header_memory_),
+-      parsing_phase_{ParsingPhase::kHeader},
++      message_(kMaxHeaderSize + max_payload_size, message_memory_),
+       ecu_id_{ecu_id}
+ {
+ }
+
+ void TextMessageBuilder::SetNextMessage(LogRecord& log_record) noexcept
+ {
+-    log_record_ = log_record;
+-
+-    const auto& log_entry = log_record_.value().get().GetLogEntry();
+-    detail::TextFormat::PutFormattedTime(header_payload_);
+-    detail::TextFormat::Log(header_payload_, TimeStamp());
+-    detail::TextFormat::Log(header_payload_, std::string_view{"000"});
+-    detail::TextFormat::Log(header_payload_, ecu_id_.GetStringView());
+-    detail::TextFormat::Log(header_payload_, log_entry.app_id.GetStringView());
+-    detail::TextFormat::Log(header_payload_, log_entry.ctx_id.GetStringView());
+-    detail::TextFormat::Log(header_payload_, std::string_view{"log"});
+-    LogLevelToString(header_payload_, log_entry.log_level);
+-    detail::TextFormat::Log(header_payload_, std::string_view{"verbose"});
+-    detail::TextFormat::Log(header_payload_, log_entry.num_of_args);
+-    parsing_phase_ = ParsingPhase::kHeader;
++    message_.Reset();
++    const auto& log_entry = log_record.GetLogEntry();
++    detail::TextFormat::PutFormattedTime(message_);
++    detail::TextFormat::Log(message_, TimeStamp());
++    detail::TextFormat::Log(message_, std::string_view{"000"});
++    detail::TextFormat::Log(message_, ecu_id_.GetStringView());
++    detail::TextFormat::Log(message_, log_entry.app_id.GetStringView());
++    detail::TextFormat::Log(message_, log_entry.ctx_id.GetStringView());
++    detail::TextFormat::Log(message_, std::string_view{"log"});
++    LogLevelToString(message_, log_entry.log_level);
++    detail::TextFormat::Log(message_, std::string_view{"verbose"});
++    detail::TextFormat::Log(message_, log_entry.num_of_args);
++    // A shared stdout must receive the envelope and payload together. Separate
++    // writes allow other processes to interleave records between the two spans.
++    const auto& payload = log_entry.payload;
++    message_.Put(payload.data(), payload.size());
++    detail::TextFormat::TerminateLog(message_);
++    pending_ = true;
+ }
+
+ score::cpp::optional<score::cpp::span<const std::uint8_t>> TextMessageBuilder::GetNextSpan() noexcept
+ {
+-    if (!log_record_.has_value())
++    if (!pending_)
+     {
+         return {};
+     }
+-
+-    score::cpp::optional<score::cpp::span<const std::uint8_t>> return_result = {};
+-
+-    detail::VerbosePayload& verbose_payload = log_record_.value().get().GetVerbosePayload();
+-    switch (parsing_phase_)  // LCOV_EXCL_BR_LINE: exclude the "default" branch.
+-    {
+-        case ParsingPhase::kHeader:
+-            parsing_phase_ = ParsingPhase::kPayload;
+-            return_result = header_payload_.GetSpan();
+-            break;
+-        case ParsingPhase::kPayload:
+-            parsing_phase_ = ParsingPhase::kReinitialize;
+-            detail::TextFormat::TerminateLog(verbose_payload);
+-            return_result = log_record_.value().get().GetVerbosePayload().GetSpan();
+-            break;
+-        case ParsingPhase::kReinitialize:
+-            parsing_phase_ = ParsingPhase::kHeader;
+-            header_payload_.Reset();
+-            verbose_payload.Reset();
+-            log_record_.reset();
+-            break;
+-            // LCOV_EXCL_START
+-            // This part of the code should never be reached due to design of the switch state processing logic.
+-        default:
+-            std::cerr << "Enum ParsingPhase contains wrong value\n";
+-            return_result = score::cpp::nullopt;
+-            break;
+-            // LCOV_EXCL_STOP
+-    }
+-    return return_result;
++    pending_ = false;
++    return message_.GetSpan();
+ }
+
+ }  // namespace detail
+diff --git a/score/mw/log/detail/text_recorder/text_message_builder.h b/score/mw/log/detail/text_recorder/text_message_builder.h
+--- a/score/mw/log/detail/text_recorder/text_message_builder.h
++++ b/score/mw/log/detail/text_recorder/text_message_builder.h
+@@ -27,23 +27,16 @@
+ class TextMessageBuilder : public IMessageBuilder
+ {
+   public:
+-    explicit TextMessageBuilder(const std::string_view ecu_id) noexcept;
++    explicit TextMessageBuilder(const std::string_view ecu_id, std::size_t max_payload_size) noexcept;
+
+     score::cpp::optional<score::cpp::span<const std::uint8_t>> GetNextSpan() noexcept override;
+
+     void SetNextMessage(LogRecord& log_record) noexcept override;
+
+   private:
+-    enum class ParsingPhase : std::uint8_t
+-    {
+-        kHeader = 0,
+-        kPayload,
+-        kReinitialize,
+-    };
+-    score::cpp::optional<std::reference_wrapper<LogRecord>> log_record_;
+-    ByteVector header_memory_;
+-    detail::VerbosePayload header_payload_;
+-    ParsingPhase parsing_phase_;
++    ByteVector message_memory_;
++    detail::VerbosePayload message_;
++    bool pending_{false};
+     LoggingIdentifier ecu_id_;
+ };
+
+diff --git a/score/mw/log/detail/text_recorder/text_message_builder_test.cpp b/score/mw/log/detail/text_recorder/text_message_builder_test.cpp
+--- a/score/mw/log/detail/text_recorder/text_message_builder_test.cpp
++++ b/score/mw/log/detail/text_recorder/text_message_builder_test.cpp
+@@ -10,132 +10,129 @@
+  *
+  * SPDX-License-Identifier: Apache-2.0
+  ********************************************************************************/
+ #include "score/mw/log/detail/text_recorder/text_message_builder.h"
+ #include "score/mw/log/log_level.h"
+
+ #include "gtest/gtest.h"
+ #include <gmock/gmock.h>
+
+ namespace score
+ {
+ namespace mw
+ {
+ namespace log
+ {
+ namespace detail
+ {
+ namespace
+ {
+
+ using ::testing::HasSubstr;
+-using ::testing::StrEq;
++using ::testing::EndsWith;
+
+ const std::map<LogLevel, std::string> kLevels = {
+     {LogLevel::kOff, "off"},
+     {LogLevel::kFatal, "fatal"},
+     {LogLevel::kError, "error"},
+     {LogLevel::kWarn, "warn"},
+     {LogLevel::kInfo, "info"},
+     {LogLevel::kDebug, "debug"},
+     {LogLevel::kVerbose, "verbose"},
+ };
+
+ class TextMessageBuilderFixture : public ::testing::TestWithParam<LogLevel>
+ {
+   public:
+     void SetUp() override
+     {
+         auto& log_entry = log_record_.GetLogEntry();
+
+         log_entry.app_id = LoggingIdentifier{"TMB"};
+         log_entry.ctx_id = LoggingIdentifier{"CTX"};
+         //  log_entry.timestamp_steady_nsec = 8791823749;
+         //  log_entry.timestamp_system_nsec = 8872983746;
+         log_entry.num_of_args = 7;
+         log_entry.log_level = LogLevel::kWarn;
+         log_entry.payload = ByteVector{'p', 'a', 'y', 'l', 'o', 'a', 'd'};
+     }
+     void TearDown() override {}
+
+   protected:
+-    TextMessageBuilder unit_{"XECU"};
++    TextMessageBuilder unit_{"XECU", 2048U};
+     LogRecord log_record_;
+ };
+
+-TEST_F(TextMessageBuilderFixture, ShallDepleteAfterHeaderAndPayload)
++TEST_F(TextMessageBuilderFixture, ReturnsHeaderAndPayloadInOneSpan)
+ {
+     RecordProperty("Requirement", "SCR-861534");
+     RecordProperty("ASIL", "B");
+     RecordProperty("Description", "TextMessageBuilder shall deplete after getting header and payload.");
+     RecordProperty("TestingTechnique", "Requirements-based test");
+     RecordProperty("DerivationTechnique", "requirements-analysis");  // requirements
+
+     unit_.SetNextMessage(log_record_);
+     const auto first = unit_.GetNextSpan();
+     EXPECT_TRUE(first.has_value());
+-    const auto second = unit_.GetNextSpan();
+-    EXPECT_TRUE(second.has_value());
+     const auto end = unit_.GetNextSpan();
+     EXPECT_FALSE(end.has_value());
+ }
+
+ TEST_F(TextMessageBuilderFixture, HeaderShallHaveSpecificElements)
+ {
+     RecordProperty("Requirement", "SCR-861534");
+     RecordProperty("ASIL", "B");
+     RecordProperty("Description",
+                    "Header of TextMessageBuilder shall have specific elements like context id, application id, ecu id, "
+                    "and number of args.");
+     RecordProperty("TestingTechnique", "Requirements-based test");
+     RecordProperty("DerivationTechnique", "requirements-analysis");  // requirements
+
+     unit_.SetNextMessage(log_record_);
+
+     const auto header_span = unit_.GetNextSpan().value();
+     const auto string_content =
+         std::string(reinterpret_cast<const char*>(header_span.data()), static_cast<std::size_t>(header_span.size()));
+     EXPECT_THAT(string_content, HasSubstr(" TMB "));
+     EXPECT_THAT(string_content, HasSubstr(" CTX "));
+     EXPECT_THAT(string_content, HasSubstr(" 000 XECU "));
+     EXPECT_THAT(string_content, HasSubstr(" 7 "));  // number of args
+     EXPECT_THAT(string_content, HasSubstr(" verbose "));
+     EXPECT_THAT(string_content, HasSubstr(" log "));
+     EXPECT_THAT(string_content, HasSubstr(" warn "));
+ }
+
+ TEST_F(TextMessageBuilderFixture, PayloadShouldHaveSetText)
+ {
+     RecordProperty("Requirement", "SCR-861534");
+     RecordProperty("ASIL", "B");
+     RecordProperty("Description", "Payload of TextMessageBuilder shall have the set text.");
+     RecordProperty("TestingTechnique", "Requirements-based test");
+     RecordProperty("DerivationTechnique", "requirements-analysis");  // requirements
+
+     unit_.SetNextMessage(log_record_);
+
+-    std::ignore = unit_.GetNextSpan();
+     const auto payload_span = unit_.GetNextSpan().value();
+     const auto string_content =
+         std::string(reinterpret_cast<const char*>(payload_span.data()), static_cast<std::size_t>(payload_span.size()));
+-    EXPECT_THAT(string_content, StrEq("payload"));
++    EXPECT_THAT(string_content, EndsWith("payload\n"));
+ }
+
+ INSTANTIATE_TEST_SUITE_P(TestLevels,
+                          TextMessageBuilderFixture,
+                          ::testing::Values(LogLevel::kOff,
+                                            LogLevel::kFatal,
+                                            LogLevel::kError,
+                                            LogLevel::kWarn,
+                                            LogLevel::kInfo,
+                                            LogLevel::kDebug,
+                                            LogLevel::kVerbose));
+
+ TEST_P(TextMessageBuilderFixture, HeaderShallHaveLevelPrintedForAllParams)
+ {
+     RecordProperty("Requirement", "SCR-861534");
+     RecordProperty("ASIL", "B");
+     RecordProperty("Description", "Header of TextMessageBuilder shall have printed level for all parameters.");
+     RecordProperty("TestingTechnique", "Requirements-based test");
+     RecordProperty("DerivationTechnique", "requirements-analysis");  // requirements
+
+     auto& log_entry = log_record_.GetLogEntry();

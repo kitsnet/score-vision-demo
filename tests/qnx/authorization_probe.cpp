@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "libs/transport/score_transport.h"
 #include "score/mw/lifecycle/ilm_control.hpp"
+#include "score/mw/log/logging.h"
 #include <fcntl.h>
 #include <secpol/secpol.h>
 #include <sys/dispatch.h>
@@ -244,7 +245,7 @@ int main(int argc, char** argv)
     }
     catch (const std::exception& error)
     {
-        std::cerr << error.what() << '\n';
+        score::mw::log::LogError("INIT") << std::string_view(error.what());
         return 1;
     }
 }

@@ -1,0 +1,16 @@
+{
+    "channels": {
+        "VISN": {
+            "address": "0.0.0.0",
+            "port": 3491,
+            "dstAddress": "239.255.42.99",
+            "dstPort": 3490,
+            "ecu": "VISN",
+            "channelThreshold": "kVerbose"
+        }
+    },
+    "channelAssignments": {},
+    "messageThresholds": {},
+    "defaultChannel": "VISN",
+    "defaultThreshold": "kVerbose"
+}

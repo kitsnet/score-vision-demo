@@ -1,8 +1,8 @@
 # Autonomous QNX security policy
 
-- [platform.txt](platform.txt) defines development and early-platform policy.
-- [vision.txt](vision.txt) defines the LoLa namespace, channel permissions and Launch Manager abilities.
-- Bazel renders the application type declarations and Launch Manager credential and transition ranges from [identities.json](../../lifecycle/identities.json).
+- [types.txt](types.txt) is the manually maintained list of types, attributes, and memberships. Review any unrestricted declarations there.
+- [platform.txt](platform.txt) covers the early BSP. [lola.txt](lola.txt) defines shared LoLa rules. The files under [processes/](processes/) contain process-specific grants.
+- Bazel renders only Launch Manager's child credential and transition ranges from the managed entries in [identities.json](../../lifecycle/identities.json).
 - Bazel calls `secpolcompile` and its licensing library from the pinned QNX SDP 8.0.4 host package. The build uses the same shared license location as the pinned C++ toolchain. The ImageFS rule stages the result at `/proc/boot/secpol.bin`.
 
 ```sh
@@ -10,7 +10,7 @@ bazel build --lockfile_mode=error --config=qnx-x86_64 //deploy/qnx/security:poli
 bazel build --lockfile_mode=error --config=qnx-aarch64 //deploy/qnx/security:policy
 ```
 
-The x86_64 and AArch64 configurations resolve the same multiarch SDK archive. The Linux-host tool produces a binary policy for the selected SDP format without taking a guest CPU option. The autonomous IFS currently targets x86_64. [QNX secpolcompile](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/secpolcompile.html) · [SDK and licensing](../../../docs/testing.md#qnx-8-with-lola-in-qemu)
+A focused check of the public S-CORE integration and pinned modules found no reusable policy fragment composer. The x86_64 and AArch64 configurations resolve the same multiarch SDK archive. The Linux-host tool produces a binary policy for the selected SDP format without taking a guest CPU option. The autonomous IFS currently targets x86_64. [QNX secpolcompile](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/secpolcompile.html) · [SDK and licensing](../../../docs/testing.md#qnx-8-with-lola-in-qemu)
 
 ## Refine and verify a change
 

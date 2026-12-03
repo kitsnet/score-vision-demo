@@ -35,7 +35,14 @@ publish_exit() {
     printf 'VISION_BOOT Launch Manager exited with status %s\n' "$(cat launch_manager.exit)" >&3
 }
 
+manager_logging="$deployment/etc/logging/launch_manager.json"
+if [ ! -r "$manager_logging" ]; then
+    echo "VISION_BOOT Launch Manager logging configuration is missing" >&2
+    exit 1
+fi
+
 run_manager() {
+    export MW_LOG_CONFIG_FILE="$manager_logging"
     "$deployment/bin/policy_exec" vision_launch_manager_t "$deployment/bin/launch_manager" -c "$deployment/etc/launch_manager_config.bin" </dev/null 3>&- &
     pid=$!
     printf '%s\n' "$pid" > launch_manager.pid.tmp

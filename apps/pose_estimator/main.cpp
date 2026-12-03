@@ -5,10 +5,10 @@
 #include "libs/application/frame_time.h"
 #include "libs/synthetic_scene/synthetic_scene.h"
 #include "libs/transport/score_transport.h"
+#include "score/mw/log/logging.h"
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
-#include <iostream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -27,8 +27,7 @@ void stall_if_requested(const std::string& marker, FrameId frame)
     if (marker.empty() || access(marker.c_str(), F_OK) != 0)
         return;
 
-    std::cout << "ESTIMATOR_STALL " << getpid() << ' ' << frame.epoch << ' ' << frame.sequence << ' ' << now_ns()
-              << std::endl;
+    score::mw::log::LogWarn("DIAG") << "ESTIMATOR_STALL" << getpid() << frame.epoch << frame.sequence << now_ns();
     while (!stop_requested)
         std::this_thread::sleep_for(25ms);
 }
@@ -81,8 +80,9 @@ void estimator(MoveNet* model)
             {
                 log_frame("POSE", pose.id, estimator_epoch);
                 if (model)
-                    std::cout << "INFERENCE " << pose.id.epoch << ' ' << pose.id.sequence << " people=" << pose.count
-                              << " capture_to_pose_ms=" << (pose.end_ns - pose.capture_ns) / 1'000'000.0 << std::endl;
+                    score::mw::log::LogDebug("INFR")
+                        << "INFERENCE" << pose.id.epoch << pose.id.sequence << "people=" << pose.count
+                        << "capture_to_pose_ms=" << (pose.end_ns - pose.capture_ns) / 1'000'000.0;
             }
         }
         health.report_progress();
@@ -111,7 +111,7 @@ int main(int argc, char** argv)
                         throw std::invalid_argument("VISION_MOVENET_LONG_EDGE must be an unsigned integer");
                 }
                 model.emplace(library ? library : "libtensorflowlite_c.so", argv[2], long_edge);
-                std::cout << "MOVENET long_edge=" << long_edge << std::endl;
+                score::mw::log::LogInfo("INFR") << "MOVENET long_edge=" << long_edge;
             }
             estimator(model ? &*model : nullptr);
         },

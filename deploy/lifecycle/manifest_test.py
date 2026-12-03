@@ -73,8 +73,30 @@ class ManifestTest(unittest.TestCase):
             manifests = dict(lifecycle_manifests(SERVICE_TEMPLATE, CONTROL_TEMPLATE, self.identities))
         self.check_manifests(manifests, 60013, 51057)
 
+    def test_logging_configs(self):
+        expected_ids = {
+            "camera_provider": "CAM",
+            "pose_estimator": "POSE",
+            "pose_viewer": "VIEW",
+            "vision_state_manager": "VSM",
+            "vision_control": "CTRL",
+            "launch_manager": "LCLM",
+            "datarouter": "DR",
+        }
+        directory = DIRECTORY / "logging"
+        self.assertEqual({path.stem for path in directory.glob("*.json")}, set(expected_ids))
+        for role, app_id in expected_ids.items():
+            with self.subTest(role=role):
+                config = json.loads((directory / f"{role}.json").read_text())
+                self.assertEqual(config["appId"], app_id)
+                self.assertIn(config["logMode"], {"kConsole", "kConsole|kRemote"})
+                if "kRemote" in config["logMode"]:
+                    self.assertTrue(self.identities[role]["managed"])
+                    self.assertEqual(config["datarouterUid"], self.identities["datarouter"]["uid"])
+                    self.assertFalse(config["dynamicDatarouterIdentifiers"])
+
     def test_launch_config(self):
-        self.assertEqual(set(self.identities), set(ROLES) - {"mw_com_config"})
+        self.assertEqual(set(self.identities), (set(ROLES) - {"mw_com_config"}) | {"datarouter"})
         for key in ("uid", "gid"):
             ids = [identity[key] for identity in self.identities.values()]
             self.assertTrue(all(1024 <= value < 65534 for value in ids), ids)
@@ -83,7 +105,7 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(len(types), len(self.identities))
         for mode, enforced in (("platform", False), ("autonomous", True)):
             config = json.loads((DIRECTORY / mode / "launch_manager_config.json").read_text())
-            self.assertEqual(set(config["components"]), set(self.identities) - {"vision_control"})
+            self.assertEqual(set(config["components"]), set(ROLES) - {"mw_com_config", "vision_control"})
             profile = config["defaults"]["component_properties"]["application_profile"]
             self.assertEqual(profile["application_type"], "Reporting_And_Supervised")
             alive = profile["alive_supervision"]
@@ -103,7 +125,10 @@ class ManifestTest(unittest.TestCase):
                 with self.subTest(role=role, mode=mode):
                     deployment = component["deployment_config"]
                     sandbox = deployment["sandbox"]
-                    interval = int(deployment["environmental_variables"]["VISION_ALIVE_INTERVAL_MS"])
+                    environment = deployment["environmental_variables"]
+                    interval = int(environment["VISION_ALIVE_INTERVAL_MS"])
+                    log_config = Path(environment["MW_LOG_CONFIG_FILE"])
+                    self.assertEqual(log_config.parts[-3:], ("etc", "logging", f"{role}.json"))
                     profile_override = component["component_properties"].get("application_profile", {})
                     reporting_cycle = {**alive, **profile_override.get("alive_supervision", {})}["reporting_cycle_ms"]
                     self.assertEqual(reporting_cycle, 2000)

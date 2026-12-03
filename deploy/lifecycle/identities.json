@@ -1,7 +1,8 @@
 {
-  "camera_provider": {"uid": 21001, "gid": 21001, "security_type": "vision_camera_t"},
-  "pose_estimator": {"uid": 21002, "gid": 21002, "security_type": "vision_estimator_t"},
-  "pose_viewer": {"uid": 21003, "gid": 21003, "security_type": "vision_viewer_t"},
-  "vision_state_manager": {"uid": 21004, "gid": 21004, "security_type": "vision_state_manager_t"},
-  "vision_control": {"uid": 21005, "gid": 21005, "security_type": "vision_control_t"}
+  "camera_provider": {"log_app_id": "CAM", "uid": 21001, "gid": 21001, "security_type": "vision_camera_t", "managed": true},
+  "pose_estimator": {"log_app_id": "POSE", "uid": 21002, "gid": 21002, "security_type": "vision_estimator_t", "managed": true},
+  "pose_viewer": {"log_app_id": "VIEW", "uid": 21003, "gid": 21003, "security_type": "vision_viewer_t", "managed": true},
+  "vision_state_manager": {"log_app_id": "VSM", "uid": 21004, "gid": 21004, "security_type": "vision_state_manager_t", "managed": true},
+  "vision_control": {"log_app_id": "CTRL", "uid": 21005, "gid": 21005, "security_type": "vision_control_t", "managed": false},
+  "datarouter": {"log_app_id": "DR", "uid": 21006, "gid": 21006, "security_type": "vision_datarouter_t", "managed": false}
 }

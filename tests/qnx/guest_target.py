@@ -83,10 +83,12 @@ class GuestTarget:
         assert status == 0, f"Guest command {command!r} exited {status}: {errors}"
         return output
 
-    def start(self, argv, log):
+    def start(self, argv, log, *, env=None, stderr=None):
         # ITF reports its shell's PID. Replace that shell and log in the guest
         # so SIGKILL reaches the application and SSH chunks cannot split records.
-        command = f"exec {shlex.join(argv)} >{shlex.quote(str(log))} 2>&1"
+        environment = "".join(f"export {key}={shlex.quote(value)}; " for key, value in (env or {}).items())
+        errors = shlex.quote(str(stderr)) if stderr else "&1"
+        command = f"{environment}exec {shlex.join(argv)} >{shlex.quote(str(log))} 2>{errors}"
         process = self.target.execute_async("exec", ["/bin/sh", "-c", command])
         return GuestProcess(process, self)
 
@@ -104,8 +106,8 @@ class GuestTarget:
             return ["on", "-T", identity["security_type"], "-u", credentials, *argv]
         return [LOLA_ABILITIES, "on", "-u", credentials, *argv]
 
-    def start_as(self, argv, log, identity):
-        return self.start(self.identity_command(argv, identity), log)
+    def start_as(self, argv, log, identity, *, env=None):
+        return self.start(self.identity_command(argv, identity), log, env=env)
 
     def verify_credentials(self, pid, identity):
         uid, gid = identity["uid"], identity["gid"]

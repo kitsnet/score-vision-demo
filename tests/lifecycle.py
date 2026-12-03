@@ -14,7 +14,8 @@ import tarfile
 import tempfile
 import time
 
-from tests.restart import FrameRecord, LocalTarget, PPM_HEADER
+from tests.dlt import MulticastDiagnostics
+from tests.restart import FrameRecord, LocalTarget, LOG_APP_IDS, PPM_HEADER, diagnostic
 
 CAMERA = "camera_provider"
 ESTIMATOR = "pose_estimator"
@@ -24,6 +25,7 @@ ROLES = {CAMERA, ESTIMATOR, VIEWER, STATE_MANAGER}
 PROCESS = re.compile(r"\b(START|READY) (\w+) (\d+)\b")
 CREDENTIALS = re.compile(r"\bREADY (\w+) (\d+) uid=(\d+) gid=(\d+) supplementary_groups=(\d+)\b")
 FRAME = re.compile(r"\b(FRAME|POSE|RAW|OVERLAY) (\d+) (\d+) (\d+)\b")
+FRAME_APP_IDS = {"FRAME": "CAM", "POSE": "POSE", "RAW": "VIEW", "OVERLAY": "VIEW"}
 SUPERVISION_ACTIVE = re.compile(r"Alive Supervision \( (\w+) \) switched to OK")
 SUPERVISION_KILL = re.compile(r"Component: (\w+) pid: (\d+) alive supervision failed, stopping the resource forcefully")
 GREEN = b"\x14\xff\x32"
@@ -59,14 +61,23 @@ class LifecycleScenario:
         self.starts = {}
         self.frames = {}
         self.manager = None
+        self.remote = None
         self.snapshot_count = 0
         self.snapshot_seconds = 0.0
 
     def start(self, launch_manager, config):
-        command = f"cd {shlex.quote(str(self.directory))} && ulimit -c 0 && exec {shlex.join([str(launch_manager), '-c', str(config)])}"
+        logging_config = launch_manager.parent.parent / "etc/logging/launch_manager.json"
+        command = (
+            f"cd {shlex.quote(str(self.directory))} && ulimit -c 0 && "
+            f"test -r {shlex.quote(str(logging_config))} && "
+            f"export MW_LOG_CONFIG_FILE={shlex.quote(str(logging_config))} && "
+            f"exec {shlex.join([str(launch_manager), '-c', str(config)])}"
+        )
         self.manager = self.target.start_manager(["/bin/sh", "-c", command], self.log)
 
     def update(self):
+        if self.remote:
+            self.remote.drain()
         started = time.monotonic()
         content = self.target.read(self.log) or b""
         self.lines = content.rpartition(b"\n")[0].decode(errors="replace").splitlines()
@@ -74,14 +85,27 @@ class LifecycleScenario:
         self.starts.clear()
         self.frames.clear()
         for index, line in enumerate(self.lines):
-            for event, role, pid in PROCESS.findall(line):
+            app_id, payload = diagnostic(line)
+            for event, role, pid in PROCESS.findall(payload):
+                assert app_id == LOG_APP_IDS[role], line
                 events = self.ready if event == "READY" else self.starts
                 events.setdefault(role, []).append((index, int(pid)))
-            for event, epoch, sequence, estimator in FRAME.findall(line):
+            for event, epoch, sequence, estimator in FRAME.findall(payload):
+                assert app_id == FRAME_APP_IDS[event], line
                 frame = FrameRecord(int(epoch), int(sequence), int(estimator))
                 self.frames.setdefault(event, []).append((index, frame))
         self.snapshot_count += 1
         self.snapshot_seconds += time.monotonic() - started
+
+    def verify_remote(self, observer):
+        expected = {("CAM", "FRAME"), ("POSE", "POSE"), ("VIEW", "OVERLAY"), ("VSM", "RUN_TARGET")}
+        estimator = self.latest_pids()[ESTIMATOR]
+
+        def received():
+            observer.drain()
+            return expected <= observer.observed and ("POSE", estimator) in observer.ready
+
+        self.wait(received, "decoded multicast DLTv1 DIAG from all four apps, including the replacement estimator", 5)
 
     def wait(self, predicate, description, timeout=60):
         deadline = time.monotonic() + timeout
@@ -106,7 +130,7 @@ class LifecycleScenario:
         logged = {
             (role, int(pid)): tuple(map(int, (uid, gid, groups)))
             for line in self.lines
-            for role, pid, uid, gid, groups in CREDENTIALS.findall(line)
+            for role, pid, uid, gid, groups in CREDENTIALS.findall(diagnostic(line)[1])
         }
         for role, pid in self.latest_pids().items():
             identity = self.identities[role]
@@ -313,7 +337,12 @@ class LifecycleScenario:
 
     def request_target(self, controller, name):
         argv = [str(controller), str(self.directory / "etc/vision_control.json"), name]
-        client = self.target.start_as(argv, self.directory / f"{name}.log", self.identities["vision_control"])
+        client = self.target.start_as(
+            argv,
+            self.directory / f"{name}.log",
+            self.identities["vision_control"],
+            env={"MW_LOG_CONFIG_FILE": str(controller.parent.parent / "etc/logging/vision_control.json")},
+        )
         assert client.wait(timeout=15) == 0, self.target.read(self.directory / f"{name}.log")
 
     def explicit_transition(self, controller, before):
@@ -424,8 +453,10 @@ def verify_lifecycle(
     recovery_delay,
     initialization_failure=False,
     supervision=False,
+    remote=None,
 ):
     scenario = LifecycleScenario(target, directory, platform, identities)
+    scenario.remote = remote
     scenario.start(binaries / "launch_manager", config)
     with observed_lifecycle(scenario):
         if initialization_failure:
@@ -438,6 +469,8 @@ def verify_lifecycle(
             scenario.persistent_stall(overlay, recovery_delay)
         else:
             verify_recovery(scenario, binaries / STATE_MANAGER, scenario.initial_overlay())
+            if remote:
+                scenario.verify_remote(remote)
 
 
 def verify_recovery(scenario, controller, overlay):
@@ -487,7 +520,7 @@ class LocalLifecycleTarget(LocalTarget):
         assert records["Groups"] == [], records["Groups"]
 
     @staticmethod
-    def start_as(argv, log, identity):
+    def start_as(argv, log, identity, *, env=None):
         with log.open("w") as output:
             return subprocess.Popen(
                 argv,
@@ -496,6 +529,7 @@ class LocalLifecycleTarget(LocalTarget):
                 user=identity["uid"],
                 group=identity["gid"],
                 extra_groups=[],
+                env={**os.environ, **(env or {})},
             )
 
     @staticmethod
@@ -509,6 +543,37 @@ class LocalLifecycleTarget(LocalTarget):
         except ProcessLookupError:
             return False
         return True
+
+
+@contextmanager
+def observe_linux_remote(directory, target, identities, enabled):
+    config = json.loads((directory / "etc/logging/camera_provider.json").read_text())
+    if not enabled or "kRemote" not in config["logMode"]:
+        yield None
+        return
+    channels = json.loads((directory / "etc/log-channels.json").read_text())
+    channel = channels["channels"][channels["defaultChannel"]]
+    observer = MulticastDiagnostics(
+        channel["dstAddress"], channel["dstPort"], channel.get("multicastInterface", "0.0.0.0")
+    )
+    router_log = directory / "datarouter.log"
+    router = target.start([sys.executable, str(directory / "run_datarouter.py")], router_log)
+    try:
+        yield observer
+        assert router.poll() is None, router_log.read_text()
+        target.verify_credentials(router.pid, identities["datarouter"])
+    except AssertionError:
+        print(router_log.read_text(), flush=True)
+        raise
+    finally:
+        observer.socket.close()
+        if router.poll() is None:
+            router.terminate()
+            try:
+                router.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                router.kill()
+                router.wait(timeout=5)
 
 
 def main():
@@ -529,17 +594,20 @@ def main():
             if failure:
                 manifest = directory / "etc/pose_estimator.json"
                 manifest.write_text(without_pose_service(manifest.read_text()))
-            verify_lifecycle(
-                LocalLifecycleTarget(),
-                directory,
-                directory / "bin",
-                directory / "etc/launch_manager_config.bin",
-                args.platform,
-                identities,
-                recovery_delay=configured_recovery_delay(directory / "etc/launch_manager_config.json"),
-                initialization_failure=failure,
-                supervision=args.supervision,
-            )
+            target = LocalLifecycleTarget()
+            with observe_linux_remote(directory, target, identities, not (failure or args.supervision)) as remote:
+                verify_lifecycle(
+                    target,
+                    directory,
+                    directory / "bin",
+                    directory / "etc/launch_manager_config.bin",
+                    args.platform,
+                    identities,
+                    recovery_delay=configured_recovery_delay(directory / "etc/launch_manager_config.json"),
+                    initialization_failure=failure,
+                    supervision=args.supervision,
+                    remote=remote,
+                )
 
 
 if __name__ == "__main__":

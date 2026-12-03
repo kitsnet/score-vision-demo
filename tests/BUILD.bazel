@@ -9,6 +9,7 @@ py_test(
         "//apps/camera_provider",
         "//apps/pose_estimator",
         "//apps/pose_viewer",
+        "//deploy/lifecycle:standalone_logging_config",
     ],
     main = "restart.py",
     tags = [
@@ -35,7 +36,10 @@ py_library(
 
 py_library(
     name = "lifecycle_scenario",
-    srcs = ["lifecycle.py"],
+    srcs = [
+        "dlt.py",
+        "lifecycle.py",
+    ],
     visibility = [
         "//tests/linux:__pkg__",
         "//tests/qnx:__pkg__",

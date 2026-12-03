@@ -72,10 +72,12 @@ jobs:
       - name: Cross-build QNX AArch64 deployment payload
         run: >-
           bazel build --lockfile_mode=error --config=qnx-aarch64 --config=logging
+          --define=vision_logging=remote
           --distdir="${RUNNER_TEMP}/qnx-distdir"
           //deploy/lifecycle:qnx_binaries
           //deploy/lifecycle:qnx_config
           //deploy/lifecycle:qnx_autonomous_config
+          //deploy/lifecycle:qnx_logging_config
           //deploy/qnx/security:policy
           //deploy/qnx/security:policy_exec
           //tests/logging

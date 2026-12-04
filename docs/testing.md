@@ -84,22 +84,12 @@ Reuse the generated role manifests when restarting a process within one session.
 Use an x86_64 Linux host with Python 3, `qemu-system-x86_64`, `unshare`, `ip`, `ping`, and user and network namespaces enabled.
 
 1. Get a myQNX account with an assigned QNX 8 license. QNX Everywhere offers licenses for eligible personal non-commercial use. [QNX Everywhere](https://www.qnx.com/products/everywhere/)
-2. Install QNX SDP 8 through QNX Software Center. Copy the license files from `~/.qnx/license/licenses/` into `/opt/score_qnx/license/licenses/` and make them readable by the build user. [S-CORE toolchain setup](https://github.com/eclipse-score/bazel_cpp_toolchains/blob/v1.0.5/docs/qnx_integration.md#licensing)
-3. Add this entry to your `~/.netrc` with your own myQNX credentials and run `chmod 600 ~/.netrc`. The QNX Bazel config invokes the credential helper from S-CORE communication automatically. The helper also accepts `SCORE_QNX_USER` and `SCORE_QNX_PASSWORD`. [Credential helper](../third_party/qnx_credential_helper.py)
-
-   ```netrc
-   machine qnx.com
-     login YOUR_MYQNX_EMAIL
-     password YOUR_MYQNX_PASSWORD
-   ```
+2. Activate the QNX SDP 8 license through Software Center. Copy the license from `~/.qnx/license/licenses` to `/opt/score_qnx/license/licenses` and make it readable by the build user.
+3. Use the private package or independently recreate and stage the locked QNX SDP 8.0.5 archive in a local Bazel distribution directory. Use `--distdir` in the build or add it to your local Bazel configuration. [QNX SDK setup](qnx-sdp.md)
 
 ```sh
-bazel test --lockfile_mode=error --config=itf-qnx-x86_64 //tests/qnx:restart
+bazel test --lockfile_mode=error --distdir=/path/to/qnx-distdir --config=itf-qnx-x86_64 //tests/qnx:restart
 ```
-
-If you already downloaded `installation_qnx_804_260520.tar.xz` from QNX, add `--distdir=/directory/containing/the/archive` to use the local copy. Bazel verifies the archive using the upstream checksum. The compiler still needs the QNX license. [SDK package pin](https://github.com/eclipse-score/bazel_cpp_toolchains/blob/v1.0.5/packages/version_matrix.bzl)
-
-If QNX returns an HTML page with HTTP 200, Bazel can report a checksum mismatch. Check your credentials and open the SDK download while signed in to myQNX to accept the Download Center Usage Policy if prompted. [Locked SDK checksum](../MODULE.bazel.lock)
 
 ITF boots the guest and manages commands over SSH. The test packages the three applications into `/opt/score-vision/bin` in the communication module’s QNX image and runs QEMU in a loopback-only network namespace. A small patch exposes the upstream image rules to this repository and adjusts SSH for software emulation. Recheck those changes when updating the communication pin. [Image and test rules](../tests/qnx/BUILD.bazel) · [Local patch to the upstream image](../tests/qnx/communication_qemu_environment.patch)
 
@@ -139,7 +129,7 @@ The QNX standalone test starts individual processes in the upstream-based image.
 
 ## Logging build verification
 
-The S-CORE pins follow the core modules in the 29 November reference baseline. Logging 0.2.9 is the registry release of the same Logging commit. The project keeps Bazel 8.8.2, C++17 and QNX SDP 8.0.4. [Reference baseline](https://github.com/eclipse-score/reference_integration/blob/0e030f9f0857744d539d9d08907354a851b13b68/known_good.json) · [Module pins](../MODULE.bazel)
+The S-CORE application pins follow the core modules in the 29 November reference baseline. Logging 0.2.9 is the registry release of the same Logging commit. The project uses Bazel 8.8.2 and C++17 with QNX SDP 8.0.5 and GCC 12.2.0. [Reference baseline](https://github.com/eclipse-score/reference_integration/blob/0e030f9f0857744d539d9d08907354a851b13b68/known_good.json) · [Module pins](../MODULE.bazel)
 
 | Bazel module | Previous pin | Selected pin |
 | --- | --- | --- |
@@ -197,9 +187,9 @@ The licensed QNX x86_64 build and runtime job runs automatically on internal PRs
 
 The resolver checks the PR's state, target and head through the GitHub API. It matches GitHub's reported merge SHA to `refs/pull/<number>/merge` and verifies that the merge commit's parents are current `main` and the selected head. The QNX job checks out that SHA with a read-only contents token. A separate reporting job uses the QNX job conclusion and checks the current PR head, base and merge ref again before updating `qnx/validation` on the tested SHA. The status jobs run without a checkout and serialize updates to the same SHA. Each attempt owns its pending status through its Actions run URL. Cancellation before reporting leaves the gate pending or missing. Any new candidate needs its own success.
 
-The build job uses the `ci` environment. The pinned `setup-qnx-sdp` action decodes `SCORE_QNX_LICENSE` into `/opt/score_qnx/license/licenses` and provides `SCORE_QNX_USER` and `SCORE_QNX_PASSWORD` for the pinned SDK download immediately before the Bazel steps. Bazel uses `third_party/qnx_credential_helper.py`. The client license requires no floating license server. The QNX runner can read the credentials and SDK, which is why the maintainer must trust the complete reviewed revision. [Credential and trust model](../CONTRIBUTING.md#credentials-and-trust)
+The build job uses the `ci` environment. The pinned `setup-qnx-sdp` action decodes `SCORE_QNX_LICENSE` into `/opt/score_qnx/license/licenses` and provides myQNX credentials for the authenticated Download Center fallback for the Pi PCI archive. The client license requires no floating license server. The QNX runner can read the credentials and SDK, which is why the maintainer must trust the complete reviewed revision. [Credential and trust model](../CONTRIBUTING.md#credentials-and-trust)
 
-CI stages the verified locked SDK archive in a temporary Bazel distribution directory. The trusted publisher stores the original archive in private GHCR by checksum. Bazel retains its authenticated direct download fallback. Internal validation can restore eligible Bazel caches. Approved external validation uses only the ephemeral runner. [Provisioning, maintenance and verification](ci-caching.md)
+CI stages the verified locked SDK archive from private GHCR in a temporary Bazel distribution directory. A maintainer seeds a new Software Center archive by checksum. Internal validation can restore eligible Bazel caches. Approved external validation uses only the ephemeral runner. [Provisioning, maintenance and verification](ci-caching.md)
 
 The QNX workflow sets the ephemeral runner's KVM device permissions through udev. Before QNX SDK authentication and compilation, `//tests/qnx:kvm_preflight` verifies that QEMU initializes KVM inside Bazel's Linux sandbox and the nested user and network namespaces. The integration launches check again. The five mandatory x86_64 tests run serially with `--nocache_test_results`. Each guest has two vCPUs, 1 GiB of RAM and its own loopback namespace. After the tests, the job logs the size in bytes and SHA-256 of the existing autonomous IFS in the test invocation’s output directory. Licensed SDK and image files stay on the runner. AArch64 compilation runs through its separate manual workflow. Historical TCG shutdown aborts remain tracked. [Verification history](status.md)
 

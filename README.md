@@ -11,7 +11,7 @@ The three programs build with Bazel and communicate through S-CORE’s typed `mw
 Build the IFS with the licensed QNX SDK and boot it directly in QEMU. The guest activates an immutable QNX security policy, then starts Launch Manager and reaches **FullVision** with synthetic NV12, dummy inference and PPM rendering.
 
 ```sh
-bazel build --lockfile_mode=error --config=qnx-x86_64 //deploy/qnx:image
+bazel build --lockfile_mode=error --distdir=/path/to/qnx-distdir --config=qnx-x86_64 //deploy/qnx:image
 ./deploy/qnx/run_qemu.sh bazel-bin/deploy/qnx/vision_deployment_x86_64.ifs
 ```
 
@@ -19,10 +19,11 @@ The launcher requires KVM and opens the serial console with networking disabled.
 
 ## Build the Raspberry Pi 5 image
 
-Use the licensed QNX SDP 8.0.4 and the pinned BCM2712 PCI package to assemble the Pi 5 IFS. See the [Raspberry Pi 5 guide](deploy/qnx/rpi5/README.md) for firmware files, serial and Ethernet setup, and the physical-board checklist. [Verification status](docs/status.md)
+Use the licensed QNX SDP 8.0.5 and the pinned BCM2712 PCI package to assemble the Pi 5 IFS. See the [Raspberry Pi 5 guide](deploy/qnx/rpi5/README.md) for firmware files, serial and Ethernet setup, and the physical-board checklist. [Verification status](docs/status.md)
 
 ```sh
-bazel build --lockfile_mode=error --config=qnx-aarch64 --define=vision_logging=remote-diagnostic //deploy/qnx/rpi5:image
+bazel build --lockfile_mode=error --distdir=/path/to/qnx-distdir \
+  --config=qnx-aarch64 --define=vision_logging=remote-diagnostic //deploy/qnx/rpi5:image
 ```
 
 ## Run with Launch Manager on Linux

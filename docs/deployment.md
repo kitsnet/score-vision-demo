@@ -1,9 +1,9 @@
 # Autonomous QNX 8 deployment
 
-Build the x86_64 multiboot IFS on a Linux host with QEMU and the licensed QNX SDP 8.0.4. The QNX testing guide covers the myQNX credentials, license and optional local archive. [SDK setup](testing.md#qnx-8-with-lola-in-qemu)
+Build the x86_64 multiboot IFS on a Linux host with QEMU and the licensed QNX SDP 8.0.5. The QNX testing guide covers the compiler license and archive staging. [SDK setup](testing.md#qnx-8-with-lola-in-qemu)
 
 ```sh
-bazel build --lockfile_mode=error --config=qnx-x86_64 //deploy/qnx:image
+bazel build --lockfile_mode=error --distdir=/path/to/qnx-distdir --config=qnx-x86_64 //deploy/qnx:image
 ./deploy/qnx/run_qemu.sh bazel-bin/deploy/qnx/vision_deployment_x86_64.ifs
 ```
 
@@ -17,7 +17,7 @@ The common startup script invokes `secpolpush` and verifies the kernel reports a
 
 | Guest path | Contents |
 | --- | --- |
-| `/proc/boot/secpol.bin` | Immutable policy compiled from the reviewed sources with SDP 8.0.4 |
+| `/proc/boot/secpol.bin` | Immutable policy compiled from the reviewed sources with SDP 8.0.5 |
 | `/opt/score-vision/lifecycle/bin` | Read-only managed executables, boot script and console log writer |
 | `/opt/score-vision/lifecycle/etc` | Read-only compiled Launch Manager configuration, logging configuration and six LoLa manifests |
 | `/tmp_discovery` | Root-owned QNX6 mount point with writable LoLa discovery leaves and partial-restart markers |

@@ -17,3 +17,9 @@ allow_link vision_development_t /...;
 # QNX sshd selects a reduced type for its privilege-separation child.
 derive_type vision_development_t privsep vision_ssh_preauth_t;
 allow vision_ssh_preauth_t vision_development_t:channel connect;
+
+# Both SSH images use the sshd account (15:6) for the SDP 8.0.5 preauth child.
+allow vision_ssh_preauth_t self:ability {
+    setgid:6
+    setuid:15
+};

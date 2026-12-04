@@ -16,10 +16,9 @@ test:itf-linux --@rules_python//python/config_settings:bootstrap_impl=script
 # non-commercial use, see https://www.qnx.com/products/everywhere/.
 # Install QNX SDP 8 through QNX Software Center, then copy the license files
 # from ~/.qnx/license/licenses/ into /opt/score_qnx/license/licenses/.
-# For SDK downloads, add a machine qnx.com entry with your myQNX login and
-# password to ~/.netrc and set its permissions to 0600. If prompted to accept
-# the Download Center Usage Policy, sign in and open the SDK download in a
-# browser once. See docs/testing.md for the setup and local archive option.
+# Stage the locked SDK archive in a local Bazel distdir. The authenticated
+# Download Center helper also serves the Raspberry Pi 5 PCI package.
+# See docs/testing.md for setup.
 common:_qnx --credential_helper_timeout=60s
 common:_qnx --credential_helper=*.qnx.com=%workspace%/third_party/qnx_credential_helper.py
 build:_qnx --config=_common

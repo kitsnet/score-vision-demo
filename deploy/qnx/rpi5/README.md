@@ -4,11 +4,11 @@ The firmware image starts the synthetic NV12 camera, dummy pose estimator, PPM v
 
 ## BSP and SDK
 
-Bazel pins the public QNX Raspberry Pi 5 BSP source at `573dda1a1ca387551e5413eeb84db5a4721e5ce3` (0.3.0). The build uses the existing QNX SDP **8.0.4**, with its x86_64 Linux host tools and AArch64 target binaries. The BSP startup, PL011 serial driver, RP1 GPIO and MSI-X utilities, cooler driver and watchdog utility build in a temporary directory using the BSP Makefiles. Bazel assembles both IFS variants through `score_rules_imagefs` and the licensed SDP's `mkifs`. The Make invocation clears the SDP's `DEBUG=release` setting because this BSP revision passes `DEBUG` directly to the linker. The build reuses the public source and the pinned SDK kernel. [BSP source manifest](https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/blob/573dda1a1ca387551e5413eeb84db5a4721e5ce3/source.xml) · [BSP release notes](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp.releasenotes/topic/rel_sdp80.bsp.broadcom.rpi5.bcm2712.html)
+Bazel pins the public QNX Raspberry Pi 5 BSP source at `573dda1a1ca387551e5413eeb84db5a4721e5ce3` (0.3.0). The build uses QNX SDP **8.0.5** with x86_64 Linux host tools and AArch64 target binaries. The BSP startup, PL011 serial driver, RP1 GPIO and MSI-X utilities, cooler driver and watchdog utility build in a temporary directory using the BSP Makefiles. Bazel assembles both IFS variants through `score_rules_imagefs` and the licensed SDP's `mkifs`. The Make invocation clears the SDP's `DEBUG=release` setting because this BSP revision passes `DEBUG` directly to the linker. The build reuses the public source and the pinned SDK kernel. [BSP source manifest](https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/blob/573dda1a1ca387551e5413eeb84db5a4721e5ce3/source.xml) · [BSP release notes](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp.releasenotes/topic/rel_sdp80.bsp.broadcom.rpi5.bcm2712.html)
 
 The board rule uses the same ImageFS build-file generation and toolchain as `qnx_ifs`. It also declares the BSP startup ELF as a bootstrap input because `mkifs` adds it when processing the boot definition.
 
-QNX classifies the public BSP as experimental. A local trial of the complete upstream Make install failed in the SD/MMC sub-build when the generated driver name used the host name and had no matching use-message file. The selected BSP components build with SDP 8.0.4. The Pi firmware handles the boot media, and the QNX runtime uses the RAM disk.
+QNX classifies the public BSP as experimental. A local trial of the complete upstream Make install failed in the SD/MMC sub-build when the generated driver name used the host name and had no matching use-message file. The Pi firmware handles the boot media, and the QNX runtime uses the RAM disk.
 
 The BSP's `source.xml` lists the following packages under `com.qnx.qnx800.`
 
@@ -20,7 +20,7 @@ The BSP's `source.xml` lists the following packages under `com.qnx.qnx800.`
 | `target.usb.hcd.xhci.dwc3`, `target.bsp.spi` ≥ 0.1.2 | The upstream reference includes USB and SPI. This IFS uses the debug UART and onboard wired Ethernet. |
 | `target.driver.cypress_dhd_sdio_rpi5_2_11` ≥ 0.0.1.03043, `target.driver.cypress_dhd_sdio` ≥ 0.0.4, `target.net.wpa_supplicant_2.11.iosock` ≥ 0.0.5, `target.driver.dhd_utils` ≥ 0.0.6.03043 | Upstream Wi-Fi dependencies. This deployment uses wired networking. |
 
-Use the [licensed QNX setup](../../../docs/testing.md#qnx-8-with-lola-in-qemu) on a Linux x86_64 host. With an entitled myQNX account, stage the locked Download Center archives with the same provisioner as CI. A matching `com.qnx.qnx800.target.pci.hw.bcm2712_3.0.0.03044T202509231229L.qpkg` from the QNX Software Center cache also works in your distdir.
+On a Linux x86_64 host, stage the shared SDK and licensed BCM2712 PCI archive with the same provisioner as CI. A matching `com.qnx.qnx800.target.pci.hw.bcm2712_3.0.0.03044T202509231229L.qpkg` from the QNX Software Center cache also works in your distdir. [SDK setup](../../../docs/qnx-sdp.md#stage-and-publish)
 
 ```sh
 distdir=$(mktemp -d)

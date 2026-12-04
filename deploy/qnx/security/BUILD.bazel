@@ -19,6 +19,19 @@ _POLICY_SOURCES = [
     ":roles",
 ]
 
+_RPI5_POLICY_SOURCES = [
+    "processes/rpi5_board.txt",
+    "processes/rpi5_multimedia.txt",
+]
+
+config_setting(
+    name = "qnx_aarch64",
+    constraint_values = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:qnx",
+    ],
+)
+
 py_binary(
     name = "generate_roles",
     srcs = ["generate_roles.py"],
@@ -36,17 +49,19 @@ genrule(
 # compiler runs on the Linux execution host and takes no guest CPU argument.
 genrule(
     name = "policy",
-    srcs = _POLICY_SOURCES,
+    srcs = _POLICY_SOURCES + select({
+        ":qnx_aarch64": _RPI5_POLICY_SOURCES,
+        "//conditions:default": [],
+    }),
     outs = ["secpol.bin"],
     cmd = """
         compiler=$(execpath %s)
         export QNX_HOST="$$(cd "$$(dirname "$$compiler")/../.." && pwd)"
         export QNX_CONFIGURATION_EXCLUSIVE=/var/tmp/.qnx
         export QNX_SHARED_LICENSE_FILE=/opt/score_qnx/license/licenses
-        "$$compiler" -o "$@" %s
+        "$$compiler" -o "$@" $(SRCS)
     """ % (
         _COMPILER,
-        " ".join(["$(location %s)" % source for source in _POLICY_SOURCES]),
     ),
     exec_compatible_with = [
         "@platforms//cpu:x86_64",

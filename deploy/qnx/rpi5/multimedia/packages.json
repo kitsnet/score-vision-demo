@@ -1,0 +1,189 @@
+{
+  "bundle_sha256": "2db6b7842e74e1b4034b47a17eb14c9935002cb5721190d2de4146161ad1fd97",
+  "packages": [
+    {
+      "archive": "com.qnx.qnx800.target.screen.base_4.3.0.00572T202605261514L.qpkg",
+      "sha256": "5e186161f33af317d2c0dc25a4dac3c5074709a190a83426d8a3f3324bb6d97b",
+      "software_center": "com.qnx.qnx800.target.screen.base/4.3.0.00572T202605261514L",
+      "files": {
+        "target/qnx/aarch64le/sbin/screen": "runtime/sbin/screen",
+        "target/qnx/aarch64le/bin/screeninfo": "runtime/bin/screeninfo",
+        "target/qnx/aarch64le/lib/dll/screen-debug.so": "runtime/lib/dll/screen-debug.so",
+        "target/qnx/aarch64le/lib/dll/screen-gles2blt.so": "runtime/lib/dll/screen-gles2blt.so",
+        "target/qnx/aarch64le/lib/dll/screen-stdbuf.so": "runtime/lib/dll/screen-stdbuf.so",
+        "target/qnx/aarch64le/lib/dll/screen-sw.so": "runtime/lib/dll/screen-sw.so",
+        "target/qnx/aarch64le/lib/libmemobj.so.1": "runtime/lib/libmemobj.so.1",
+        "target/qnx/aarch64le/lib/libscrmem.so.1": "runtime/lib/libscrmem.so.1",
+        "target/qnx/aarch64le/usr/lib/libscreen.so.1": "runtime/usr/lib/libscreen.so.1",
+        "target/qnx/aarch64le/usr/lib/libWFD.so.1": "runtime/usr/lib/libWFD.so.1",
+        "target/qnx/aarch64le/usr/lib/libEGL.so.1": "runtime/usr/lib/libEGL.so.1",
+        "target/qnx/aarch64le/usr/lib/libGLESv2.so.1": "runtime/usr/lib/libGLESv2.so.1",
+        "target/qnx/aarch64le/usr/lib/libswblit.so.1": "runtime/usr/lib/libswblit.so",
+        "target/qnx/usr/include/screen/screen.h": "include/screen/screen.h",
+        "target/qnx/usr/include/screen/screen_ext.h": "include/screen/screen_ext.h"
+      }
+    },
+    {
+      "archive": "com.qnx.qnx800.target.screen.board.rpi.server_1.0.0.00083T202511201325L.qpkg",
+      "sha256": "f6e76d8bec4a987a004c61f8d3550d220a499258a77e0e748ea8347df25fec19",
+      "software_center": "com.qnx.qnx800.target.screen.board.rpi.server/1.0.0.00083T202511201325L",
+      "files": {
+        "target/qnx/aarch64le/sbin/drm-rpi5": "runtime/sbin/drm-rpi5"
+      }
+    },
+    {
+      "archive": "com.qnx.qnx800.target.screen.board.rpi_1.0.0.00135T202511211618L.qpkg",
+      "sha256": "162a188972e17f144c46c0c595f87ec0134488be1e32c87aa91e9febd447e29e",
+      "software_center": "com.qnx.qnx800.target.screen.board.rpi/1.0.0.00135T202511211618L",
+      "files": {
+        "target/qnx/aarch64le/usr/lib/graphics/drm-rpi5/graphics-rpi5-hdmi1.conf": "runtime/usr/share/screen/graphics-rpi5-hdmi1.conf",
+        "target/qnx/aarch64le/usr/lib/graphics/drm-rpi5/graphics-rpi5-hdmi2.conf": "runtime/usr/share/screen/graphics-rpi5-hdmi2.conf",
+        "target/qnx/aarch64le/usr/lib/graphics/drm-rpi5/graphics-rpi5-2xhdmi.conf": "runtime/usr/share/screen/graphics-rpi5-2xhdmi.conf",
+        "target/qnx/aarch64le/usr/lib/graphics/drm-rpi5/screen-alloc-rpi5.so": "runtime/usr/lib/screen-alloc-rpi5.so",
+        "target/qnx/aarch64le/usr/lib/graphics/drm-rpi5/gpu_rpi5.so": "runtime/usr/lib/gpu_rpi5.so",
+        "target/qnx/aarch64le/usr/lib/graphics/drm-rpi5/libWFDrpi5.so": "runtime/usr/lib/libWFDrpi5.so",
+        "target/qnx/aarch64le/usr/lib/graphics/drm-rpi5/libwfdcfg-rpi5.so": "runtime/usr/lib/libwfdcfg-rpi5.so"
+      }
+    },
+    {
+      "archive": "com.qnx.qnx800.target.screen.board.rpi.mesa_25.1.1.00046T202510100921L.qpkg",
+      "sha256": "a99653558da4766f51e5106bcd81a46e13964f1290dd18fb2430f38ef1bc5d21",
+      "software_center": "com.qnx.qnx800.target.screen.board.rpi.mesa/25.1.1.00046T202510100921L",
+      "files": {
+        "target/qnx/aarch64le/usr/lib/graphics/drm-rpi5/EGL-mesa.so": "runtime/usr/lib/EGL-mesa.so",
+        "target/qnx/aarch64le/usr/lib/graphics/drm-rpi5/GLESv2-mesa.so": "runtime/usr/lib/GLESv2-mesa.so",
+        "target/qnx/aarch64le/usr/lib/graphics/drm-rpi5/v3d_dri.so": "runtime/usr/lib/v3d_dri.so",
+        "target/qnx/aarch64le/usr/lib/graphics/drm-rpi5/vulkan_broadcom.so": "runtime/usr/lib/vulkan_broadcom.so",
+        "target/qnx/aarch64le/usr/lib/graphics/drm-rpi5/broadcom_icd.json": "runtime/usr/share/screen/broadcom_icd.json"
+      }
+    },
+    {
+      "archive": "com.qnx.qnx800.target.screen.board.common_drm_1.0.0.00135T202511211618L.qpkg",
+      "sha256": "3b3980579e648b0e657b14a955c51147e6f8824c52f7199e9485c04fa5ff401b",
+      "software_center": "com.qnx.qnx800.target.screen.board.common/drm_1.0.0.00135T202511211618L",
+      "files": {
+        "target/qnx/aarch64le/usr/bin/drm-detect-displays": "runtime/usr/bin/drm-detect-displays"
+      }
+    },
+    {
+      "archive": "com.qnx.qnx800.target.screen.board.common_mesa_25.1.1.00046T202510100921L.qpkg",
+      "sha256": "de31b40073b4a30c9fa23e4e5d5443883d9e4392f0b915106a92b9ee2ababda8",
+      "software_center": "com.qnx.qnx800.target.screen.board.common/mesa_25.1.1.00046T202510100921L",
+      "files": {
+        "target/qnx/aarch64le/usr/lib/libgbm.so.1": "runtime/usr/lib/libgbm.so.1",
+        "target/qnx/aarch64le/usr/lib/dri_gbm.so": "runtime/usr/lib/dri_gbm.so"
+      }
+    },
+    {
+      "archive": "com.qnx.qnx800.target.screen.board.libdrm.v2_2.0.1.00018T202510031245L.qpkg",
+      "sha256": "d3d442c1b521f787f0062f9141f4a872177efebc0f797b79438574362b07c8b5",
+      "software_center": "com.qnx.qnx800.target.screen.board.libdrm.v2/2.0.1.00018T202510031245L",
+      "files": {
+        "target/qnx/aarch64le/usr/lib/libdrm.so.2": "runtime/usr/lib/libdrm.so.2"
+      }
+    },
+    {
+      "archive": "com.qnx.qnx800.target.mm.aoi_0.1.0.00164T202507171701L.qpkg",
+      "sha256": "1a6f7239db702ffb6fc0e2cddf7ce68ce48c61006dd7b1232a20c6286a5054dc",
+      "software_center": "com.qnx.qnx800.target.mm.aoi/0.1.0.00164T202507171701L",
+      "files": {
+        "target/qnx/aarch64le/usr/lib/libaoi.so.2": "runtime/usr/lib/libaoi.so.2"
+      }
+    },
+    {
+      "archive": "com.qnx.qnx800.target.mm.mmf.core_0.1.0.00164T202507171701L.qpkg",
+      "sha256": "8aee3416fe8971d945a0d8dd1f784e640739917913512c3888ec1206437421da",
+      "software_center": "com.qnx.qnx800.target.mm.mmf.core/0.1.0.00164T202507171701L",
+      "files": {
+        "target/qnx/aarch64le/usr/lib/libmmedia.so.1": "runtime/usr/lib/libmmedia.so.1",
+        "target/qnx/aarch64le/usr/lib/libmmfilter.so.1": "runtime/usr/lib/libmmfilter.so.1"
+      }
+    },
+    {
+      "archive": "qnx-sf-base-dev-8.0.5-r0.apk",
+      "sha256": "94c8537f9fcd7a6a839cd095b7729e1a6f3c61cc115149cc2c8db680abf745f8",
+      "url": "https://repo.oss.qnx.com/8.0.5/qnx-extra/aarch64/qnx-sf-base-dev-8.0.5-r0.apk",
+      "files": {
+        "usr/include/camera/camera_3a.h": "include/camera/camera_3a.h",
+        "usr/include/camera/camera_api.h": "include/camera/camera_api.h",
+        "usr/include/camera/camera_config.h": "include/camera/camera_config.h",
+        "usr/include/camera/camera_defs.h": "include/camera/camera_defs.h",
+        "usr/include/camera/camera_encoder.h": "include/camera/camera_encoder.h",
+        "usr/include/camera/camera_extended.h": "include/camera/camera_extended.h",
+        "usr/include/camera/camera_h264avc.h": "include/camera/camera_h264avc.h",
+        "usr/include/camera/camera_h265hevc.h": "include/camera/camera_h265hevc.h",
+        "usr/include/camera/camera_hw_comm_defs.h": "include/camera/camera_hw_comm_defs.h",
+        "usr/include/camera/camera_image_attr.h": "include/camera/camera_image_attr.h",
+        "usr/include/camera/camera_isp_tuning_api.h": "include/camera/camera_isp_tuning_api.h",
+        "usr/include/camera/camera_utils.h": "include/camera/camera_utils.h",
+        "usr/include/camera/external_camera_api.h": "include/camera/external_camera_api.h"
+      }
+    },
+    {
+      "archive": "qnx-sf-base-8.0.5-r0.apk",
+      "sha256": "3c7c9c3926c5914a651cd6ec60320bfae25fa6769ea4ec8ed10a999a5653ef97",
+      "url": "https://repo.oss.qnx.com/8.0.5/qnx-extra/aarch64/qnx-sf-base-8.0.5-r0.apk",
+      "files": {
+        "usr/lib/libsensor_utils.so.1": "runtime/usr/lib/libsensor_utils.so.1"
+      }
+    },
+    {
+      "archive": "qnx-sf-base-utils-8.0.5-r0.apk",
+      "sha256": "d95834f829df3ee21fe42b911c24413cce2382387e7657ec4becca69e29b59b4",
+      "url": "https://repo.oss.qnx.com/8.0.5/qnx-extra/aarch64/qnx-sf-base-utils-8.0.5-r0.apk",
+      "files": {
+        "usr/bin/sensor": "runtime/usr/bin/sensor"
+      }
+    },
+    {
+      "archive": "qnx-sf-camapi-8.0.5-r0.apk",
+      "sha256": "f774676f8bbe595c12ecde52c257a4568378eaeb88cc1f9e468e6ad0c99e8cb7",
+      "url": "https://repo.oss.qnx.com/8.0.5/qnx-extra/aarch64/qnx-sf-camapi-8.0.5-r0.apk",
+      "files": {
+        "usr/lib/libcamapi.so.1": "runtime/usr/lib/libcamapi.so.1",
+        "usr/lib/libcamapi_video.so.1": "runtime/usr/lib/libcamapi_video.so.1"
+      }
+    },
+    {
+      "archive": "qnx-sf-camera-ipc-server-8.0.5-r0.apk",
+      "sha256": "b59235b9ecfad86441558f71436b06748af817bbd534506ed803fe04af88c6d9",
+      "url": "https://repo.oss.qnx.com/8.0.5/qnx-extra/aarch64/qnx-sf-camera-ipc-server-8.0.5-r0.apk",
+      "files": {
+        "usr/lib/libipc_server_camera.so.1": "runtime/usr/lib/libipc_server_camera.so.1"
+      }
+    },
+    {
+      "archive": "qnx-sf-camera-imx708-8.0.5-r0.apk",
+      "sha256": "63e00de19bf3b3cb530a1236ca54f418abcb599644bf9b2b973c478708e12c86",
+      "url": "https://repo.oss.qnx.com/8.0.5/qnx-extra/aarch64/qnx-sf-camera-imx708-8.0.5-r0.apk",
+      "files": {
+        "usr/lib/libimx708_external_camera.so.1": "runtime/usr/lib/libimx708_external_camera.so.1",
+        "etc/config/sensor/rpi5/rpi5_algorithm_imx708.json": "runtime/etc/config/sensor/rpi5/rpi5_algorithm_imx708.json"
+      }
+    },
+    {
+      "archive": "qnx-sf-platform-broadcom-rpi5-8.0.5-r0.apk",
+      "sha256": "49afe34620930858af8b1701b8c37d29bcb097798efddf75f2062c90016e4366",
+      "url": "https://repo.oss.qnx.com/8.0.5/qnx-extra/aarch64/qnx-sf-platform-broadcom-rpi5-8.0.5-r0.apk",
+      "files": {
+        "usr/lib/libsensor_platform_broadcom_rpi5.so.1": "runtime/usr/lib/libsensor_platform_broadcom_rpi5.so.1"
+      }
+    },
+    {
+      "archive": "qnx-rpi-camera-ipa-8.0.5-r0.apk",
+      "sha256": "e16d9a831549794e680c12e7d98375cdd29c0b9bee76342b5d3437e1489f344a",
+      "url": "https://repo.oss.qnx.com/8.0.5/qnx-extra/aarch64/qnx-rpi-camera-ipa-8.0.5-r0.apk",
+      "files": {
+        "usr/lib/librpi_camera_ipa.so.0.5.1": "runtime/usr/lib/librpi_camera_ipa.so.1"
+      }
+    },
+    {
+      "archive": "yaml-0.2.5-r0.apk",
+      "sha256": "1d3ed15f6c7b9ad2efcf32171473105f165574f62171286710b1baeb3312e3a1",
+      "url": "https://repo.oss.qnx.com/8.0.3/extra/aarch64/yaml-0.2.5-r0.apk",
+      "files": {
+        "usr/lib/libyaml-0.so.2": "runtime/usr/lib/libyaml-0.so.2"
+      }
+    }
+  ]
+}

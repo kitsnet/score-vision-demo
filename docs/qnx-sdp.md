@@ -67,7 +67,7 @@ The manual seed on `main` reproduced the 1,429,296,124-byte archive, verified th
 
 ## Raspberry Pi camera and graphics catalog
 
-The following package versions were visible under the project's myQNX account in Software Center after mirroring `qnx800` and selecting the 8.0.5 installation. Use **Available** in Software Center with the 8.0.5 installation selected and enable **Experimental Packages** for the Raspberry Pi Sensor Framework. The CLI can show the same entitlement with `-destination "$sdk_work/qnx_sdp_805" -listAccessible` and fetch a selected release for inspection with `-downloadPackage ID/VERSION`. Download-only verification succeeded for Sensor Framework base, Pi 5 hardware support, IMX708 and the three Screen board packages. These add-ons are inputs for future integration work. [QNX CTI package instructions](https://www.qnx.com/developers/docs/qnxeverywhere/com.qnx.doc.target_images/topic/cti/customization.html) · [Pi 5 CTI package list](https://gitlab.com/qnx/custom-target-image-builds/repo/-/blob/68c32f6909a14ea79b2593bf0ec016f13641362e/targets/rpi5/qsc_install_packages.list)
+The following package versions were visible under the project's myQNX account in Software Center after mirroring `qnx800` and selecting the 8.0.5 installation. Use **Available** in Software Center with the 8.0.5 installation selected and enable **Experimental Packages** for Raspberry Pi Sensor Framework. The CLI can show the same entitlement with `-destination "$sdk_work/qnx_sdp_805" -listAccessible` and fetch a selected release with `-downloadPackage ID/VERSION`. Download-only verification succeeded for Sensor Framework base, Pi 5 hardware support, IMX708 and the three Screen board packages. [QNX CTI package instructions](https://www.qnx.com/developers/docs/qnxeverywhere/com.qnx.doc.target_images/topic/cti/customization.html) · [Pi 5 CTI package list](https://gitlab.com/qnx/custom-target-image-builds/repo/-/blob/68c32f6909a14ea79b2593bf0ec016f13641362e/targets/rpi5/qsc_install_packages.list)
 
 | Software Center package ID | Version |
 | --- | --- |
@@ -87,3 +87,24 @@ The following package versions were visible under the project's myQNX account in
 | `com.qnx.qnx800.target.screen.board.libdrm.v2` | `2.0.1.00018T202510031245L` |
 
 QNX also publishes the CTI runtime APKs in its 8.0.5 AArch64 `qnx-extra` feed. The feed lists `qnx-rpi-camera-ipa`, `qnx-sf-base`, `qnx-sf-camapi`, `qnx-sf-hw-rpi5` and `qnx-sf-camera-imx708` at `8.0.5-r0`, and `qnx-screen-rpi` at `8.0.5-r1`. Fetch the camera IPA from this feed or use the official CTI build to stage its pinned APK. The camera codelab uses the accessible Raspberry Pi 5 Quick Start Target Image package `com.qnx.qnx800.quickstart.rpi5/0.5.0.00050T202609021847L` for its 8.0.5 reference. [Camera IPA APK](https://repo.oss.qnx.com/8.0.5/qnx-extra/aarch64/qnx-rpi-camera-ipa-8.0.5-r0.apk) · [QNX 8.0.5 AArch64 APK feed](https://repo.oss.qnx.com/8.0.5/qnx-extra/aarch64/) · [QNX Raspberry Pi 5 camera codelab](https://qnx.github.io/codelabs/configure-multiple-camera-sources-on-RPI5/index.html)
+
+## Stage the Raspberry Pi multimedia bundle
+
+The [multimedia package inventory](../deploy/qnx/rpi5/multimedia/packages.json) records every input archive's exact version, SHA-256, source and selected files. Screen uses the Software Center base, DRM, Mesa and board driver versions pinned by CTI. The camera probe builds with the entitled Sensor Framework headers and uses the CTI 8.0.5 runtime libraries, IMX708 tuning data and camera IPA. The CTI Pi 5 platform APK links the IPA and libyaml. Use the pinned `yaml=0.2.5-r0` from CTI's 8.0.3 fallback feed with the same 8.0.5 SDK. [CTI package selection](https://gitlab.com/qnx/custom-target-image-builds/repo/-/blob/68c32f6909a14ea79b2593bf0ec016f13641362e/apk/world.preinstall_aarch64)
+
+Download the inventory's `software_center` entries using the existing myQNX entitlement, with the 8.0.5 installation selected. For the CLI, use `qnxsoftwarecenter_clt -destination "$sdk_work/qnx_sdp_805" -downloadPackage ID/VERSION` in the same authenticated session used for the SDK. Print the exact selection from the repository root.
+
+```sh
+python3 - <<'PY'
+import json
+from pathlib import Path
+
+inventory = json.loads(Path("deploy/qnx/rpi5/multimedia/packages.json").read_text())
+for package in inventory["packages"]:
+    if "software_center" in package:
+        print(package["software_center"])
+PY
+python3 deploy/qnx/rpi5/multimedia/stage.py --distdir "$distdir"
+```
+
+The packer uses the Software Center cache by default, downloads the pinned CTI APKs from their recorded URLs, verifies each SHA-256 and copies only the inventory's selected members. Use `--archives /path/to/archives` to supply already downloaded inputs. The result is a Pi-only tarball and a digest-named distdir entry. Bazel verifies the same bundle digest from its lockfile. The existing private GHCR provisioning still supplies the common SDK and PCI inputs. Use local distribution directories for the multimedia bundle until redistribution to the private package has been confirmed under the add-on licenses. The registry URL reserves the checksum-addressed location for that case. No multimedia binaries are required in Git or in the common SDK archive. [Pi 5 build and serial commands](../deploy/qnx/rpi5/README.md#multimedia-image-and-probes)

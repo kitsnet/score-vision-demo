@@ -1371,9 +1371,32 @@
   },
   "selectedYankedVersions": {},
   "moduleExtensions": {
+    "//deploy/qnx/rpi5:dependencies.bzl%multimedia": {
+      "general": {
+        "bzlTransitiveDigest": "GsIhQ2MAah7hZ2Lv/9M6Y0njp2S75NXyx3uXK/sk2v0=",
+        "usagesDigest": "RdZYgdiStsaNEbvH+yDTSI3+9gJ52KDJH8mfCOycKo0=",
+        "recordedInputs": [
+          "REPO_MAPPING:,bazel_tools bazel_tools",
+          "FILE:@@//deploy/qnx/rpi5/multimedia/packages.json cdb43d2cd8fe19bc529fec70135984c7f0518bb943c3ed7d9cf6bcb676c0612a"
+        ],
+        "generatedRepoSpecs": {
+          "qnx_rpi5_multimedia": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://ghcr.io/v2/kitsnet/qnx-sdp/blobs/sha256:2db6b7842e74e1b4034b47a17eb14c9935002cb5721190d2de4146161ad1fd97"
+              ],
+              "sha256": "2db6b7842e74e1b4034b47a17eb14c9935002cb5721190d2de4146161ad1fd97",
+              "type": "tar.gz",
+              "build_file": "@@//deploy/qnx/rpi5/multimedia:bundle.BUILD"
+            }
+          }
+        }
+      }
+    },
     "//deploy/qnx/rpi5:dependencies.bzl%rpi5": {
       "general": {
-        "bzlTransitiveDigest": "rytFT+6xhLXKSfyUOfuUEfoPlSqLzxz4IqNCRVdjYXE=",
+        "bzlTransitiveDigest": "GsIhQ2MAah7hZ2Lv/9M6Y0njp2S75NXyx3uXK/sk2v0=",
         "usagesDigest": "KWQVmSdx8aHREogPd/8SkTU3xxsJH8FLeOHy0UEKFjg=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -1400,6 +1423,15 @@
               "sha256": "117144f88203a332766283a0698f4fdd4af63cc847802ea73a7f111dc7327323",
               "type": "tar.xz",
               "build_file_content": "\nexports_files([\"target/qnx/aarch64le/lib/dll/pci/pci_hw-bcm2712-rpi5.so.3.0\"])\n"
+            }
+          },
+          "qnx_rpi5_msix_patch": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_file",
+            "attributes": {
+              "urls": [
+                "https://gitlab.com/qnx/custom-target-image-builds/repo/-/raw/68c32f6909a14ea79b2593bf0ec016f13641362e/targets/rpi5/msix-rp1-rework.patch"
+              ],
+              "sha256": "4fdab7d7e5281e94ea37ad090c39a1480fe845ec05ebce1b1b6c519a48ca1a02"
             }
           }
         }

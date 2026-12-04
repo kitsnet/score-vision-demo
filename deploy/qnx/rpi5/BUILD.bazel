@@ -24,11 +24,12 @@ genrule(
         "devc-serpl011-rpi5",
         "fan-rpi5",
         "gpio-rp1",
+        "i2c-dwc-rpi5",
         "msix-rp1",
         "startup-bcm2712-rpi5",
         "wdtkick",
     ],
-    cmd = "bash $(location build_bsp.sh) $(location " + _SDP + "cc) $(location @qnx_rpi5_bsp//:Makefile) $(RULEDIR) $(location msix-ready.patch)",
+    cmd = "bash $(location build_bsp.sh) $(location " + _SDP + "cc) $(location @qnx_rpi5_bsp//:Makefile) $(RULEDIR) $(location @qnx_rpi5_msix_patch//file) $(location msix-ready.patch)",
     exec_compatible_with = [
         "@platforms//cpu:x86_64",
         "@platforms//os:linux",
@@ -38,6 +39,7 @@ genrule(
     tools = [
         "build_bsp.sh",
         "msix-ready.patch",
+        "@qnx_rpi5_msix_patch//file",
         _SDP + "cc",
         _SDP + "host_all",
         _SDP + "target_all",
@@ -49,6 +51,7 @@ pkg_files(
     srcs = [
         "boot-steps.sh",
         "network.sh",
+        "start-board.sh",
         "start-ssh.sh",
         "start-vision.sh",
     ],
@@ -146,6 +149,52 @@ rpi5_ifs(
     out = "ifs-rpi5.raw",
     build_file = ":uboot.build",
     extra_build_files = ["system.build"],
+    startup = ":startup-bcm2712-rpi5",
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+pkg_files(
+    name = "camera_i2c_driver",
+    srcs = [":i2c-dwc-rpi5"],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/sbin",
+    strip_prefix = strip_prefix.files_only(),
+    target_compatible_with = _QNX_AARCH64,
+)
+
+_MULTIMEDIA_INPUTS = _IMAGE_INPUTS + [
+    ":camera_i2c_driver",
+    "//deploy/qnx/rpi5/multimedia:boot_script",
+    "//deploy/qnx/rpi5/multimedia:camera_config",
+    "//deploy/qnx/rpi5/multimedia:probes",
+    "@qnx_rpi5_multimedia//:runtime",
+]
+
+_MULTIMEDIA_BUILD_FILES = [
+    "system.build",
+    "//deploy/qnx/rpi5/multimedia:runtime.build",
+]
+
+rpi5_ifs(
+    name = "multimedia_image",
+    srcs = _MULTIMEDIA_INPUTS,
+    out = "ifs-rpi5-multimedia.bin",
+    build_file = ":firmware.build",
+    extra_build_files = _MULTIMEDIA_BUILD_FILES,
+    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
+    startup = ":startup-bcm2712-rpi5",
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+rpi5_ifs(
+    name = "multimedia_uboot_image",
+    srcs = _MULTIMEDIA_INPUTS,
+    out = "ifs-rpi5-multimedia.raw",
+    build_file = ":uboot.build",
+    extra_build_files = _MULTIMEDIA_BUILD_FILES,
+    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
     startup = ":startup-bcm2712-rpi5",
     tags = ["manual"],
     target_compatible_with = _QNX_AARCH64,

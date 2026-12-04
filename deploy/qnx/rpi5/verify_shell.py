@@ -48,7 +48,7 @@ def build_id(readelf, file):
     return match[1]
 
 
-def audit(root, entries, review, sdk_host, sdk_target):
+def audit(root, entries, review, sdk_host, sdk_target, multimedia):
     errors = []
     report = []
 
@@ -141,6 +141,8 @@ def audit(root, entries, review, sdk_host, sdk_target):
         report.append(f"  {command} -> {installed}" + (f" -> {target}" if installed != target else ""))
 
     for script, contract in reviewed.items():
+        if contract.get("optional") and script not in files:
+            continue
         file = image_file(script)
         if hashlib.sha256(file.read_bytes()).hexdigest() != contract["sha256"]:
             errors.append(f"{script}: content changed; review its commands and update shell-dependencies.json")
@@ -187,6 +189,37 @@ def audit(root, entries, review, sdk_host, sdk_target):
         if path in review["inactive_dhcp_paths"] or path.startswith(("/etc/init.d/", "/etc/rc.d/")):
             errors.append(f"{path}: new dhcpcd init integration needs a dependency review")
 
+    if multimedia:
+        (library_paths,) = set(re.findall(rb"(?:^|\x00)LD_LIBRARY_PATH=([^\x00]+)\x00", boot))
+        library_dirs = library_paths.decode("ascii").split(":")
+        runtime = {
+            path.removeprefix("runtime")
+            for package in multimedia["packages"]
+            for path in package["files"].values()
+            if path.startswith("runtime/")
+        }
+        runtime.update(
+            (
+                "/usr/bin/rpi5_screen_probe",
+                "/usr/bin/rpi5_camera_probe",
+                "/usr/bin/rpi5-probe",
+                "/proc/boot/start-multimedia.sh",
+                "/sbin/i2c-dwc-rpi5",
+                "/etc/config/sensor/sensor-rpi5.conf",
+            )
+        )
+        report.append("Multimedia files and AArch64 ELF dependencies")
+        for path in sorted(runtime):
+            image_file(path)
+            report.append(f"  {path}")
+            if path in executables and path not in scripts:
+                elf = run(readelf, "-h", "-d", image_file(path))
+                if not re.search(r"Machine:\s+AArch64", elf):
+                    errors.append(f"{path}: expected an AArch64 ELF")
+                for library in re.findall(r"NEEDED.*\[(.*?)\]", elf):
+                    if not any(resolve(posixpath.join(directory, library)) in files for directory in library_dirs):
+                        errors.append(f"{path}: missing runtime library {library}")
+
     if errors:
         raise ValueError("\n".join(sorted(errors)))
     return "\n".join(report) + "\n"
@@ -198,6 +231,7 @@ def main():
     parser.add_argument("review", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("report", type=Path)
+    parser.add_argument("--multimedia-inventory", type=Path)
     args = parser.parse_args()
     sdk_host = Path(os.environ["QNX_HOST"])
     sdk_target = Path(os.environ["QNX_TARGET"])
@@ -210,7 +244,8 @@ def main():
             run(sdk_host / "usr/bin/dumpifs", "-V", inventory, "-x", "-r", "-d", root, args.image)
             with inventory.open() as file:
                 entries = {"/" + posixpath.join(row[0], row[1]): row for row in csv.reader(file)}
-            report = audit(root, entries, json.loads(args.review.read_text()), sdk_host, sdk_target)
+            multimedia = json.loads(args.multimedia_inventory.read_text()) if args.multimedia_inventory else None
+            report = audit(root, entries, json.loads(args.review.read_text()), sdk_host, sdk_target, multimedia)
         args.report.write_text(report)
         shutil.copy(args.image, args.output)
     except ValueError as error:

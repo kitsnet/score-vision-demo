@@ -59,7 +59,9 @@ cp deploy/qnx/rpi5/config.txt bazel-bin/deploy/qnx/rpi5/ifs-rpi5.bin "$boot_dir/
 
 Connect the Pi 5 dedicated debug UART to a 3.3 V serial adapter at **115200 baud, 8N1**, without flow control. Expect BCM2712 and SMP kernel messages, then `VISION_BOOT Raspberry Pi 5 /dev/ser10`. The mandatory stages check `/dev/random` and `/dev/urandom`, both filesystem notification endpoints, and the QNX6 RAM mount. The wrapper tests a write, rename and read before starting Lifecycle. A failure reports the stage, command and status, then the serial shell opens. A healthy boot reports the immutable policy and Launch Manager PID before the serial shell opens. [QNX hardware setup](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp_raspberrypi.bcm2712.rpi5_8.0/topic/bsp_hw.html)
 
-Plug Ethernet into a development subnet with DHCP. The optional network script waits for PCI, RP1 MSI-X setup and interface discovery. `msix-rp1` publishes readiness after programming RP1 and the BCM2712 MIP controller, then keeps its PCI attachment alive. The Ethernet path sets the PHY reset GPIO before starting `io-sock` with the BSP's Cadence, FDT and PHY components. After starting DHCP, the script checks carrier and IPv4 separately and reports `ethernet-link OK` and `ethernet-ipv4 OK`. Use `ifconfig -a` to see the assigned address. For a direct link, stop `dhcpcd` from serial, then assign two addresses on the same subnet. For example, use `ifconfig cgem0 192.0.2.2/24 up` on QNX and `192.0.2.1/24` on the host. DHCP continues to listen after the initial wait expires. [QNX BSP driver commands](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp_raspberrypi.bcm2712.rpi5_8.0/topic/driver_commands.html) · [QNX if_up reference](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/i/if_up.html)
+The board startup script owns PCI and RP1 MSI-X for all peripherals. It applies the QNX CTI interrupt routing and waits for the single `msix-rp1` server's ready marker. The server keeps its PCI attachment alive. Cooling and networking start as separate tasks after the marker. The cooler uses RP1 PWM1 and reports `VISION_BOOT cooling fan-duty OK`. [Pinned QNX CTI MSI-X rework](https://gitlab.com/qnx/custom-target-image-builds/repo/-/blob/68c32f6909a14ea79b2593bf0ec016f13641362e/targets/rpi5/msix-rp1-rework.patch)
+
+Plug Ethernet into a development subnet with DHCP. The Ethernet path sets the PHY reset GPIO before starting `io-sock` with Cadence, FDT and PHY components. After starting DHCP, the script checks carrier and IPv4 separately and reports `ethernet-link OK` and `ethernet-ipv4 OK`. Use `ifconfig -a` to see the assigned address. For a direct link, stop `dhcpcd` from serial, then assign two addresses on the same subnet. Use `ifconfig cgem0 192.0.2.2/24 up` on QNX and `192.0.2.1/24` on the host. DHCP continues to listen after the initial wait expires. [QNX BSP driver commands](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp_raspberrypi.bcm2712.rpi5_8.0/topic/driver_commands.html) · [QNX if_up reference](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/i/if_up.html)
 
 Enable SSH/SFTP for the current boot by provisioning a developer public key from serial. The `visiondev` account is unprivileged. The daemon accepts public-key authentication for that account. The startup script generates an Ed25519 host key in RAM and prints its fingerprint for verification on the client.
 
@@ -110,4 +112,56 @@ For the full board regression, continue with the following checks after bring-up
 3. Check Ethernet link and IPv4, key-authenticated SSH and SFTP, rejection of root and password login, and the per-boot host key. Inspect policy events with `secpolmonitor` from serial. With the remote profile, capture DLTv1 and confirm the demo continues through link loss. Run a short capture with `tracelogger -n 1 -f /tmp/rpi5.kev` and inspect it with `traceprinter -f /tmp/rpi5.kev`. [QNX tracing commands](https://qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/t/tracelogger.html)
 4. Verify explicit RawVision and FullVision transitions and graceful Launch Manager shutdown from serial using the [deployment commands](../../../docs/deployment.md#inspect-and-control-the-guest).
 
-The physical bring-up verified autonomous rendering, writable QNX6, gigabit Ethernet, automatic DataRouter startup and DLT multicast reception. Overlays continued during a live unplug and after a cold boot without Ethernet. A live reconnect restored gigabit carrier, IPv4 and DLT multicast. The remaining board checks include sustained cooling, SSH/SFTP, tracing, LoLa authorization, and recovery and shutdown. Physical capture, display and inference are later milestones. [Verification status](../../../docs/status.md)
+Previous synthetic-image bring-up verified autonomous rendering, writable QNX6, gigabit Ethernet, automatic DataRouter startup and DLT multicast reception. Overlays continued during a live unplug and after a cold boot without Ethernet. A live reconnect restored gigabit carrier, IPv4 and DLT multicast. Repeat those checks with the shared PCI and RP1 startup and collect the probe results below. Sustained cooling, SSH/SFTP, tracing, LoLa authorization, recovery and shutdown also need board checks. [Verification status](../../../docs/status.md)
+
+## Multimedia image and probes
+
+The multimedia targets add the QNX Screen and DRM stack, two BSP camera I²C instances, RP1 CSI and PiSP support, and Sensor Framework with the IMX708 driver and IPA. The two diagnostic programs run from serial under the existing viewer and camera identities. Lifecycle starts independently of the board peripherals, and the synthetic pipeline continues if the display or camera is absent. The manual AArch64 CI job still builds the synthetic images with the existing SDK and PCI inputs. [Dependency inventory and acquisition](../../../docs/qnx-sdp.md#stage-the-raspberry-pi-multimedia-bundle)
+
+Stage the shared SDK and PCI input as above, then add the separately packed multimedia bundle to the same distribution directory.
+
+```sh
+python3 deploy/qnx/rpi5/multimedia/stage.py --distdir "$distdir"
+bazel build --lockfile_mode=error --config=qnx-aarch64 --define=vision_logging=remote-diagnostic \
+  --distdir="$distdir" //deploy/qnx/rpi5:multimedia_image //deploy/qnx/rpi5:multimedia_uboot_image
+sha256sum bazel-bin/deploy/qnx/rpi5/ifs-rpi5-multimedia.{bin,raw}
+```
+
+For firmware boot, follow [the boot file instructions](#firmware-boot-files) and install the multimedia IFS under the filename in `config.txt`. For U-Boot, use `ifs-rpi5-multimedia.raw` with the same load address and command as the synthetic image.
+
+```sh
+cp bazel-bin/deploy/qnx/rpi5/ifs-rpi5-multimedia.bin "$boot_dir/ifs-rpi5.bin"
+```
+
+With power disconnected, attach a Pi Camera Module 3 (IMX708) using the Pi 5 22-pin to 15-pin cable. Attach a powered HDMI display to HDMI0 and connect the debug UART. Boot with Ethernet unplugged and capture the entire serial console log. After the shell opens, wait for the applicable boot steps and run Screen first.
+
+```sh
+/opt/score-vision/lifecycle/bin/policy_exec
+pidin -F '%a %e %48_ %n'
+ls -l /dev/pci /var/run/rp1-msix.ready /dev/fan /dev/dri/card0 /dev/dri/card1 /dev/screen/command
+timeout 20 rpi5-probe screen
+echo "screen exit=$?"
+ls -l /dev/i2c4 /dev/i2c6 /dev/sensor
+timeout 60 rpi5-probe camera
+echo "camera exit=$?"
+grep -E 'READY|OVERLAY' /var/score-vision/lifecycle.log | tail -n 12
+ls -l /var/score-vision/render/latest.ppm
+```
+
+- Screen should show ten seconds of moving color bars and report UID/GID `21003:21003`, RGBA8888, stride, successful nonblocking posts, busy dequeues and maximum post time. Record the HDMI port and whether the colors and motion are correct.
+- Camera should report UID/GID `21001:21001`, enumerate formats, resolutions and rates for the available IMX708 units, and attempt 640 × 480 NV12 at 30 FPS if advertised. Otherwise it measures the configured CTI default of 2304 × 1296 NV12 at 30 FPS. Record the actual rate, first and last sensor timestamps in microseconds, Y and UV strides, UV offset, minimum image span, reported drops and cadence gap estimate. The image span is derived from the descriptor through the last UV pixel. Check that the viewfinder produces frames again after stop, close and reopen.
+- Reconnect Ethernet, check `ifconfig cgem0`, and confirm that PPM overlays continue. Verify DataRouter on a cold boot with DHCP or start it manually after a late link as described above.
+
+If a probe fails, report the first failed boot step and capture policy and driver diagnostics from serial. These commands exercise the unprivileged probe paths on the enforced image.
+
+```sh
+timeout 90 secpolmonitor -apnv > /tmp/rpi5-multimedia-policy.log 2>&1 &
+monitor=$!
+timeout 20 rpi5-probe screen
+timeout 60 rpi5-probe camera
+wait "$monitor"
+cat /tmp/rpi5-multimedia-policy.log
+slog2info | grep -Ei 'drm|screen|sensor|imx708|pisp|csi|i2c|pci' | tail -n 120
+```
+
+For a boot-only failure, capture from the first `VISION_BOOT` line and include the driver slog records. If further ability tracing is needed, start the monitor immediately after policy activation in a local diagnostic image. The physical board, HDMI display and Camera Module 3 are required for acceptance.

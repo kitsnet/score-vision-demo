@@ -1,199 +1,153 @@
 --- a/src/hardware/support/bcm2712/msix-rp1/main.c
 +++ b/src/hardware/support/bcm2712/msix-rp1/main.c
-@@ -141,7 +141,7 @@
-
- static int_t verbose = 0;
- static int_t end_loop = 0;
--static void gic_set_msi_irq_edge(const uint_t irq)
-+static bool gic_set_msi_irq_edge(const uint_t irq)
- {
-     static uintptr_t gicd_icfg_base;
-     const uint32_t conf_mask = 0x2U << (((irq + RP1_PCIE_MSI_GIC_IRQ_BASE) % 16U) * 2U);
-@@ -149,7 +149,7 @@
-     uint32_t val, oldval;
-     if (irq > RP1_PCIE_MSIX_IRQ_SIZE) {
-         (void)fprintf(stderr, "Invalid MSIX irq: %u\n", irq);
--        return;
-+        return false;
-     }
-
-     gicd_icfg_base = (uintptr_t) mmap_device_memory(NULL,
-@@ -159,7 +159,7 @@
-             (GICD_PADDR + GICD_ICFGR));
-     if (gicd_icfg_base == (uintptr_t) MAP_FAILED) {
-         (void)fprintf(stderr, "mmap GICD interrupt configuration failed: %s\n", strerror (errno));
--        return;
-+        return false;
-     }
-
-     oldval = in32(gicd_icfg_base + conf_off);
-@@ -170,21 +170,22 @@
-     }
-
-     (void)munmap_device_memory((void*)gicd_icfg_base, RP1_PCIE_MSIX_IRQ_SIZE * sizeof(uint32_t));
-+    return true;
+@@ -885,7 +885,7 @@
+     if (irqs) free(irqs);
  }
 
--static void rp1_pcie_msix_cfg(const uint_t irq, const uint_t enable)
-+static bool rp1_pcie_msix_cfg(const uint_t irq, const uint_t enable)
- {
-     static uintptr_t rp1_pcie_base;
+-static void configure_pci_msix(pci_cap_t cap, pci_devhdl_t hdl, uint_t irq_total) {
++static int configure_pci_msix(pci_cap_t cap, pci_devhdl_t hdl, uint_t irq_total) {
+     pci_err_t ret;
+     uint_t i;
 
-     if (irq > RP1_PCIE_MSIX_IRQ_SIZE) {
-         (void)fprintf(stderr, "Invalid MSIX irq: %u\n", irq);
--        return;
-+        return false;
+@@ -896,6 +896,7 @@
+     ret = cap_msix_mask_irq_all(hdl, cap);
+     if (ret != PCI_ERR_OK) {
+         (void)fprintf(stderr, "Failed to mask all IRQs, %s\n", pci_strerror(ret));
++        return -1;
      }
 
-     rp1_pcie_base = (uintptr_t) mmap_device_memory(NULL, RP1_PCIE_MSIX_SIZE, PROT_NOCACHE|PROT_READ|PROT_WRITE, 0, RP1_PCIE_MSIX_ADDR);
-     if (rp1_pcie_base == (uintptr_t) MAP_FAILED) {
-         (void)fprintf(stderr, "mmap (RP1 PCIE) failed: %s\n", strerror (errno));
--        return;
-+        return false;
+     // Set disposition for each MSIX IRQ to be itself (not shared with some other MSIX IRQ)
+@@ -906,6 +907,7 @@
+         ret = cap_msix_set_irq_entry(hdl, cap, i, (int_t)i);
+         if (ret != PCI_ERR_OK ) {
+             (void)fprintf(stderr, "FAILED to set interrupt resource %u not to be shared: %s\n", i, pci_strerror(ret));
++            return -1;
+         }
      }
 
-     if (enable) {
-@@ -249,16 +250,17 @@
+@@ -917,6 +919,7 @@
+     ret = cap_msix_set_nirq(hdl, cap, irq_total);
+     if (ret != PCI_ERR_OK) {
+         (void)fprintf(stderr, "Failed set number of IRQ to %u, %s\n", irq_total, pci_strerror(ret));
++        return -1;
      }
 
-     (void)munmap_device_memory((void*)rp1_pcie_base, RP1_PCIE_MSIX_SIZE);
-+    return true;
- }
-
--static void bcm2712_mip_intc_cfg(void)
-+static bool bcm2712_mip_intc_cfg(void)
- {
-     static uintptr_t mip_intc_base;
-
-     mip_intc_base = (uintptr_t) mmap_device_memory(NULL, BCM2712_MIP_INT_CONTROLLER_SIZE, PROT_NOCACHE|PROT_READ|PROT_WRITE, 0, BCM2712_MIP_INT_CONTROLLER_ADDR);
-     if (mip_intc_base == (uintptr_t) MAP_FAILED) {
-         (void)fprintf(stderr, "mmap (MIP INTC) failed: %s\n", strerror (errno));
--        return;
-+        return false;
+     // Enable the MSIX capability
+@@ -926,6 +929,7 @@
+     ret = pci_device_cfg_cap_enable(hdl, pci_reqType_e_MANDATORY, cap);
+     if (ret != PCI_ERR_OK) {
+         (void)fprintf(stderr, "Failed to enable MSIX capid(0x%x), %s\n", CAPID_MSIX, pci_strerror(ret));
++        return -1;
      }
 
-     out32(mip_intc_base + MIP_INT_MASKL_HOST, 0U);
-@@ -269,6 +271,7 @@
-     out32(mip_intc_base + MIP_INT_CFGH_HOST, 0x0001fc10U);
+     // There are two levels of masking. Each individual MSIX IRQ
+@@ -938,15 +942,18 @@
+         ret = cap_msix_unmask_irq_entry(hdl, cap, i);
+         if (ret != PCI_ERR_OK) {
+             (void)fprintf(stderr, "Failed to unmask IRQ %u: %s\n", i, pci_strerror(ret));
++            return -1;
+         }
+     }
+     ret = cap_msix_unmask_irq_all(hdl, cap);
+     if (ret != PCI_ERR_OK) {
+         (void)fprintf(stderr, "Failed to globally unmask all IRQs, %s\n", pci_strerror(ret));
+-    }
+-}
+-
+-static int op_server(bool config_irqs) {
++        return -1;
++    }
++    return 0;
++}
++
++static int op_server(bool config_irqs, const char *ready_path) {
+     int rc;
+     pci_cap_t cap;
+     pci_devhdl_t hdl;
+@@ -972,7 +979,10 @@
+     }
 
-     (void)munmap_device_memory((void*)mip_intc_base, BCM2712_MIP_INT_CONTROLLER_SIZE);
-+    return true;
- }
+     // Configure MSIX in PCI
+-    configure_pci_msix(cap, hdl, irq_total);
++    rc = configure_pci_msix(cap, hdl, irq_total);
++    if (rc) {
++        goto detach;
++    }
+     if (verbose > 1) {
+         print_pci_irq_assignment(hdl);
+     }
+@@ -981,7 +991,17 @@
+     if (config_irqs) {
+         rc = do_op_config(mip_base, rp1_base, gic_base);
+         if (rc) {
+-            goto exit;
++            goto detach;
++        }
++    }
++
++    // Publish readiness only after the PCI attachment and routing are complete.
++    if (ready_path != NULL) {
++        FILE *ready = fopen(ready_path, "w");
++        if (ready == NULL || fclose(ready) != 0) {
++            perror(ready_path);
++            rc = -1;
++            goto detach;
+         }
+     }
 
- int main(const int argc, char *const argv[])
-@@ -280,10 +283,11 @@
-     int_t idx;
-     const uint8_t capid = CAPID_MSIX;
-     uint_t cleanup = 0;
+@@ -998,10 +1018,10 @@
+     }
+
+     (void)fprintf(stderr, "MSIX RP1 server exiting\n");
++    rc = 0;
++detach:
++    pci_device_detach(hdl);
+     unmap_memory(rp1_base, mip_base, gic_base);
+-    pci_device_detach(hdl);
+-
+-    rc = 0;
+ exit:
+
+     return rc;
+@@ -1012,6 +1032,7 @@
+     int rc = 0;
+     static op_mode_t op_mode = OP_MODE_STATUS;
+     int opt;
 +    const char *ready_path = NULL;
-     uint_t irq_list[RP1_PCIE_MSIX_IRQ_SIZE] = { [0] = 6, [1] = 31, [2] = 36 };
-     uint_t irq_num = 3;
+     bool irqs_were_specified = false;
+     static const struct option lopts[] = {
+         {"force", no_argument, NULL, 'f'},
+@@ -1022,7 +1043,7 @@
+     bool owns_resource = false;
+     bool force = false;
 
--    while((opt = getopt(argc, argv, "ci:v")) != -1) {
-+    while((opt = getopt(argc, argv, "ci:r:v")) != -1) {
-         switch(opt) {
-             case 'c':
-                 cleanup = 1;
-@@ -315,6 +319,9 @@
-                     }
+-    while ((opt = getopt_long(argc, argv, "-fm:v", lopts, NULL)) != -1) {
++    while ((opt = getopt_long(argc, argv, "-fm:vr:", lopts, NULL)) != -1) {
+         switch (opt) {
+             case 'f':
+                 force = true;
+@@ -1045,6 +1066,9 @@
+                     (void)fprintf(stderr, "Unrecognized mode: %s\n", optarg);
+                     return EXIT_FAILURE;
                  }
-                 break;
++                break;
 +            case 'r':
 +                ready_path = optarg;
-+                break;
+                 break;
              case 'v':
                  ++verbose;
-                 break;
-@@ -348,6 +355,7 @@
-                 const pci_devhdl_t hdl = pci_device_attach(bdf, pci_attachFlags_DEFAULT, NULL);
-                 if (hdl == NULL) {
-                     (void)fprintf(stderr, "Attach failed\n");
-+                    status = EXIT_FAILURE;
+@@ -1103,12 +1127,12 @@
+             break;
+         case OP_MODE_SERVER:
+             if (owns_resource) {
+-                rc = op_server(irqs_were_specified);
++                rc = op_server(irqs_were_specified, ready_path);
+             } else {
+                 (void)fprintf(stderr, "ERROR: msix-rp1 --mode=server already running\n");
+                 if (force) {
+                     (void)fprintf(stderr, "Forcing execution as directed. Things may break!\n");
+-                    rc = op_server(irqs_were_specified);
++                    rc = op_server(irqs_were_specified, ready_path);
+                 } else {
+                     rc = 1;
                  }
-                 else {
-                     uint_t i;
-@@ -389,6 +397,7 @@
-                         ret = cap_msix_mask_irq_all(hdl, cap);
-                         if (ret != PCI_ERR_OK) {
-                             (void)fprintf(stderr, "Failed to mask all IRQs, %s\n", pci_strerror(ret));
-+                            status = EXIT_FAILURE;
-                         }
-                         else {
-                             if (verbose > 0) {
-@@ -405,6 +414,7 @@
-                             }
-                             else {
-                                 (void)fprintf(stderr, "set interrupt resource %u not to be shared failed: %s\n", i, pci_strerror(ret));
-+                                status = EXIT_FAILURE;
-                             }
-
-                             if ((i == RP1_PCIE_MSIX_IRQ_31_USB2) ||
-@@ -419,13 +429,16 @@
-                                 (i == RP1_PCIE_MSIX_IRQ_47_MIPI0) ||
-                                 (i == RP1_PCIE_MSIX_IRQ_48_MIPI1)) {
-                                 /* set  edge triggered GIC MSIX interrupts */
--                                gic_set_msi_irq_edge(i);
-+                                if (!gic_set_msi_irq_edge(i)) {
-+                                    status = EXIT_FAILURE;
-+                                }
-                             }
-                         }
-
-                         ret = cap_msix_set_nirq(hdl, cap, irq_total);
-                         if (ret != PCI_ERR_OK) {
-                             (void)fprintf(stderr, "Failed set number of IRQ to %u, %s\n", irq_total, pci_strerror(ret));
-+                            status = EXIT_FAILURE;
-                         }
-                         else {
-                             if (verbose > 0) {
-@@ -436,6 +449,7 @@
-                         ret = pci_device_cfg_cap_enable(hdl, pci_reqType_e_MANDATORY, cap);
-                         if (ret != PCI_ERR_OK) {
-                             (void)fprintf(stderr, "Failed to enable capid 0x%x, %s\n", capid, pci_strerror(ret));
-+                            status = EXIT_FAILURE;
-                         }
-                         else {
-                             if (verbose > 0) {
-@@ -446,6 +460,7 @@
-                             ret = cap_msix_unmask_irq_entry (hdl, cap, irq_list[i]);
-                             if (ret != PCI_ERR_OK) {
-                                 (void)fprintf(stderr, "cap_msix_unmask_irq_entry %u from returns %s\n", irq_list[i], pci_strerror(ret));
-+                                status = EXIT_FAILURE;
-                             }
-                             else {
-                                 if (verbose > 0) {
-@@ -456,6 +471,7 @@
-                         ret = cap_msix_unmask_irq_all(hdl, cap);
-                         if (ret != PCI_ERR_OK) {
-                             (void)fprintf(stderr, "Failed to unmask all IRQs, %s\n", pci_strerror(ret));
-+                            status = EXIT_FAILURE;
-                         }
-                         else {
-                             if (verbose > 0) {
-@@ -490,11 +506,24 @@
-
-                         for (i=0; i<irq_num; i++) {
-                             /* enable MSIX irq */
--                            rp1_pcie_msix_cfg(irq_list[i], 1);
-+                            if (!rp1_pcie_msix_cfg(irq_list[i], 1)) {
-+                                status = EXIT_FAILURE;
-+                            }
-                         }
-
-                         /* config MIP_controller */
--                        bcm2712_mip_intc_cfg();
-+                        if (!bcm2712_mip_intc_cfg() || status != EXIT_SUCCESS) {
-+                            return EXIT_FAILURE;
-+                        }
-+
-+                        /* Keep the PCI attachment alive after signalling boot readiness. */
-+                        if (ready_path != NULL) {
-+                            FILE *ready = fopen(ready_path, "w");
-+                            if (ready == NULL || fclose(ready) != 0) {
-+                                perror(ready_path);
-+                                return EXIT_FAILURE;
-+                            }
-+                        }
-
-                         while (end_loop == 0) {
-                             (void)sleep(1);

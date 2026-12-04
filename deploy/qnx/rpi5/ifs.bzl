@@ -22,9 +22,13 @@ def _rpi5_ifs_impl(ctx):
     report = ctx.actions.declare_file(output.basename + ".shell-audit.txt")
     audit_args = ctx.actions.args()
     audit_args.add_all([unchecked, ctx.file._shell_dependencies, output, report])
+    audit_inputs = [unchecked, ctx.file._shell_dependencies]
+    if ctx.file.multimedia_inventory:
+        audit_args.add("--multimedia-inventory", ctx.file.multimedia_inventory)
+        audit_inputs.append(ctx.file.multimedia_inventory)
     ctx.actions.run(
         executable = ctx.attr._verify_shell[DefaultInfo].files_to_run,
-        inputs = depset([unchecked, ctx.file._shell_dependencies], transitive = [tool_info.tools]),
+        inputs = depset(audit_inputs, transitive = [tool_info.tools]),
         outputs = [output, report],
         arguments = [audit_args],
         env = dict(tool_info.env, PATH = "/usr/bin:/bin"),
@@ -38,6 +42,7 @@ rpi5_ifs = rule(
     implementation = _rpi5_ifs_impl,
     attrs = dict(
         COMMON_RULES_ATTRS,
+        multimedia_inventory = attr.label(allow_single_file = True),
         startup = attr.label(allow_single_file = True, mandatory = True),
         _shell_dependencies = attr.label(
             default = Label("//deploy/qnx/rpi5:shell-dependencies.json"),

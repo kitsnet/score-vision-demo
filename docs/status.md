@@ -18,6 +18,14 @@ The AArch64 application, Lifecycle configuration, Logging and policy targets bui
 
 A maintainer booted the 8.0.5 image on a physical Raspberry Pi 5 and observed DLT output. The board reported `QNX localhost 8.0.0 2026/06/05-16:21:14EDT RaspberryPi5 aarch64le`. The build timestamp matches `procnto-smp-instr` in the pinned 8.0.5 microkernel package `2.6.0.00145T202606051700L`. Detailed 8.0.5 board checks for Ethernet link behavior, unplugged startup, immutable policy inspection, SSH, tracing, recovery and shutdown remain open. [Board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification)
 
+## Raspberry Pi 5 Screen and IMX708 prerequisites
+
+The local SDP 8.0.5 AArch64 build assembled both firmware and U-Boot multimedia IFS variants, both synthetic-only variants, and the Logging build targets. The multimedia IFS audits checked the boot scripts, the packaged Screen and Camera API runtime, both AArch64 probe ELFs and their shared library dependencies. The multimedia images each occupy 71,328,256 bytes. The local SHA-256 values were `8a7500935a9be2879e40ef1b865850da993a0e4350a6cf8bdfd0848fc3069200` for firmware and `8e283d7447f43f97101cac66367d3431db284380f48b4df6f361aeb906f617dd` for U-Boot. [Pinned dependency inventory](../deploy/qnx/rpi5/multimedia/packages.json)
+
+Linux matcher, manifest, native standalone LoLa restart and all 47 CI policy tests passed locally. The x86_64 KVM run passed the standalone restart, managed recovery, autonomous crash and authorization, and autonomous Alive Supervision scenarios using genuine LoLa shared memory. The managed initialization-failure scenario hit the previously observed single-readiness assertion after reaching bounded recovery. [Earlier initialization-failure result](#private-qnx-provisioning-and-bazel-caching)
+
+The new images need a physical Pi boot with HDMI and Camera Module 3 to verify shared PCI/RP1 bring-up, Ethernet and cooling, Screen presentation, actual IMX708 modes and capture metrics, and effective permissions under the immutable policy. The tested host package inputs were available through the existing entitlement and QNX feeds. Local staging covers image assembly while private GHCR publication of the separate multimedia bundle awaits license confirmation. [Serial-console verification](../deploy/qnx/rpi5/README.md#multimedia-image-and-probes)
+
 ## Raspberry Pi 5 IFS assembly and board bring-up
 
 The first physical Pi 5 boot reached the kernel and serial shell. Board logs confirmed that `random` stopped at the missing `/etc/qcrypto.conf`. The extracted startup wrapper required `random` before starting fsevmgr, the RAM block driver and Lifecycle. No RAM block device or QNX6 mount appeared on the board. The early manual `io-sock` abort reported a resource-manager attach failure. The board logs did not establish its cause.

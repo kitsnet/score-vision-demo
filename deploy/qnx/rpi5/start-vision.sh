@@ -36,4 +36,4 @@ boot_step qnx6-write-read-rename check_runtime_storage
 echo "VISION_BOOT QNX6 RAM filesystem mounted and writable at /tmp_discovery" || :
 
 boot_step lifecycle-start /opt/score-vision/lifecycle/bin/startup.sh
-on -T vision_development_t /bin/sh /proc/boot/network.sh </dev/null &
+/proc/boot/start-board.sh </dev/null &

@@ -1,0 +1,30 @@
+# The PCI server enumerates the three BCM2712 controllers and their outbound
+# windows. Clients connect to it for PCI configuration through its resource manager.
+allow rpi5_pci_t self:ability {
+    public_channel
+    rsrcdbmgr
+    io:0-1
+    mem_phys:0x1000100000-0x1000150fff,0x1400000000-0x1fffffffff
+};
+allow_attach rpi5_pci_t {
+    /dev/pci
+    all+:/dev/pci/...
+};
+allow vision_development_t rpi5_pci_t:channel connect;
+allow rpi5_rp1_t rpi5_pci_t:channel connect;
+allow vision_development_t rpi5_pci_t:channel connect;
+
+# The pinned CTI MSI-X update maps RP1 MSI-X, BCM2712 MIP and GICD.
+allow rpi5_rp1_t self:ability {
+    rsrcdbmgr
+    mem_phys:0x1f00108000-0x1f0010bfff,0x1000130000-0x1000130fff,0x107fff9000-0x107fff9fff
+};
+allow rpi5_gpio_t self:ability mem_phys:0x1f000d0000-0x1f000fbfff;
+
+# RP1 clock and PWM1 for the active cooler.
+allow rpi5_fan_t self:ability {
+    io:0
+    public_channel
+    mem_phys:0x1f00018000-0x1f00018fff,0x1f0009c000-0x1f0009cfff
+};
+allow_attach rpi5_fan_t /dev/fan;

@@ -1,0 +1,13 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+cc_binary(
+    name = "rpi5_camera_probe",
+    srcs = ["main.cpp"],
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:qnx",
+    ],
+    visibility = ["//deploy/qnx/rpi5/multimedia:__pkg__"],
+    deps = ["@qnx_rpi5_multimedia//:camera"],
+)

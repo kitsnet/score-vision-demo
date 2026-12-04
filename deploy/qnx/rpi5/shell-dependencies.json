@@ -31,15 +31,15 @@
       "builtins": ": echo exit shift"
     },
     "/proc/boot/start-vision.sh": {
-      "sha256": "39432378bffd8290a804bccc89bdb4f9f9ee478c2c11dbfd16e16f54aafff531",
-      "commands": "waitfor slogger2 random fsevmgr devb-ram mkqnx6fs mount chmod mkdir mv rm /opt/score-vision/lifecycle/bin/startup.sh on /bin/sh /proc/boot/network.sh",
+      "sha256": "b21a40afaee270507fd983a6abbf09fbffb0c8a116e851525a0cbfa31868d37f",
+      "commands": "waitfor slogger2 random fsevmgr devb-ram mkqnx6fs mount chmod mkdir mv rm /opt/score-vision/lifecycle/bin/startup.sh /proc/boot/start-board.sh",
       "builtins": ". : [ echo read set test",
       "sources": "/proc/boot/boot-steps.sh"
     },
     "/proc/boot/network.sh": {
-      "sha256": "bab0626fec1cd3cf4d65d355f22e3c9973b2798d6ea9816c6503e1f864b308d7",
-      "commands": "mkdir pci-server waitfor rm msix-rp1 gpio-rp1 fan-rpi5 io-sock if_up dhcpcd ifconfig /sbin/dhcpcd-run-hooks /opt/score-vision/lifecycle/bin/start-datarouter",
-      "builtins": ". : [ echo export kill set",
+      "sha256": "abce1ba54c4f808b465d101ddf11bbbe14fa275aaddebf302f8e5ea3157afbc5",
+      "commands": "io-sock if_up dhcpcd ifconfig /sbin/dhcpcd-run-hooks /opt/score-vision/lifecycle/bin/start-datarouter",
+      "builtins": ". [ set",
       "sources": "/proc/boot/boot-steps.sh /opt/score-vision/lifecycle/etc/identities.sh"
     },
     "/proc/boot/start-ssh.sh": {
@@ -70,6 +70,27 @@
       "commands": "sed printf cmp diff cat rm readlink ln",
       "builtins": ". : [ command continue echo eval false read return shift true",
       "guarded": "logger"
+    },
+    "/proc/boot/start-board.sh": {
+      "sha256": "253a9635cc34ff7afc0e7956a87a21846dfc3b7a9a26d579be95bc55cd0e64eb",
+      "commands": "mkdir waitfor rm /sbin/pci-server /sbin/msix-rp1 /bin/gpio-rp1 /sbin/fan-rpi5 on /bin/sh /proc/boot/network.sh /opt/score-vision/lifecycle/bin/policy_exec",
+      "builtins": ". [ echo exec export kill set",
+      "sources": "/proc/boot/boot-steps.sh",
+      "guarded": "/proc/boot/start-multimedia.sh"
+    },
+    "/proc/boot/start-multimedia.sh": {
+      "sha256": "f9db4ab2c71cd39f397344c8707aca8cf2c0f8bc1a280b0ae74ce4ce3f32fdd9",
+      "optional": true,
+      "commands": "on /sbin/drm-rpi5 /sbin/screen waitfor drm-detect-displays grep /sbin/i2c-dwc-rpi5 chown chmod /bin/gpio-rp1 mkdir /usr/bin/sensor /opt/score-vision/lifecycle/bin/policy_exec",
+      "builtins": ". : echo set",
+      "sources": "/proc/boot/boot-steps.sh /opt/score-vision/lifecycle/etc/identities.sh"
+    },
+    "/usr/bin/rpi5-probe": {
+      "sha256": "68c739b1e29e06a3f4dc67811ea8c47f07680ba14687dd46d324f8fc7f73cc8b",
+      "optional": true,
+      "commands": "on /opt/score-vision/lifecycle/bin/policy_exec /usr/bin/rpi5_screen_probe /usr/bin/rpi5_camera_probe",
+      "builtins": ". echo exec exit set",
+      "sources": "/opt/score-vision/lifecycle/etc/identities.sh"
     }
   }
 }

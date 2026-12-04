@@ -27,12 +27,21 @@ def authorize(instance, provider, consumers):
     instance["allowedConsumer"] = {"QM": sorted(set(consumers))}
 
 
-def role_manifests(template, uid=None, *, service_ids=None, role_uids=None):
+def role_manifests(template, uid=None, *, service_ids=None, role_uids=None, occupied_service_ids=()):
     """Yield (role, JSON) pairs sharing service IDs and using distinct application IDs."""
     deployment = json.loads(template.read_text())
     services = deployment["serviceTypes"]
     if service_ids is None:
-        base_id = 60000 + secrets.randbelow(5001 - len(services))
+        bases = range(60000, 65001 - len(services))
+        if occupied_service_ids:
+            bases = [
+                base
+                for base in bases
+                if all(base + index not in occupied_service_ids for index in range(len(services)))
+            ]
+        if not bases:
+            raise ValueError("No unused LoLa vision service ID block is available")
+        base_id = bases[secrets.randbelow(len(bases))]
         service_ids = {service["serviceTypeName"]: base_id + index for index, service in enumerate(services)}
     for service in services:
         for binding in service["bindings"]:

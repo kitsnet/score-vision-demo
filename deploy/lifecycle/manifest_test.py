@@ -2,10 +2,11 @@
 
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from deploy.lifecycle.prepare import IDENTITIES, lifecycle_manifests
+from deploy.lifecycle.prepare import IDENTITIES, lifecycle_manifests, linux_lola_service_ids
 from generate_manifests import SERVICE_TEMPLATE
 
 DIRECTORY = Path(__file__).parent
@@ -72,6 +73,30 @@ class ManifestTest(unittest.TestCase):
         with patch("secrets.randbelow", side_effect=[13, 57]):
             manifests = dict(lifecycle_manifests(SERVICE_TEMPLATE, CONTROL_TEMPLATE, self.identities))
         self.check_manifests(manifests, 60013, 51057)
+
+    def test_linux_managed_mode_avoids_retained_lola_ids(self):
+        with TemporaryDirectory() as work:
+            partial_restart = Path(work) / "partial_restart"
+            shm = Path(work) / "shm"
+            partial_restart.mkdir()
+            shm.mkdir()
+            marker = partial_restart / "usage-0000000000060000-00001"
+            shared_memory = shm / "lola-data-0000000000060002-00001"
+            marker.touch()
+            shared_memory.touch()
+            (shm / "lifecycle_health_123").touch()
+            occupied_service_ids = linux_lola_service_ids(partial_restart, shm)
+
+            with patch("secrets.randbelow", side_effect=[0, 57]):
+                manifests = dict(
+                    lifecycle_manifests(
+                        SERVICE_TEMPLATE, CONTROL_TEMPLATE, self.identities, occupied_service_ids=occupied_service_ids
+                    )
+                )
+            self.check_manifests(manifests, 60003, 51057)
+            self.assertEqual(occupied_service_ids, {60000, 60002})
+            self.assertTrue(marker.exists())
+            self.assertTrue(shared_memory.exists())
 
     def test_logging_configs(self):
         expected_ids = {

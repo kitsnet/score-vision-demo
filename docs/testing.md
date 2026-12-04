@@ -49,6 +49,8 @@ bazel build --lockfile_mode=error --config=host --define=vision_logging=diagnost
 sudo python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar
 ```
 
+Pass `--log-dir` to collect complete Launch Manager and application console logs for each scenario. On failure, the console excerpt includes the start of the log, application errors and the shutdown records. Linux CI uploads the complete logs as `linux-lifecycle-logs` when the managed job fails.
+
 For ITF, use either a local Docker daemon or the QNX setup below. The QNX lifecycle test uses a separate guest image target and stages its own manifests for each run.
 
 ```sh

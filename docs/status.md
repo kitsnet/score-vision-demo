@@ -13,6 +13,20 @@ After local KVM access was restored, the uncached preflight passed. The x86_64 r
 
 Initial GHCR publication using the repository token, a cross-architecture GHCR read and fresh-runner cache performance measurements require the trusted workflows on `main`. [Post-merge verification commands](ci-caching.md#rollout-measurements-and-troubleshooting)
 
+## Linux managed startup in PR #12
+
+The hosted Linux job passed managed crash recovery and the intentional estimator initialization failure. Its supervision invocation failed during initial FullVision readiness. The job output retained restart and shutdown records. The original initialization diagnostics and service IDs were lost with the temporary deployment. [Failed job](https://github.com/kitsnet/score-vision-demo/actions/runs/47209205270/job/144621736231)
+
+The same two commands passed on `main` at `374a691` and the prospective merge commit `b549194` in Ubuntu 24.04 containers over genuine LoLa. Supervision also passed independently from a fresh container on each revision. Successful shutdown could leave LoLa discovery directories, provider-owned usage markers and shared-memory objects after all managed processes exited.
+
+An ordinary invocation left a Pose usage marker owned by UID 21002. Forcing the following supervision run to use its ID for Camera reproduced the hosted symptom. Camera, running as UID 21001, opened the marker during `OfferService` and got `EPERM` from `chmod`. The console reported `could not offer Vision/Camera` and the process exited before constructing its Alive client or reporting readiness. Staging the same retained-marker layout reproduced the failure on both baseline revisions. The hosted job's missing initialization records leave its exact error unverified.
+
+With the Linux ID check, the managed command pair passed with the retained marker still present under its original UID and mode. The runs checked multicast DLTv1, the intentional estimator initialization failure, estimator suspension and loop stalls, bounded recovery and zero-exit shutdown. Running the failure with the updated diagnostics kept the first camera error in the console output and saved the complete log.
+
+## Launch Manager fallback activation failure
+
+A separate Ubuntu 24.04 probe removed the Camera service instance from its role manifest. Lifecycle 0.11.0 started Camera 37 times and activated fallback 36 times in five seconds, with zero Vision State Manager recovery requests. Launch Manager passed the strict SIGTERM shutdown checks. Camera is required by FullVision and RawVision. Failed fallback activation returns the upstream graph to its undefined state, where Launch Manager requests fallback again. The Vision State Manager budget applies to its own FullVision requests after successful fallback. Upstream is tracking the terminal behavior of a failed fallback activation. [Pinned Launch Manager](https://github.com/eclipse-score/lifecycle/blob/v0.11.0/score/launch_manager/src/daemon/src/process_group_manager/process_group_manager.cpp#L429-L448) · [Upstream Lifecycle PR #1139](https://github.com/eclipse-score/lifecycle/pull/1139)
+
 ## Application logging and DataRouter
 
 On Linux x86_64, native and Docker standalone SIGKILL/restart passed over genuine LoLa. Docker Lifecycle passed crash recovery, initialization failure, bounded recovery and Alive Supervision. In the crash scenario the non-root DataRouter sent decoded verbose DLTv1 records from all four vision apps to the multicast listener in the container. Those records included a replacement estimator's READY. The pinned Baselibs console-recorder unit target passed with the single-write record change. The Linux Docker Lifecycle test took 109.2 seconds including all three scenarios.

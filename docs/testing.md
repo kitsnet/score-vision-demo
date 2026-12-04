@@ -177,13 +177,13 @@ Use the Actions result and its recorded checkout SHA when reporting hosted verif
 
 ## Linux CI
 
-The Linux workflow exposes four stable checks: **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, and **Lifecycle managed recovery**. They run the matcher and manifest tests, C++, Python and Starlark formatting checks, all four application builds, both Logging verification executables, decoded multicast DLTv1, the standalone provider SIGKILL/restart scenario, and Launch Manager recovery including bounded initialization failure. The managed step uses the runner's passwordless sudo to apply process credentials. The C++ format check runs through the full formatting target below, whose LLVM toolchain takes about 11 GiB of disk space after extraction.
+The Linux workflow exposes **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, and **Lifecycle managed recovery**. One runner builds the four applications and both Logging verification executables, then runs the standalone SIGKILL and managed Lifecycle scenarios using the same Bazel output base. The managed scenarios verify decoded multicast DLTv1, bounded initialization failure, and Alive supervision. They use the runner's passwordless sudo to apply process credentials. The two integration checks report their respective step results.
 
-The four jobs run on GitHub's prospective merge commit for internal and fork PRs targeting `main`, subject to GitHub's fork workflow approval policy. They use a read-only contents token and no QNX credentials. A manual regression can build a selected branch. A merge to `main` does not trigger a new run.
+Matcher and manifest unit tests and the C++, Python and Starlark format tests run in one Bazel invocation on a separate runner. The Linux jobs validate GitHub's prospective merge commit on internal and fork PRs using a read-only contents token. Drafts run the CI policy tests, which also run for proven documentation-only changes. Full validation remains available through manual dispatch. [PR events and dispatch](../CONTRIBUTING.md#pre-merge-ci)
 
 ## GitHub Actions QNX CI
 
-The licensed QNX x86_64 build and runtime job runs automatically on internal PRs against `main`. On a fork PR, a base-branch `pull_request_target` run only resolves the candidate and posts an awaiting-maintainer status. A maintainer can dispatch from `main` with the PR number and reviewed head SHA, or leave both blank for a regression of the selected `main` commit. [Dispatch and retry instructions](../CONTRIBUTING.md#maintainer-validation-of-fork-prs)
+Ready internal PRs automatically trigger QNX validation from the base branch. Ready fork PRs receive an awaiting-maintainer status. A maintainer can dispatch from `main` with the PR number and reviewed head SHA, including for drafts, or leave both fields blank for a regression of the selected `main` commit. A newer automatic validation build can cancel the superseded build for the same PR. SDK publication and cache maintenance keep their non-canceling queues. [Dispatch and retry instructions](../CONTRIBUTING.md#maintainer-validation-of-prs)
 
 The resolver checks the PR's state, target and head through the GitHub API. It matches GitHub's reported merge SHA to `refs/pull/<number>/merge` and verifies that the merge commit's parents are current `main` and the selected head. The QNX job checks out that SHA with a read-only contents token. A separate reporting job uses the QNX job conclusion and checks the current PR head, base and merge ref again before updating `qnx/validation` on the tested SHA. The status jobs run without a checkout and serialize updates to the same SHA. Each attempt owns its pending status through its Actions run URL. Cancellation before reporting leaves the gate pending or missing. Any new candidate needs its own success.
 
@@ -225,7 +225,7 @@ The initial board verification uses the serial console and a developer workstati
 
 ## Formatting
 
-The repository-wide S-CORE format targets cover C++, Starlark and Python across all packages. The root `.clang-format` mirrors the pinned communication module’s style so editors and Bazel can both discover it.
+The repository-wide Bazel format targets cover C++, Starlark and Python across all packages. The root `.clang-format` mirrors the pinned communication module’s style so editors and Bazel can both discover it. Linux x86_64 uses a checksum-pinned standalone clang-format 22.1.8 wheel (1.84 MB). Other hosts continue to use the existing LLVM 22.1.7 toolchain. Ruff, Buildifier, and the repository-wide file selection and formatter flags are shared across both paths. [Formatter package](https://pypi.org/project/clang-format/22.1.8/)
 
 ```sh
 bazel run --lockfile_mode=error //:format.fix

@@ -45,7 +45,7 @@ Linux x86_64, QNX x86_64 and QNX AArch64 each have a repository cache and action
 
 The starting budget is about 2 GB of disk cache and at most 650 MB of repository cache per configuration. Bazel 8.8.2 collects old disk entries after five seconds of idle time, using a 14-day age limit and a 1950 MiB size target. Maintenance gives the asynchronous collector a 15-second idle window, stops Bazel, trims completed repository downloads, and skips publishing snapshots still over their limits. Actions stores compressed snapshots. The budget leaves room within GitHub's default 10 GB for a replacement and ordinary Bazelisk use, subject to other repository caches and GitHub's eviction policy. No storage setting is changed.
 
-Dispatch **Maintain Bazel caches** from `main`. Choose `all`, `linux-x86_64`, `qnx-x86_64` or `qnx-aarch64`, and one of these operations.
+Dispatch **Maintain Bazel caches** from `main` for the family that needs refreshing. The default is `linux-x86_64`. Select `all` explicitly when all three families justify the cost. The dispatch offers these operations.
 
 | Operation | Restore repository | Restore disk |
 | --- | --- | --- |
@@ -70,18 +70,36 @@ The maintenance command uses `bazel build --config=qnx-x86_64`. Runtime validati
 3. Migrate to separately scoped GHCR credentials and remove the public repository's Actions access to the private package. Review package visibility and repository permission inheritance. Keep fork secret and write-token forwarding disabled, and verify licensed jobs still require trusted inputs and environment gating. [GHCR access controls](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)
 4. Verify a fresh untrusted workflow cannot read QNX packages or QNX-containing caches before proceeding. Our external jobs' cache mode only applies to those jobs. A public fork can propose arbitrary workflows that can read accessible base-branch caches. [GitHub cache access restrictions](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)
 
-## Rollout, measurements and troubleshooting
+## Runner time and cache refresh decisions
 
-Internal PRs continue to use the existing QNX trigger with package read access. Verify the hosted x86_64 and AArch64 candidates with the existing snapshots. Retain the 8.0.4 tag and snapshots through migration verification. When the new baseline reaches `main`, refresh the QNX snapshots with the trusted maintenance workflow. Linux uses its existing cache family.
+Aggregate time sums each started job's duration, including setup and teardown. Elapsed time spans workflow start through completion, including the waits between jobs. Use aggregate time when evaluating savings, and round each job up separately for a billing estimate. [GitHub runner billing](https://docs.github.com/en/billing/reference/actions-runner-pricing)
 
-```bash
-gh workflow run qnx.yml --ref main
-gh workflow run qnx-aarch64.yml --ref main
-gh workflow run cache-maintenance.yml --ref main -f configuration=qnx-x86_64 -f operation=update
-gh workflow run cache-maintenance.yml --ref main -f configuration=qnx-aarch64 -f operation=update
-```
+| Hosted run on December 3–4, 2026 | Aggregate runner time | Elapsed |
+| --- | ---: | ---: |
+| PR #14 Linux | 12m 21s | 6m 05s |
+| PR #14 QNX including the redundant resolver run | 18m 16s | 18m 29s |
+| PR #14 complete validation | **30m 37s** | **18m 29s** |
+| PR #15 complete validation with an 8.0.4 cache | 24m 19s | 11m 14s |
+| Superseded Linux candidate, canceled | 18m 12s | 4m 37s |
+| Maintain all three cache families | 39m 26s | 39m 26s |
 
-Check that both architectures stage the same SDK digest and that a warm x86_64 regression restores the caches on a fresh runner. Use cache restore and save durations, snapshot sizes, verified GHCR transfer lines and Bazel's elapsed time and process counts to check reuse.
+PR #14's aggregate corresponds to an estimated 39 rounded job-minutes. The Linux app, standalone, and managed jobs consumed 89 s, 97 s, and 194 s of runner time respectively. They restored the same cache family. PR #15's formatting invocation took 243.6 s with a 0.40 s critical path. The Linux snapshot omitted the 1.9 GB LLVM archive, so each fresh format runner downloaded and extracted it before executing the three checks. Linux validation now uses the 1.84 MB standalone formatter package, shares a Bazel output base between app and integration steps, and retains the two required integration contexts through short result jobs. QNX runs alongside Linux. A Linux-only speedup can cut aggregate time even when QNX still sets PR elapsed time. [PR #14 Linux](https://github.com/kitsnet/score-vision-demo/actions/runs/47411702738) · [PR #14 QNX](https://github.com/kitsnet/score-vision-demo/actions/runs/47411702420) · [Redundant resolver](https://github.com/kitsnet/score-vision-demo/actions/runs/47411702532) · [PR #15 Linux](https://github.com/kitsnet/score-vision-demo/actions/runs/47403883175) · [PR #15 QNX](https://github.com/kitsnet/score-vision-demo/actions/runs/47403883472) · [Canceled Linux run](https://github.com/kitsnet/score-vision-demo/actions/runs/47078015290) · [All-family maintenance](https://github.com/kitsnet/score-vision-demo/actions/runs/47134354605)
+
+For a candidate with PR #14's workload, project about 25 aggregate runner-minutes after removing roughly four minutes of formatter provisioning and about two minutes of duplicate Linux setup and standalone dependency analysis. The Linux resolver and short result jobs offset some of that saving. The QNX workload still sets the elapsed time. A draft revision uses one lightweight runner job. A proven internal documentation-only candidate uses two lightweight Linux jobs and three QNX metadata and status jobs. These are projections until the updated workflows run on hosted runners.
+
+Refresh a family when its expected number of eligible runs times the runner minutes saved per run exceeds the refresh cost. Use the difference between stale and refreshed runs for the same workload when available. Check the restored key, transfer and save times, disk cache action hits and total job time. A restored key alone says little about reuse. Drafts, documentation-only candidates and cache-disabled fork runs do not repay a refresh. Default Actions cache retention is seven days since last access, so avoid warming an inactive family on a calendar. [GitHub cache retention](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
+
+| Family | What the recent runs show | Refresh decision |
+| --- | --- | --- |
+| Linux x86_64 | Cold maintenance spent 16m 48s. An older cold Linux run used 31m 39s aggregate and 11m 08s elapsed. Recent warm runs used 12–14m aggregate and about 6m elapsed. Those comparisons include the prior three-runner build layout. | Keep restoring the current family. On eviction or a material compiler, Bazel or dependency change, measure the new combined job and refresh when the next ready PRs will repay it. One or two runs were enough with the old layout. The single output base reduces that advantage. |
+| QNX x86_64 | A cold 8.0.4 seed with SDK publication cost 22m 07s aggregate and 27m 39s elapsed. The next warm runtime regression used 9m 05s aggregate and 9m 25s elapsed, with 1,333 disk cache hits. The 8.0.5 PR restored the old snapshot but got only 69 disk cache hits and its build/test step took 14m 56s versus 6m 03s on the warm 8.0.4 regression. A warm maintenance rebuild cost 4m 53s before shared publisher overhead. | An SDK or toolchain change can justify refreshing for several upcoming ready internal PRs. At roughly 9m potential savings per run and roughly 20–22m to rebuild cold, plan for at least three eligible runs and check the first warm 8.0.5 result. Leave a healthy family alone while hits stay high. |
+| QNX AArch64 | Maintenance spent 17m 31s on the family before shared publisher overhead. The cold dispatch took 17m 01s aggregate and 17m 20s elapsed. The next warm dispatch took 8m 27s aggregate and 8m 33s elapsed, including new Pi package work. | Keep on demand. A dedicated refresh pays back after about three comparable builds within the retention window. Use it for a series of board or toolchain changes. |
+
+[Cold Linux](https://github.com/kitsnet/score-vision-demo/actions/runs/47078728455) · [Cold x86_64 seed](https://github.com/kitsnet/score-vision-demo/actions/runs/47119558834) · [Warm x86_64 regression](https://github.com/kitsnet/score-vision-demo/actions/runs/47125926306) · [Cold AArch64](https://github.com/kitsnet/score-vision-demo/actions/runs/47129735447) · [Warm AArch64 with Pi IFS](https://github.com/kitsnet/score-vision-demo/actions/runs/47348423666)
+
+After rollout, record the same job totals and elapsed times for a ready internal PR and its draft and documentation-only runs. Keep 8.0.4 registry artifacts available through 8.0.5 cache verification.
+
+## Troubleshooting
 
 - For GHCR access errors, check package Actions access, environment credentials, and token scope. ORAS failures report the command, exit code and recognized details such as an HTTP status or connection error. Logs omit registry response bodies, URLs and headers from ORAS stderr. A lookup warning followed by an authenticated QNX transfer indicates a fallback. Check for an existing tag and compare the manifest's layer digest with the lockfile before any manual registry repair.
 - For direct download errors, verify the myQNX entitlement and sign in to accept the Download Center Usage Policy if prompted. An HTML login or agreement response fails archive verification. The job reports auth and transfer failure without printing cookies.

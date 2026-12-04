@@ -11,25 +11,33 @@
 | Event | Linux CI | QNX x86_64 validation |
 | --- | --- | --- |
 | Push to a branch without an open PR | — | — |
-| Open, reopen, or push to a same-repository PR against `main` | Automatic | Automatic |
-| Open, reopen, or push to a fork PR against `main` | Automatic, subject to GitHub's fork workflow approval policy | Pending maintainer validation |
+| Open, reopen, or update a draft PR against `main` | CI policy unit tests | Deferred |
+| Open, reopen, mark ready, or update a ready same-repository PR | Automatic | Automatic |
+| Open, reopen, mark ready, or update a ready fork PR | Automatic, subject to GitHub's fork workflow approval policy | Pending maintainer review and dispatch |
 | Merge into `main` | — | — |
-| Manual regression | Available on a selected branch | Available on `main`, with both inputs blank |
+| Manual regression | Available on a selected branch with both PR inputs blank | Available on `main`, with both PR inputs blank |
 
-PR validation tests GitHub's prospective merge commit. `qnx/validation` is a commit status on that SHA. Pending means validation is running, waiting for a maintainer, or stopped before publishing a result. Failure links to a QNX run that failed. Success means the QNX x86_64 build and all five KVM runtime integration tests passed for that candidate. A skipped QNX job or a manual regression run cannot satisfy the gate.
+PR validation pins GitHub's prospective merge commit. `qnx/validation` is a commit status on that SHA. Pending means validation is running, waiting for a maintainer, or stopped before publishing a result. Success records either the QNX x86_64 build and all five KVM runtime tests or the trusted documentation-only decision. A manual regression on `main` reports its own result in Actions.
+
+Ready PRs qualify for documentation-only validation when the complete candidate diff changes only regular, non-executable `README.md`, `CONTRIBUTING.md`, or Markdown pages directly under `docs/` with letters, digits, hyphens, and underscores in their names. Both sides of a rename count. CI still runs its lightweight policy tests, and a fork still needs maintainer review and QNX dispatch. An ambiguous diff or any change to source, policy, build inputs, or workflows requires the full checks.
 
 A new PR head or a new revision of `main` changes the merge candidate. Update the PR branch with current `main` when GitHub reports it is behind, then let Linux and internal QNX CI run for the new head. For a fork, review the new head before dispatching QNX again. If a candidate is missing because the PR has conflicts, resolve them first. If you retarget an existing PR to `main`, reopen it or push an update to trigger CI.
 
-## Maintainer validation of fork PRs
+## Maintainer validation of PRs
 
 1. Review the exact PR head you intend to run. Copy its full SHA from the PR's **Commits** tab or get it with `gh pr view 42 --json headRefOid --jq .headRefOid`. Confirm that the SHA belongs to the revision you reviewed before dispatching.
-2. In GitHub, open **Actions → QNX CI → Run workflow**, select **main**, enter the PR number and reviewed SHA, and select **Run workflow**. The workflow verifies the current PR head and main revision through GitHub's API, then checks out the pinned merge candidate in the QNX job.
-3. Follow the run linked from `qnx/validation`. If the reviewed SHA is stale, review the new revision. For a transient failure on the same candidate, dispatch again with the same inputs. For internal QNX failures, choose **Re-run all jobs** so the new attempt publishes its own pending status. Linux jobs can be retried with **Re-run failed jobs** while their original candidate is current.
+2. Select **main** when dispatching **Linux CI** or **QNX CI** with a PR number and reviewed SHA. Both validate the current merge candidate, including for a draft. The Linux dispatch runs the full suite and publishes results in Actions. The ready PR still receives its native required Linux checks. For QNX on a ready documentation-only PR, select **Run QNX build and KVM tests even for documentation-only changes** to request the full suite.
+3. Follow the run linked from `qnx/validation`. If the reviewed SHA is stale, review the new revision. For a transient failure on the same candidate, dispatch again with the same inputs, or choose **Re-run all jobs** so the QNX attempt owns its pending status. Linux jobs can be retried with **Re-run failed jobs** while their original candidate is current.
 
 ```bash
-gh workflow run qnx.yml --ref main \
+gh workflow run linux.yml --ref main \
     -f pr_number=42 \
     -f commit_sha="$REVIEWED_SHA"
+
+gh workflow run qnx.yml --ref main \
+    -f pr_number=42 \
+    -f commit_sha="$REVIEWED_SHA" \
+    -f force_full=true
 ```
 
 For an ordinary QNX regression, select `main` and leave both fields blank, or run `gh workflow run qnx.yml --ref main`.
@@ -84,4 +92,4 @@ gh api "repos/{owner}/{repo}/commits/$merge_sha/status" \
     --jq '.statuses[] | select(.context == "qnx/validation")'
 ```
 
-For the first rollout, the maintainer should review and verify the introductory PR with its available checks before squash merging it. GitHub requires the workflow on the default branch for manual dispatch and the trusted fork announcement. After rollout, exercise a disposable fork PR against `main` without merging it. Confirm Linux runs, QNX waits, a stale SHA fails, and a reviewed dispatch posts `qnx/validation` on the same SHA as `refs/pull/<number>/merge`. Once the contexts have recent successful runs, enable the required checks and verify that the merge box blocks pending or stale candidates and accepts a current candidate with all five checks green. [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
+The trusted QNX workflow and the documentation classifier take effect from `main`. On rollout, exercise draft pushes, manual dispatch, ready-for-review, a superseding push, a documentation-only candidate, and a mixed candidate. Use a disposable fork PR to verify that QNX waits, rejects a stale head SHA, and posts a reviewed result only for `refs/pull/<number>/merge`. Confirm the merge box blocks a pending or stale candidate and accepts a current candidate with all five required checks satisfied. [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)

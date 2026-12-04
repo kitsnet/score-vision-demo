@@ -1,5 +1,11 @@
 # Verification status
 
+## CI runner time and validation
+
+The December 4 hosted PR #14 baseline used 30m 37s of aggregate runner time and took 18m 29s elapsed. The updated Linux build and standalone test reused one Bazel output base locally. The standalone invocation took 5.9 s after the application and Logging build and exercised genuine LoLa shared memory. The managed bundle build reused 701 actions. Managed crash recovery, bounded initialization failure and Alive Supervision passed using genuine LoLa in an Ubuntu 24.04 container. The managed crash run also decoded multicast DLTv1 from all four roles. The matcher, manifest, and all three formatting checks passed locally with the standalone clang-format 22.1.8 package. The 47 CI policy tests passed, including large and mixed candidate diffs, renames, file modes, and symlinks.
+
+The updated workflow triggers, required contexts, and runner-minute savings still need hosted verification from `main`. [Hosted baseline and refresh decisions](ci-caching.md#runner-time-and-cache-refresh-decisions) · [Rollout checks](../CONTRIBUTING.md#owner-setup-for-branch-protection)
+
 ## QNX SDP 8.0.5 migration
 
 The existing myQNX entitlement installed the pinned 8.0.5 Software Center patch set and S-CORE recipe add-ons. A repeat installation and a cold Ubuntu 24.04 container both reproduced the SDK archive SHA-256 `a5cbeb787306436900f94b04110cbcf25575a0d96a8e5cba7a17b47dd8a494fe`. The cold installation required the existing activated client license file alongside the myQNX login. The provisioner verified local SDK and BCM2712 PCI staging. An ORAS OCI layout had the expected single layer and digest, and the cache-maintenance checksum selection excluded the new SDK and PCI blobs from a disposable repository snapshot. The trusted seed on `main` reproduced that digest on a hosted runner and published the archive to private GHCR using the repository token. [Hosted seed run](https://github.com/kitsnet/score-vision-demo/actions/runs/47409459433)
@@ -46,7 +52,7 @@ The local `bash .github/ci/build.sh qnx-x86_64` maintenance invocation passed wi
 
 After local KVM access was restored, the uncached preflight passed. The x86_64 runtime command passed standalone restart, managed lifecycle recovery, autonomous deployment and autonomous supervision over genuine LoLa. The initialization-failure test reached bounded recovery but failed its single-readiness assertion because Launch Manager stopped and relaunched Camera during startup. The failure reproduced on a focused rerun and on the `main` baseline at `d08fdea` with a byte-identical lifecycle IFS.
 
-Initial GHCR publication using the repository token, a cross-architecture GHCR read and fresh-runner cache performance measurements require the trusted workflows on `main`. [Post-merge verification commands](ci-caching.md#rollout-measurements-and-troubleshooting)
+Initial GHCR publication using the repository token, a cross-architecture GHCR read and fresh-runner cache performance measurements require the trusted workflows on `main`. [Hosted cache measurements](ci-caching.md#runner-time-and-cache-refresh-decisions)
 
 ## Linux managed startup in PR #12
 

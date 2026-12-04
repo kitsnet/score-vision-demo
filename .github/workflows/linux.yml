@@ -3,119 +3,157 @@ name: Linux CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number (leave blank for a branch regression)
+        type: string
+      commit_sha:
+        description: Full reviewed PR head SHA (leave blank for a branch regression)
+        type: string
 
 concurrency:
-  group: linux-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: >-
+    linux-${{ github.event_name }}-${{
+      github.event.pull_request.number ||
+      (inputs.pr_number && format('pr-{0}-{1}', inputs.pr_number, inputs.commit_sha)) || github.ref
+    }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  matcher-and-format:
-    name: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && 'Matcher and formatting' || 'Matcher and formatting (cache-enabled path)' }}
-    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)
+  draft-checks:
+    name: Draft CI policy checks
+    if: github.event.pull_request.draft
     runs-on: ubuntu-24.04
-    cache-mode: read
-    steps: &matcher_and_format_steps
-      - name: Check out source
+    cache-mode: none
+    steps:
+      - name: Check out the merge candidate
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Set up Bazel and restore eligible caches
-        uses: ./.github/actions/bazel-setup
-        with:
-          configuration: linux-x86_64
-          access: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && 'read' || 'none' }}
-      - name: Run matcher and manifest unit tests
-        run: >-
-          bazel test --lockfile_mode=error --test_output=errors
-          //apps/pose_viewer:matcher_test //deploy/lifecycle:manifest_test
       - name: Verify CI provisioning and cache policy
         run: python3 -m unittest discover -s .github/ci -p "test_*.py"
-      - name: Check C++, Python, and Starlark formatting
-        run: bazel test --lockfile_mode=error --test_output=errors //:format.check
+
+  resolve:
+    if: ${{ !github.event.pull_request.draft }}
+    uses: ./.github/workflows/qnx-target.yml
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      pr_number: ${{ format('{0}', github.event.pull_request.number || inputs.pr_number) }}
+      commit_sha: ${{ github.event.pull_request.head.sha || inputs.commit_sha }}
+      allow_internal_dispatch: true
+      allow_branch_regression: true
+      classify_documentation: ${{ github.event_name == 'pull_request' }}
+
+  matcher-and-format:
+    # Keep a required check red if resolution fails. GitHub accepts skipped jobs.
+    name: >-
+      ${{ github.event.pull_request.draft && 'Matcher and formatting (draft)' ||
+          (needs.resolve.outputs.external == 'true' ||
+           github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') &&
+          'Matcher and formatting (cache-enabled path)' || 'Matcher and formatting' }}
+    needs: resolve
+    if: >-
+      always() && !cancelled() && !github.event.pull_request.draft &&
+      needs.resolve.outputs.external != 'true' &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    cache-mode: read
+    steps: &matcher_steps
+      - name: Require a resolved candidate
+        env:
+          CANDIDATE: ${{ needs.resolve.outputs.commit }}
+        run: '[[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]'
+      - name: Check out the pinned source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.commit }}
+      - name: Verify CI provisioning and cache policy
+        run: python3 -m unittest discover -s .github/ci -p "test_*.py"
+      - name: Report documentation-only validation
+        if: needs.resolve.outputs.docs_only == 'true'
+        run: echo "Verified documentation-only changes in the pinned merge candidate."
+      - name: Set up Bazel and restore eligible caches
+        if: needs.resolve.outputs.docs_only != 'true'
+        uses: ./.github/actions/bazel-setup
+        with:
+          configuration: linux-x86_64
+          access: ${{ needs.resolve.outputs.external != 'true' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') && 'read' || 'none' }}
+      - name: Run matcher, manifest and formatting tests
+        if: needs.resolve.outputs.docs_only != 'true'
+        run: >-
+          bazel test --lockfile_mode=error --test_output=errors
+          //apps/pose_viewer:matcher_test //deploy/lifecycle:manifest_test //:format.check
 
   matcher-and-format-external:
-    name: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && 'Matcher and formatting (cache-disabled path)' || 'Matcher and formatting' }}
-    if: ${{ !((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) }}
+    name: >-
+      ${{ github.event.pull_request.draft && 'Matcher and formatting (draft, cache-disabled path)' ||
+          (needs.resolve.outputs.external == 'true' ||
+           github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') &&
+          'Matcher and formatting' || 'Matcher and formatting (cache-disabled path)' }}
+    needs: resolve
+    if: >-
+      always() && !cancelled() && !github.event.pull_request.draft &&
+      (needs.resolve.outputs.external == 'true' ||
+       github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
     runs-on: ubuntu-24.04
     cache-mode: none
-    steps: *matcher_and_format_steps
+    steps: *matcher_steps
 
   application-build:
-    name: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && 'Build all applications' || 'Build all applications (cache-enabled path)' }}
-    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)
+    name: >-
+      ${{ github.event.pull_request.draft && 'Build all applications (draft)' ||
+          (needs.resolve.outputs.external == 'true' ||
+           github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') &&
+          'Build all applications (cache-enabled path)' || 'Build all applications' }}
+    needs: resolve
+    if: >-
+      needs.resolve.outputs.docs_only != 'true' &&
+      needs.resolve.outputs.external != 'true' &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     cache-mode: read
-    steps: &application_build_steps
-      - name: Check out source
+    outputs: &integration_outputs
+      standalone: ${{ steps.standalone.outcome }}
+      managed_crash: ${{ steps.managed_crash.outcome }}
+      managed_supervision: ${{ steps.managed_supervision.outcome }}
+    steps: &application_steps
+      - name: Check out the pinned source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          ref: ${{ needs.resolve.outputs.commit }}
       - name: Set up Bazel and restore eligible caches
+        id: bazel
         uses: ./.github/actions/bazel-setup
         with:
           configuration: linux-x86_64
-          access: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && 'read' || 'none' }}
+          access: ${{ needs.resolve.outputs.external != 'true' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') && 'read' || 'none' }}
       - name: Build the vision apps and Logging verification targets
         run: bash .github/ci/build.sh linux-applications
-
-  application-build-external:
-    name: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && 'Build all applications (cache-disabled path)' || 'Build all applications' }}
-    if: ${{ !((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) }}
-    runs-on: ubuntu-24.04
-    cache-mode: none
-    steps: *application_build_steps
-
-  standalone-lola-restart:
-    name: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && 'Standalone LoLa restart' || 'Standalone LoLa restart (cache-enabled path)' }}
-    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)
-    runs-on: ubuntu-24.04
-    cache-mode: read
-    steps: &standalone_lola_restart_steps
-      - name: Check out source
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - name: Set up Bazel and restore eligible caches
-        uses: ./.github/actions/bazel-setup
-        with:
-          configuration: linux-x86_64
-          access: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && 'read' || 'none' }}
       - name: Run provider SIGKILL and LoLa reconnection test
+        id: standalone
         run: bazel test --lockfile_mode=error --config=host --test_output=errors //tests:native_restart
-
-  standalone-lola-restart-external:
-    name: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && 'Standalone LoLa restart (cache-disabled path)' || 'Standalone LoLa restart' }}
-    if: ${{ !((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) }}
-    runs-on: ubuntu-24.04
-    cache-mode: none
-    steps: *standalone_lola_restart_steps
-
-  lifecycle-managed-recovery:
-    name: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && 'Lifecycle managed recovery' || 'Lifecycle managed recovery (cache-enabled path)' }}
-    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)
-    runs-on: ubuntu-24.04
-    cache-mode: read
-    steps: &lifecycle_managed_recovery_steps
-      - name: Check out source
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - name: Set up Bazel and restore eligible caches
-        uses: ./.github/actions/bazel-setup
-        with:
-          configuration: linux-x86_64
-          access: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && 'read' || 'none' }}
       - name: Build lifecycle bundle
+        id: bundle
+        if: ${{ !cancelled() && steps.bazel.outcome == 'success' }}
         run: bash .github/ci/build.sh linux-lifecycle
       - name: Verify managed identities and lifecycle recovery
+        id: managed_crash
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
           sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar \
             --log-dir "$RUNNER_TEMP/vision-lifecycle"
       - name: Verify Alive Supervision and bounded stall recovery
+        id: managed_supervision
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
           sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar \
             --log-dir "$RUNNER_TEMP/vision-lifecycle" --supervision
@@ -127,9 +165,45 @@ jobs:
           path: ${{ runner.temp }}/vision-lifecycle/*.log
           if-no-files-found: ignore
 
-  lifecycle-managed-recovery-external:
-    name: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) && 'Lifecycle managed recovery (cache-disabled path)' || 'Lifecycle managed recovery' }}
-    if: ${{ !((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)) }}
+  application-build-external:
+    name: >-
+      ${{ github.event.pull_request.draft && 'Build all applications (draft, cache-disabled path)' ||
+          (needs.resolve.outputs.external == 'true' ||
+           github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') &&
+          'Build all applications' || 'Build all applications (cache-disabled path)' }}
+    needs: resolve
+    if: >-
+      needs.resolve.outputs.docs_only != 'true' &&
+      (needs.resolve.outputs.external == 'true' ||
+       github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
     runs-on: ubuntu-24.04
     cache-mode: none
-    steps: *lifecycle_managed_recovery_steps
+    outputs: *integration_outputs
+    steps: *application_steps
+
+  standalone-lola-restart:
+    name: ${{ github.event.pull_request.draft && 'Standalone LoLa restart (draft)' || 'Standalone LoLa restart' }}
+    needs: [resolve, application-build, application-build-external]
+    if: always() && !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    cache-mode: none
+    steps:
+      - name: Require a passing standalone LoLa restart test
+        env:
+          RESULT: ${{ needs.application-build.outputs.standalone || needs.application-build-external.outputs.standalone }}
+        run: test "$RESULT" = success
+
+  lifecycle-managed-recovery:
+    name: ${{ github.event.pull_request.draft && 'Lifecycle managed recovery (draft)' || 'Lifecycle managed recovery' }}
+    needs: [resolve, application-build, application-build-external]
+    if: always() && !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    cache-mode: none
+    steps:
+      - name: Require passing crash recovery and Alive Supervision
+        env:
+          CRASH: ${{ needs.application-build.outputs.managed_crash || needs.application-build-external.outputs.managed_crash }}
+          SUPERVISION: ${{ needs.application-build.outputs.managed_supervision || needs.application-build-external.outputs.managed_supervision }}
+        run: test "$CRASH" = success && test "$SUPERVISION" = success

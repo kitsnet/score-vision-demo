@@ -3,7 +3,7 @@ set -euo pipefail
 
 case "$1" in
   linux-applications)
-    time bazel build --lockfile_mode=error --config=host --config=logging \
+    time bazel build --lockfile_mode=error --config=host \
       //apps/camera_provider //apps/pose_estimator //apps/pose_viewer //apps/vision_state_manager //tests/logging
     ;;
   linux-lifecycle)

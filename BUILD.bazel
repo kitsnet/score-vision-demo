@@ -1,11 +1,41 @@
+load("@aspect_rules_lint//format:defs.bzl", "format_multirun", "format_test")
 load("@rules_python//python:defs.bzl", "py_library")
-load("@score_tooling//third_party/format:macros.bzl", "use_format_targets")
 
-use_format_targets(languages = [
-    "cpp",
-    "python",
-    "starlark",
-])
+config_setting(
+    name = "linux_x86_64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+alias(
+    name = "clang_format",
+    actual = select({
+        ":linux_x86_64": "@clang_format_linux_x86_64//:clang-format",
+        "//conditions:default": "@llvm_toolchain//:clang-format",
+    }),
+)
+
+format_multirun(
+    name = "format.fix",
+    cc = ":clang_format",
+    python = "@aspect_rules_lint//format:ruff",
+    starlark = "@buildifier_prebuilt//:buildifier",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+format_test(
+    name = "format.check",
+    cc = ":clang_format",
+    no_sandbox = True,
+    python = "@aspect_rules_lint//format:ruff",
+    starlark = "@buildifier_prebuilt//:buildifier",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+    workspace = "//:MODULE.bazel",
+)
 
 exports_files(
     ["generate_manifests.py"],

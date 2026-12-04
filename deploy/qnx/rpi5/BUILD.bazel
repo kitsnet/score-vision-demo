@@ -2,7 +2,7 @@ load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefi
 load("@rules_python//python:defs.bzl", "py_binary")
 load(":ifs.bzl", "rpi5_ifs")
 
-_SDP = "@score_qcc_aarch64_toolchain_pkg//:"
+_SDP = "@qnx_sdp_8_0_5_pkg//:"
 
 _QNX_AARCH64 = [
     "@platforms//cpu:aarch64",

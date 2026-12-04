@@ -1,0 +1,89 @@
+# QNX SDP 8.0.5
+
+The project uses the released S-CORE C++ toolchain v1.1.0 for x86_64 and AArch64. The release points to the same commit as v1.1.0-rc3. It uses GCC 12.2.0 and keeps the existing `sdp_8.0.0` platform constraint. Its default 8.0.5 and 8.0.6 archive URLs point to the restricted S-CORE SDK package repository. This project uses its own licensed Software Center installation and supplies that archive through the upstream `gcc.sdp` extension. [Toolchain release](https://github.com/eclipse-score/bazel_cpp_toolchains/releases/tag/v1.1.0) · [Version matrix](https://github.com/eclipse-score/bazel_cpp_toolchains/blob/v1.1.0-rc3/packages/version_matrix.bzl) · [S-CORE SDK access](https://github.com/orgs/eclipse-score/discussions/2508)
+
+The signed-in Download Center folder for the previous 8.0.4 archive listed installers through 8.0.4. QNX publishes the 8.0.5 update as a complete patch set in Software Center. The public S-CORE recipe installs that patch set and pins the QEMU virt, virtio block and `libqnxnoexcept` add-ons. The project's myQNX entitlement installed these inputs in a fresh destination with Software Center 2.0.4. A second installation from the cached QNX packages yielded the same archive SHA-256. [Download Center folder](https://www.qnx.com/download/group.html?programid=79851) · [QNX release notes](https://www.qnx.com/developers/docs/relnotes8.0/com.qnx.doc.release_notes/topic/8.0.5_prod_release_notes/8.0.5_rn.html) · [Pinned S-CORE recipe](https://github.com/eclipse-score/qnx_sdp/blob/b134b60dac6c0e057a793d89c0b5b7c473e196bb/patchsets/8.0.5/patchset_1.plist)
+
+Both compilers and both ImageFS 0.1.0 toolchains import `@qnx_sdp_8_0_5_pkg`. The archive contains the public recipe's root `BUILD.bazel`, which provides `ar_*`, `gcov_*`, `strip_*` and include-directory targets for each CPU. ImageFS uses the same descriptor's `mkifs`, `host_dir`, `host_all` and target groups. The move to shared repository and suffixed tool labels follows Reference Integration. The tested guest and SSH configurations belong to the existing Communication and ITF pins. [Reference Integration migration](https://github.com/eclipse-score/reference_integration/pull/514) · [AArch64 QEMU image follow-up](https://github.com/eclipse-score/reference_integration/pull/527)
+
+## SDK and image inputs
+
+| Area | Comparison with the 8.0.4 inputs |
+| --- | --- |
+| Host tools | GCC is still 12.2.0. The installed compiler build is `12.2.0.00500T202604231841L`. The `qcc` executable and licensing library match the previous bytes. The SDK supplies updated `mkifs`, `dumpifs` and `secpolcompile`. |
+| Kernel and storage | The instrumented SMP kernel and C/C++ runtime libraries changed. The new QNX6 driver, formatter and filesystem notification binaries use the prior paths. The RAM block driver matches the previous bytes. |
+| Random and crypto | The `random` executable and OpenSSL qcrypto provider match the previous bytes. The qcrypto core library changed. The image uses the BSP-derived configuration and the existing start order. |
+| Raspberry Pi networking | PCI server, `io-sock` and the Cadence Ethernet driver come from the new SDP. The official CTI uses the same BSP release and BCM2712 PCI package as this project. The BSP supplies the existing RP1, GPIO and serial components. The DHCP hook runner and `if_up` match the previous bytes. |
+| Shell and SSH | The SDK updates Toybox to package build `0.8.11.00051T202603161435L`. Its command table still covers the 23 image links and omits `df`. The `ksh` and native `df` match the previous bytes. OpenSSH remains 9.9p2, with rebuilt binaries and the same `sshd-session` and SFTP paths. |
+| Security and tracing | The updated host tools compile the immutable policy. The SSH preauthentication type can adopt the existing 15:6 account through scoped credential abilities. The guest SDK updates policy tools, the instrumented kernel, `tracelogger` and `traceprinter`. Physical-board trace capture requires a board run. |
+
+The compared AArch64 QNX6, random, PCI, Ethernet, Toybox, SSH, policy and trace binaries retained their direct shared library dependencies. [QNX 8.0.5 release notes](https://www.qnx.com/developers/docs/relnotes8.0/com.qnx.doc.release_notes/topic/8.0.5_prod_release_notes/8.0.5_rn.html) · [Pi 5 CTI package pins](https://gitlab.com/qnx/custom-target-image-builds/repo/-/blob/68c32f6909a14ea79b2593bf0ec016f13641362e/targets/rpi5/qsc_install_packages.list)
+
+## Recreate the local SDK archive
+
+Install QNX Software Center 2.0.4 or later, sign in with the entitled account and activate the QNX SDP 8 license. In the GUI, check **Licenses** for the activation before running the CLI. Use an empty, private directory on the Linux build host. The following commands reproduce the selection and archive layout used for the pinned input. The Software Center CLI takes myQNX credentials as arguments. Run it on a trusted host and keep its session output private. [Software Center guide](https://www.qnx.com/download/download/77229/QNX_Software_Center_2.0_License_Manager_and_Users_Guide_20240911.pdf) · [S-CORE license setup](https://github.com/eclipse-score/qnx_sdp/blob/v0.1.0/docs/license-and-credentials.md)
+
+```bash
+set -euo pipefail
+umask 022
+sdk_work=$(mktemp -d)
+qsc="$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt"
+git clone https://github.com/eclipse-score/qnx_sdp.git "$sdk_work/recipe"
+git -C "$sdk_work/recipe" checkout --detach b134b60dac6c0e057a793d89c0b5b7c473e196bb
+read -r -p 'myQNX username ' myqnx_user
+read -r -s -p 'myQNX password ' myqnx_password
+printf '\n'
+"$qsc" -myqnx.user "$myqnx_user" -myqnx.password "$myqnx_password" \
+  -mirrorBaseline qnx800 -destination "$sdk_work/qnx_sdp_805" \
+  -importAndInstall "$sdk_work/recipe/patchsets/8.0.5/patchset_1.plist"
+unset myqnx_user myqnx_password
+install -m 0644 "$sdk_work/recipe/templates/sdp/BUILD.template" "$sdk_work/qnx_sdp_805/BUILD.bazel"
+mkdir "$sdk_work/qnx-distdir"
+LC_ALL=C tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner \
+  -C "$sdk_work" -cf - qnx_sdp_805/BUILD.bazel qnx_sdp_805/host qnx_sdp_805/target |
+  gzip -n -1 > "$sdk_work/qnx-distdir/qnx_sdp_805.tar.gz"
+sha256sum "$sdk_work/qnx-distdir/qnx_sdp_805.tar.gz"
+```
+
+The pinned archive was packed with GNU tar 1.35 and gzip 1.12. Keep that archive for builds and compare any rebuild with the checksum in [MODULE.bazel](../MODULE.bazel). If the bytes differ, compare the Software Center installation package list and archive contents before proposing a new digest. The archive has a `qnx_sdp_805/` prefix and contains the host tools, target sysroots and upstream Bazel descriptor. Compiler licenses and Software Center account state are outside the archive.
+
+Software Center can also record a local installation's package selection with `"$qsc" -destination "$sdk_work/qnx_sdp_805" -exportPatchSetText "$sdk_work/installed.plist"`. Import a reviewed export into a separate directory with `-importAndInstall`. The current pin uses the public S-CORE patch set above. [Software Center guide](https://www.qnx.com/download/download/77229/QNX_Software_Center_2.0_License_Manager_and_Users_Guide_20240911.pdf)
+
+## Stage and publish
+
+Run the provisioner from the repository root with the pre-built archive in the destination directory or with read credentials for the private `ghcr.io/kitsnet/qnx-sdp` package. Set `GHCR_USERNAME` and `GHCR_TOKEN` through your private environment if using GHCR. The provisioner validates the digest before staging the archive under the blob's `sha256:<digest>` basename for Bazel. Use the same distribution directory for later builds. [Private package and CI setup](ci-caching.md#private-sdk-storage)
+
+```bash
+python3 .github/ci/qnx_sdk.py stage MODULE.bazel.lock --architecture x86_64 --distdir "$sdk_work/qnx-distdir"
+bazel test --lockfile_mode=error --distdir="$sdk_work/qnx-distdir" \
+  --config=itf-qnx-x86_64 --nocache_test_results //tests/qnx:restart
+```
+
+The pinned BCM2712 PCI archive retains its authenticated QNX Download Center fallback. Run stage with `--architecture aarch64` to stage the SDK and PCI archive together. The old 8.0.4 archive and cache snapshots stay available during this rollout.
+
+## Trusted GHCR seed
+
+The manual seed on `main` reproduced the 1,429,296,124-byte archive, verified the locked SHA-256 and published it to private GHCR using the repository token. QNX CI stages the digest with its read-only package token. The maintainer setup covers the main-restricted `sdk-publish` environment, the activated license, the pinned generation inputs and the runner storage checks. [Seed workflow and maintainer setup](ci-caching.md#seed-the-shared-qnx-sdp-805-archive) · [Successful seed run](https://github.com/kitsnet/score-vision-demo/actions/runs/47409459433)
+
+## Raspberry Pi camera and graphics catalog
+
+The following package versions were visible under the project's myQNX account in Software Center after mirroring `qnx800` and selecting the 8.0.5 installation. Use **Available** in Software Center with the 8.0.5 installation selected and enable **Experimental Packages** for the Raspberry Pi Sensor Framework. The CLI can show the same entitlement with `-destination "$sdk_work/qnx_sdp_805" -listAccessible` and fetch a selected release for inspection with `-downloadPackage ID/VERSION`. Download-only verification succeeded for Sensor Framework base, Pi 5 hardware support, IMX708 and the three Screen board packages. These add-ons are inputs for future integration work. [QNX CTI package instructions](https://www.qnx.com/developers/docs/qnxeverywhere/com.qnx.doc.target_images/topic/cti/customization.html) · [Pi 5 CTI package list](https://gitlab.com/qnx/custom-target-image-builds/repo/-/blob/68c32f6909a14ea79b2593bf0ec016f13641362e/targets/rpi5/qsc_install_packages.list)
+
+| Software Center package ID | Version |
+| --- | --- |
+| `com.qnx.qnx800.target.sf.base` | `0.3.0.00207T202507171524L` |
+| `com.qnx.qnx800.target.sf.camapi` | `0.3.0.00207T202507171524L` |
+| `com.qnx.qnx800.target.sf.camera.ipc_server` | `0.3.0.00207T202507171524L` |
+| `com.qnx.qnx800.target.sf.hw.rpi5` | `0.3.0.00207T202507171524L` |
+| `com.qnx.qnx800.target.sf.platform.broadcom.rpi5` | `0.3.0.00207T202507171524L` |
+| `com.qnx.qnx800.target.sf.camera.imx708` | `0.3.0.00207T202507171524L` |
+| `com.qnx.qnx800.target.sf.rpi_isp_tuning_example` | `0.3.0.00207T202507171524L` |
+| `com.qnx.qnx800.target.screen.base` | `4.3.0.00572T202605261514L` |
+| `com.qnx.qnx800.target.screen.board.rpi` | `1.0.0.00135T202511211618L` |
+| `com.qnx.qnx800.target.screen.board.rpi.mesa` | `25.1.1.00046T202510100921L` |
+| `com.qnx.qnx800.target.screen.board.rpi.server` | `1.0.0.00083T202511201325L` |
+| `com.qnx.qnx800.target.screen.board.common_drm` | `1.0.0.00135T202511211618L` |
+| `com.qnx.qnx800.target.screen.board.common_mesa` | `25.1.1.00046T202510100921L` |
+| `com.qnx.qnx800.target.screen.board.libdrm.v2` | `2.0.1.00018T202510031245L` |
+
+QNX also publishes the CTI runtime APKs in its 8.0.5 AArch64 `qnx-extra` feed. The feed lists `qnx-rpi-camera-ipa`, `qnx-sf-base`, `qnx-sf-camapi`, `qnx-sf-hw-rpi5` and `qnx-sf-camera-imx708` at `8.0.5-r0`, and `qnx-screen-rpi` at `8.0.5-r1`. Fetch the camera IPA from this feed or use the official CTI build to stage its pinned APK. The camera codelab uses the accessible Raspberry Pi 5 Quick Start Target Image package `com.qnx.qnx800.quickstart.rpi5/0.5.0.00050T202609021847L` for its 8.0.5 reference. [Camera IPA APK](https://repo.oss.qnx.com/8.0.5/qnx-extra/aarch64/qnx-rpi-camera-ipa-8.0.5-r0.apk) · [QNX 8.0.5 AArch64 APK feed](https://repo.oss.qnx.com/8.0.5/qnx-extra/aarch64/) · [QNX Raspberry Pi 5 camera codelab](https://qnx.github.io/codelabs/configure-multiple-camera-sources-on-RPI5/index.html)

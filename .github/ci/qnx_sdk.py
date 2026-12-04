@@ -1,4 +1,4 @@
-"""Provision original QNX archives for Bazel from checksum-addressed GHCR packages."""
+"""Provision checksum-locked QNX archives for Bazel."""
 
 import argparse
 import hashlib
@@ -20,6 +20,12 @@ RULE = "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive"
 PACKAGE = "ghcr.io/kitsnet/qnx-sdp"
 MEDIA_TYPE = "application/vnd.kitsnet.qnx.sdp.archive.v1"
 XZ_MAGIC = b"\xfd7zXZ\x00"
+GZIP_MAGIC = b"\x1f\x8b"
+PACKAGED_SDP = "qnx_sdp_8_0_5_pkg"
+PACKAGED_SDP_PREFIX = "qnx_sdp_805"
+PACKAGED_SDP_FILENAME = f"{PACKAGED_SDP_PREFIX}.tar.gz"
+GHCR_BLOB = "https://ghcr.io/v2/kitsnet/qnx-sdp/blobs/sha256:"
+SOFTWARE_CENTER_INSTALLER = "https://www.qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run"
 SHA256 = re.compile(r"[0-9a-f]{64}")
 DOWNLOAD = re.compile(r"https://www\.qnx\.com/download/download/[0-9]+/(installation_qnx_[A-Za-z0-9_.-]+\.tar\.xz)")
 RPI5_DOWNLOAD = re.compile(
@@ -30,6 +36,10 @@ HELPER = Path(__file__).resolve().parents[2] / "third_party/qnx_credential_helpe
 
 
 class UnsupportedMetadata(ValueError):
+    pass
+
+
+class UnsupportedPackagedMetadata(UnsupportedMetadata):
     pass
 
 
@@ -47,7 +57,29 @@ def archives_from_lockfile(lockfile, architectures=ARCHITECTURES):
     try:
         extensions = lockfile["moduleExtensions"]
         specs = extensions[EXTENSION]["general"]["generatedRepoSpecs"]
-        sources = [(specs[f"score_qcc_{arch}_toolchain_pkg"], DOWNLOAD, arch) for arch in architectures]
+        if PACKAGED_SDP in specs:
+            spec = specs[PACKAGED_SDP]
+            try:
+                attributes = spec["attributes"]
+                digest = attributes["sha256"]
+                valid = (
+                    spec["repoRuleId"] == RULE
+                    and isinstance(digest, str)
+                    and SHA256.fullmatch(digest)
+                    and attributes["urls"] == [GHCR_BLOB + digest]
+                    and attributes["type"] == "tar.gz"
+                    and attributes["strip_prefix"] == PACKAGED_SDP_PREFIX
+                )
+            except (KeyError, TypeError):
+                valid = False
+            if not valid:
+                raise UnsupportedPackagedMetadata(
+                    f"packaged QNX SDP must use its checksum-addressed GHCR blob, tar.gz and {PACKAGED_SDP_PREFIX} prefix"
+                )
+            archives[digest] = {"sha256": digest, "urls": attributes["urls"]}
+            sources = []
+        else:
+            sources = [(specs[f"score_qcc_{arch}_toolchain_pkg"], DOWNLOAD, arch) for arch in architectures]
         if "aarch64" in architectures and RPI5_EXTENSION in extensions:
             pci = extensions[RPI5_EXTENSION]["general"]["generatedRepoSpecs"]["qnx_rpi5_pci"]
             sources.append((pci, RPI5_DOWNLOAD, "Raspberry Pi 5 PCI"))
@@ -65,6 +97,10 @@ def archives_from_lockfile(lockfile, architectures=ARCHITECTURES):
             ):
                 raise UnsupportedMetadata(f"{name} has an unsupported QNX download URL or filename")
             archive = archives.setdefault(sha256, {"sha256": sha256, "urls": []})
+            if packaged_sdk(archive):
+                raise UnsupportedPackagedMetadata(
+                    "one checksum cannot identify both a packaged SDK and a Download Center archive"
+                )
             for url in urls:
                 if url not in archive["urls"]:
                     archive["urls"].append(url)
@@ -82,21 +118,28 @@ def archive_names(archive):
     return list(dict.fromkeys(url.rsplit("/", 1)[1] for url in archive["urls"]))
 
 
-def verify(path, checksum):
+def packaged_sdk(archive):
+    return archive["urls"] == [GHCR_BLOB + archive["sha256"]]
+
+
+def verify(path, archive):
+    magic = GZIP_MAGIC if packaged_sdk(archive) else XZ_MAGIC
     with path.open("rb") as stream:
-        if stream.read(len(XZ_MAGIC)) != XZ_MAGIC:
+        if stream.read(len(magic)) != magic:
             return False
         stream.seek(0)
-        return hashlib.file_digest(stream, "sha256").hexdigest() == checksum
+        return hashlib.file_digest(stream, "sha256").hexdigest() == archive["sha256"]
 
 
 def local_archive(archive, repository_cache, distdir):
     checksum = archive["sha256"]
     candidates = [distdir / name for name in archive_names(archive)]
+    if packaged_sdk(archive):
+        candidates.append(distdir / PACKAGED_SDP_FILENAME)
     candidates.append(repository_cache / "content_addressable/sha256" / checksum / "file")
     for path in candidates:
         if path.is_file():
-            if verify(path, checksum):
+            if verify(path, archive):
                 print(f"Verified local SDK ({path.stat().st_size} bytes): {path.name}", flush=True)
                 return path
             print(f"::warning::Ignoring a local SDK with the wrong checksum: {path.name}", flush=True)
@@ -223,13 +266,15 @@ class Registry:
             (TransferError, OSError, ValueError, KeyError, TypeError),
         )
 
-    def pull(self, manifest, checksum, destination):
+    def pull(self, manifest, archive, destination):
         # The immutable manifest has already been checked. Fetch its one blob by
         # digest and choose the local filename from the lockfile, not the registry.
+        checksum = archive["sha256"]
+
         def fetch():
             destination.unlink(missing_ok=True)
             self._oras(["blob", "fetch", f"{PACKAGE}@sha256:{checksum}", "--output", str(destination)])
-            if not verify(destination, checksum):
+            if not verify(destination, archive):
                 raise TransferError("downloaded GHCR archive has the wrong checksum")
 
         retry(f"GHCR SDK transfer ({manifest})", fetch, (TransferError, OSError))
@@ -283,12 +328,16 @@ class Registry:
         retry("GHCR SDK publication", publish, (TransferError, OSError))
 
 
+def qnx_download_url(url):
+    return url == SOFTWARE_CENTER_INSTALLER or DOWNLOAD.fullmatch(url) or RPI5_DOWNLOAD.fullmatch(url)
+
+
 class QnxRedirect(request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         original = req.full_url.replace("https://support7.qnx.com/", "https://www.qnx.com/", 1)
         support = original.replace("https://www.qnx.com/", "https://support7.qnx.com/", 1)
         pci = RPI5_DOWNLOAD.fullmatch(original)
-        if (DOWNLOAD.fullmatch(original) or pci) and newurl in {original, support}:
+        if qnx_download_url(original) and newurl in {original, support}:
             return super().redirect_request(req, fp, code, msg, headers, newurl)
         if pci:
             redirected = parse.urlsplit(newurl)
@@ -302,32 +351,41 @@ class QnxRedirect(request.HTTPRedirectHandler):
         raise TransferError("QNX SDK redirected outside the allowed download origins or archive path")
 
 
-def download_qnx(archive, destination):
+def fetch_qnx(url, destination):
+    if not qnx_download_url(url):
+        raise TransferError("QNX download URL is outside the allowlist")
     credentials_in_env = os.environ.get("SCORE_QNX_USER") and os.environ.get("SCORE_QNX_PASSWORD")
     if not credentials_in_env and not (Path.home() / ".netrc").is_file():
         raise TransferError("myQNX download credentials unavailable")
 
-    def download(url):
-        helper = subprocess.run(
-            [sys.executable, str(HELPER)],
-            input=json.dumps({"uri": url}),
-            text=True,
-            capture_output=True,
-            timeout=60,
-            check=False,
-        )
-        if helper.returncode:
-            raise TransferError("myQNX credential helper did not obtain a session cookie")
+    helper = subprocess.run(
+        [sys.executable, str(HELPER)],
+        input=json.dumps({"uri": url}),
+        text=True,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    if helper.returncode:
+        raise TransferError("myQNX credential helper did not obtain a session cookie")
+    try:
         cookie = json.loads(helper.stdout)["headers"]["Cookie"][0]
-        opener = request.build_opener(QnxRedirect())
-        deadline = time.monotonic() + 600
-        with opener.open(request.Request(url, headers={"Cookie": cookie}), timeout=45) as response:
-            with destination.open("wb") as stream:
-                while chunk := response.read(1024 * 1024):
-                    if time.monotonic() > deadline:
-                        raise TransferError("QNX transfer exceeded 600 seconds")
-                    stream.write(chunk)
-        if not verify(destination, archive["sha256"]):
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise TransferError("myQNX credential helper returned malformed session data") from None
+    opener = request.build_opener(QnxRedirect())
+    deadline = time.monotonic() + 600
+    with opener.open(request.Request(url, headers={"Cookie": cookie}), timeout=45) as response:
+        with destination.open("wb") as stream:
+            while chunk := response.read(1024 * 1024):
+                if time.monotonic() > deadline:
+                    raise TransferError("QNX transfer exceeded 600 seconds")
+                stream.write(chunk)
+
+
+def download_qnx(archive, destination):
+    def download(url):
+        fetch_qnx(url, destination)
+        if not verify(destination, archive):
             raise TransferError("myQNX download has the wrong checksum (check entitlement and Download Center terms)")
 
     for url in archive["urls"]:
@@ -388,17 +446,22 @@ def provision(archive, repository_cache, distdir, registry, *, publish=False):
             print(f"::warning::{exc}", flush=True)
 
     with tempfile.TemporaryDirectory(dir=distdir) as temp:
-        incoming = Path(temp) / names[0]
+        incoming = Path(temp) / (PACKAGED_SDP_FILENAME if packaged_sdk(archive) else names[0])
         if source is None and manifest:
             try:
-                registry.pull(manifest, checksum, incoming)
+                registry.pull(manifest, archive, incoming)
                 source = incoming
             except TransferError as exc:
                 print(f"::warning::{exc}", flush=True)
         if source is None:
+            if packaged_sdk(archive):
+                raise TransferError(
+                    f"packaged QNX SDP sha256-{checksum} is unavailable. "
+                    f"Stage the verified {PACKAGED_SDP_FILENAME} locally or seed {PACKAGE} from main"
+                )
             download_qnx(archive, incoming)
             source = incoming
-        if not verify(source, checksum):
+        if not verify(source, archive):
             raise TransferError("SDK checksum verification failed before staging or publication")
         print(f"Verified SDK sha256-{checksum}: {source.stat().st_size} bytes", flush=True)
         if publish:
@@ -421,10 +484,10 @@ def main():
     try:
         archives = archives_from_lockfile(json.loads(args.lockfile.read_text()), args.architecture or ARCHITECTURES)
     except (UnsupportedMetadata, OSError, ValueError) as exc:
-        print(
-            f"::warning::QNX SDK metadata unavailable ({exc}). Bazel authenticated download remains available.",
-            file=sys.stderr,
-        )
+        if args.command == "stage" and isinstance(exc, UnsupportedPackagedMetadata):
+            print(f"::error::Packaged SDK metadata is unsupported ({exc}).", file=sys.stderr)
+            return 1
+        print(f"::warning::QNX SDK metadata unavailable ({exc}).", file=sys.stderr)
         archives = []
 
     if args.command == "matrix":
@@ -455,6 +518,9 @@ def main():
             except (OSError, TransferError) as exc:
                 if publish:
                     print(f"::error::SDK publication failed ({exc}).", file=sys.stderr)
+                    return 1
+                if packaged_sdk(archive):
+                    print(f"::error::Packaged SDK staging failed ({exc}).", file=sys.stderr)
                     return 1
                 print(
                     f"::warning::SDK provisioning failed ({exc}). Bazel authenticated download remains available.",

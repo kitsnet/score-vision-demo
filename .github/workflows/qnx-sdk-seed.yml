@@ -1,0 +1,54 @@
+name: Seed private QNX SDP 8.0.5
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+cache-mode: none
+
+jobs:
+  seed:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'kitsnet/score-vision-demo' &&
+      github.event.repository.private &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    environment: sdk-publish
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: qnx-sdp-sha256-a5cbeb787306436900f94b04110cbcf25575a0d96a8e5cba7a17b47dd8a494fe
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Check out trusted provisioning code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-oras
+      - name: Check the pinned registry tag
+        id: registry
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: python3 .github/ci/seed_qnx_sdk.py check "$RUNNER_TEMP/qnx-sdk-seed"
+      - name: Reproduce and verify the SDK archive
+        if: steps.registry.outputs.present == 'false'
+        env:
+          SCORE_QNX_USER: ${{ secrets.SCORE_QNX_USER }}
+          SCORE_QNX_PASSWORD: ${{ secrets.SCORE_QNX_PASSWORD }}
+          SCORE_QNX_LICENSE: ${{ secrets.SCORE_QNX_LICENSE }}
+        run: python3 .github/ci/seed_qnx_sdk.py generate "$RUNNER_TEMP/qnx-sdk-seed"
+      - name: Publish the verified archive to private GHCR
+        if: steps.registry.outputs.present == 'false'
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: python3 .github/ci/seed_qnx_sdk.py publish "$RUNNER_TEMP/qnx-sdk-seed"
+      - name: Remove runner-local SDK staging files
+        if: always()
+        run: rm -rf -- "${RUNNER_TEMP:?}/qnx-sdk-seed"

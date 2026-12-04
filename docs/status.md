@@ -1,5 +1,28 @@
 # Verification status
 
+## Raspberry Pi 5 IFS assembly and board bring-up
+
+The first physical Pi 5 boot reached the kernel and serial shell. Board logs confirmed that `random` stopped at the missing `/etc/qcrypto.conf`. The extracted startup wrapper required `random` before starting fsevmgr, the RAM block driver and Lifecycle. No RAM block device or QNX6 mount appeared on the board. The early manual `io-sock` abort reported a resource-manager attach failure. The board logs did not establish its cause.
+
+The second physical boot stopped on the first diagnostic after the pipe readiness check. QNX `sh` tried to execute `printf` and the IFS had no command link for it. The shell review also found missing `sed`, `readlink`, `cmp` and `diff` links for the SDK DHCP hook runner. The next image adds the five Toybox links and uses best-effort shell builtin diagnostics during platform startup. A QNX x86_64 TCG probe verified that closed stdout permits a successful step to continue and closed stderr preserves the failed command's exit status. It reached the writable QNX6 mount and received a file creation notification. The image-build audit rejected a deliberately broken IFS missing `printf` and linking `df` to an unavailable applet. [Shell review and build inputs](../deploy/qnx/rpi5/README.md)
+
+The third physical boot brought up random and filesystem notification, mounted writable QNX6 at `/tmp_discovery`, and activated the immutable policy. Launch Manager started all four vision roles. The genuine LoLa pipeline rendered advancing synchronized overlays and wrote the viewer-owned PPM. RP1 MSI-X setup, fan driver startup and `io-sock` succeeded. The onboard `cgem0` showed an active 100BASE-TX full-duplex link and an IPv4 address with `dhcpcd` running.
+
+The optional startup script combined the mutually exclusive `if_up -p` and `-l` options after starting DHCP. The utility returned status 2. Ethernet stayed up, and the script exited before automatic DataRouter startup. The follow-up image uses separate bounded waits for interface presence, carrier and IPv4. A QNX SDP 8.0.4 guest with virtio Ethernet reproduced status 2 and confirmed that `if_up -l` also succeeds with carrier alone. [QNX if_up reference](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/i/if_up.html)
+
+The follow-up Pi 5 boot passed the carrier, IPv4 and interface configuration checks. The onboard `cgem0` negotiated 1000BASE-T full duplex. The serial log then showed the automatically started DataRouter accepting connections from all four managed vision UIDs. Wireshark decoded DLT records from the board with ECU ID `VISN`, UDP source port `3491` and multicast destination `239.255.42.99:3490`. Successive viewer `OVERLAY` payloads advanced from sequence 1034 to 1052. [DLT multicast setup](deployment.md#logging-profiles-and-datarouter)
+
+During a live cable unplug, `cgem0` reported no carrier and the viewer's `OVERLAY` sequence advanced from 39997 to 40738 over about 25 seconds. After reconnect, the interface regained gigabit carrier and DHCP IPv4. Overlays reached sequence 41241 with the original camera and estimator epochs. DLT multicast stopped during the outage and resumed after reconnect.
+
+A cold boot without Ethernet produced overlays after the optional link wait timed out. A late cable plug left DataRouter stopped, as expected after the optional startup script had exited. DHCP was started before the link wait. DataRouter can be started from serial after the board acquires IPv4. [Board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification)
+
+The firmware and U-Boot images build with Bazel 8.8.2, the existing QNX SDP 8.0.4 and lockfile enforcement. The host checks cover the AArch64 boot header at `0x80000`, compiled policy, packaged shell scripts and runtime namespace. The installed crypto configuration matches the pinned BSP, and the block, QNX6, PCI, PHY, FDT and Cadence modules resolve at their expected paths. The images use native `df` and each Toybox link is checked against the pinned AArch64 binary. The firmware and U-Boot boot definitions use register and argument FDT modes respectively. The local BCM2712 PCI archive matched the locked checksum.
+
+An x86_64 QNX 8.0.4 TCG probe exercised the Pi 5 platform wrapper with x86_64 services. Removing the crypto configuration reproduced the failure, skipped storage setup and preserved the serial shell. Restoring it brought up random, both filesystem notification endpoints and the writable QNX6 RAM mount. A test watch received a real QNX6 file-creation event. The probe reached immutable policy activation and started Launch Manager. Its software-emulated rendering check timed out. A separate x86_64 stack probe confirmed that `io-sock` requires `/dev/random` and starts under the project development type with random available.
+
+The separate x86_64 autonomous crash and authorization and Alive Supervision tests passed under KVM after the Pi 5 fixes. They used genuine LoLa shared memory in independent guests. Earlier local checks also passed KVM preflight, the x86_64 build of the IFS and Logging targets, and a KVM serial boot that produced an overlay and shut down cleanly with Ethernet disabled. Linux matcher, manifest, formatting and native standalone LoLa restart passed, along with the 29 CI script tests.
+
+The hosted AArch64 job and private GHCR publication remain open for the PCI archive. Other board checks remain for sustained cooling, SSH/SFTP, tracing, authorization, crash recovery, Alive Supervision and shutdown. [Board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification)
 
 ## Private QNX provisioning and Bazel caching
 
@@ -47,7 +70,7 @@ The serial policy observer recorded the old policy denying Lifecycle 0.11.0’s 
 
 ## QNX runtime and AArch64 build verification
 
-`qnx/validation` covers the five serial x86_64 KVM integration targets and logs the byte size and SHA-256 of the tested autonomous IFS. The AArch64 deployment payload has a separate manual workflow whose Actions result records the checked-out commit. Hosted dispatch of that workflow becomes available after it reaches main. The Raspberry Pi 5 deployment image and physical runtime checks remain future work. [Verification strategy](testing.md#verification-strategy)
+`qnx/validation` covers the five serial x86_64 KVM integration targets and logs the byte size and SHA-256 of the tested autonomous IFS. The separate manual AArch64 workflow records the checked-out commit and the Raspberry Pi 5 image assembly outcome. [Verification strategy](testing.md#verification-strategy)
 
 Local WSL KVM verification passed the in-sandbox preflight and all five uncached integration targets with typed `mw::com` over LoLa. The tests totalled 217.5 s, and the warm Bazel invocation took 251.2 s. The two autonomous test runfiles resolved to the same 74,332,840-byte IFS with SHA-256 `26e5c711d78d48ccb3949000be83b8790474175fad9baefd84409ddb0f80ab05`. The pinned SDK's `dumpifs` listed all five executables, the boot and logging support, the compiled Launch Manager configuration, all six generated manifests and the compiled policy. Both guests booted that image and verified active immutable policy and zero-exit Launch Manager shutdown.
 
@@ -283,8 +306,8 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 
 ## Open work
 
-- **Hardware boot image.** Stage the lifecycle payload and required QNX runtime libraries on a board-specific image. Verify boot, discovery, writable state, IPC and the recovery and shutdown scenarios on hardware.
-- **Raspberry Pi 5.** Cross-build and deploy to QNX 8 on AArch64. Verify Camera Module 3 image layout, strides and capture timestamps, then add QNX Screen output.
+- **Raspberry Pi 5 synthetic deployment.** Complete the physical checks for SSH, effective authorization, recovery, supervision and shutdown. [Board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification)
+- **Raspberry Pi 5 physical capture and display.** Verify Camera Module 3 image layout, strides and capture timestamps, then add QNX Screen output.
 - **Inference.** Verify the full pipeline on the Pi. Measure latency, memory, and detection quality on footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.
 - **CI.** Verify reviewed fork dispatch and merge enforcement after the workflows reach `main` and the repository plan supports branch protection.

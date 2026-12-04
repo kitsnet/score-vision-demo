@@ -36,7 +36,7 @@ jobs:
       architecture: aarch64
 
   build:
-    name: Build the QNX AArch64 deployment payload
+    name: Build the QNX AArch64 payload and Raspberry Pi 5 IFS
     needs: [resolve, provision]
     if: >-
       !cancelled() && needs.resolve.result == 'success' &&
@@ -54,7 +54,7 @@ jobs:
       cache_access: read
 
   build-external:
-    name: Build the QNX AArch64 deployment payload
+    name: Build the QNX AArch64 payload and Raspberry Pi 5 IFS
     needs: [resolve, provision]
     if: >-
       !cancelled() && needs.resolve.result == 'success' &&

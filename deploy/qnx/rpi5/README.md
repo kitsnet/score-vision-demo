@@ -1,0 +1,113 @@
+# Raspberry Pi 5 autonomous image
+
+The firmware image starts the synthetic NV12 camera, dummy pose estimator, PPM viewer and Vision State Manager under Launch Manager. It uses the same generated LoLa manifests, identities, immutable security policy, Alive Supervision and bounded recovery as the [x86_64 deployment](../../../docs/deployment.md). The firmware image and the U-Boot variant are QNX image filesystems (IFS).
+
+## BSP and SDK
+
+Bazel pins the public QNX Raspberry Pi 5 BSP source at `573dda1a1ca387551e5413eeb84db5a4721e5ce3` (0.3.0). The build uses the existing QNX SDP **8.0.4**, with its x86_64 Linux host tools and AArch64 target binaries. The BSP startup, PL011 serial driver, RP1 GPIO and MSI-X utilities, cooler driver and watchdog utility build in a temporary directory using the BSP Makefiles. Bazel assembles both IFS variants through `score_rules_imagefs` and the licensed SDP's `mkifs`. The Make invocation clears the SDP's `DEBUG=release` setting because this BSP revision passes `DEBUG` directly to the linker. The build reuses the public source and the pinned SDK kernel. [BSP source manifest](https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/blob/573dda1a1ca387551e5413eeb84db5a4721e5ce3/source.xml) · [BSP release notes](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp.releasenotes/topic/rel_sdp80.bsp.broadcom.rpi5.bcm2712.html)
+
+The board rule uses the same ImageFS build-file generation and toolchain as `qnx_ifs`. It also declares the BSP startup ELF as a bootstrap input because `mkifs` adds it when processing the boot definition.
+
+QNX classifies the public BSP as experimental. A local trial of the complete upstream Make install failed in the SD/MMC sub-build when the generated driver name used the host name and had no matching use-message file. The selected BSP components build with SDP 8.0.4. The Pi firmware handles the boot media, and the QNX runtime uses the RAM disk.
+
+The BSP's `source.xml` lists the following packages under `com.qnx.qnx800.`
+
+| Package suffix | Use in this image |
+| --- | --- |
+| `target.microkernel.core` ≥ 2.0.2 | The instrumented SMP kernel is in the pinned archive. |
+| `target.net.devs.cgem` ≥ 0.0.3, `target.drivers.libfdt` ≥ 0.1.0, `target.net.openSSH` ≥ 0.1.0 | The Ethernet driver, FDT headers/libraries and OpenSSH binaries are in the pinned archive. |
+| `target.pci.hw.bcm2712` | Required for RP1. The base archive omits this module. Bazel pins QNX package `3.0.0.03044T202509231229L` and uses its AArch64 PCI library. |
+| `target.usb.hcd.xhci.dwc3`, `target.bsp.spi` ≥ 0.1.2 | The upstream reference includes USB and SPI. This IFS uses the debug UART and onboard wired Ethernet. |
+| `target.driver.cypress_dhd_sdio_rpi5_2_11` ≥ 0.0.1.03043, `target.driver.cypress_dhd_sdio` ≥ 0.0.4, `target.net.wpa_supplicant_2.11.iosock` ≥ 0.0.5, `target.driver.dhd_utils` ≥ 0.0.6.03043 | Upstream Wi-Fi dependencies. This deployment uses wired networking. |
+
+Use the [licensed QNX setup](../../../docs/testing.md#qnx-8-with-lola-in-qemu) on a Linux x86_64 host. With an entitled myQNX account, stage the locked Download Center archives with the same provisioner as CI. A matching `com.qnx.qnx800.target.pci.hw.bcm2712_3.0.0.03044T202509231229L.qpkg` from the QNX Software Center cache also works in your distdir.
+
+```sh
+distdir=$(mktemp -d)
+python3 .github/ci/qnx_sdk.py stage MODULE.bazel.lock --architecture aarch64 --distdir "$distdir"
+bazel build --lockfile_mode=error --config=qnx-aarch64 --define=vision_logging=remote-diagnostic \
+  --distdir="$distdir" //deploy/qnx/rpi5:image //deploy/qnx/rpi5:uboot_image
+sha256sum bazel-bin/deploy/qnx/rpi5/ifs-rpi5.{bin,raw}
+```
+
+| Output | Use |
+| --- | --- |
+| `bazel-bin/deploy/qnx/rpi5/ifs-rpi5.bin` | Pi firmware loads it at `0x80000` and passes the device tree in a register. |
+| `bazel-bin/deploy/qnx/rpi5/ifs-rpi5.raw` | On a board already running compatible U-Boot, load this file at `0x80000` and use `go 0x80000 ${fdtcontroladdr}`. The QNX startup receives the device tree as an argument. [QNX U-Boot guide](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp_raspberrypi.bcm2712.rpi5_8.0/topic/build_ifs_uboot.html) |
+| [`config.txt`](config.txt) | Firmware settings for the `.bin` output. |
+
+The manual **QNX AArch64 Build** job assembles both variants when it can stage the locked PCI archive. Its summary distinguishes an unavailable package from successful assembly, which records both image sizes and hashes. [CI dispatch](../../../CONTRIBUTING.md#optional-qnx-aarch64-build)
+
+Both image targets validate the packaged shell scripts with `dumpifs` before publishing the flashable files. The corresponding `.shell-audit.txt` reports list the resolved utilities for boot, Lifecycle, SSH, DataRouter, and the SDK's DHCP hook runner. The audit uses the packed binaries' build IDs and the pinned SDK symbol files to check QNX `sh` builtins and Toybox applets. It checks the boot and DHCP search paths separately. Update [the dependency review](shell-dependencies.json) when editing a packaged script. Review indirect calls and error branches, then record the SHA-256 of the script that will be installed. The generated identity settings are checked as literal assignments.
+
+## Firmware boot files
+
+Use Raspberry Pi's `1.20250915` firmware release at commit `676efed1194de38975889a34276091da1f5aadd3`. The Pi 5 has boot firmware in EEPROM. The files below provide the device trees used by that firmware for the Pi 5 board revisions, plus its overlay map and D0 overlay. Prepare a directory of boot files on the host. Copy its contents manually to the root of an existing bootable FAT partition. The QNX image uses RAM for its runtime files. [Pinned firmware files](https://github.com/raspberrypi/firmware/tree/676efed1194de38975889a34276091da1f5aadd3/boot) · [QNX boot-file instructions](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp_raspberrypi.bcm2712.rpi5_8.0/topic/bsp_transfer.html)
+
+```sh
+boot_dir=$(mktemp -d)
+mkdir "$boot_dir/overlays"
+firmware=https://raw.githubusercontent.com/raspberrypi/firmware/676efed1194de38975889a34276091da1f5aadd3/boot
+for file in bcm2712-rpi-5-b.dtb bcm2712d0-rpi-5-b.dtb bcm2712-d-rpi-5-b.dtb \
+  overlays/overlay_map.dtb overlays/bcm2712d0.dtbo COPYING.linux; do
+  curl -fL "$firmware/$file" -o "$boot_dir/$file"
+done
+cp deploy/qnx/rpi5/config.txt bazel-bin/deploy/qnx/rpi5/ifs-rpi5.bin "$boot_dir/"
+```
+
+## First boot and development network
+
+Connect the Pi 5 dedicated debug UART to a 3.3 V serial adapter at **115200 baud, 8N1**, without flow control. Expect BCM2712 and SMP kernel messages, then `VISION_BOOT Raspberry Pi 5 /dev/ser10`. The mandatory stages check `/dev/random` and `/dev/urandom`, both filesystem notification endpoints, and the QNX6 RAM mount. The wrapper tests a write, rename and read before starting Lifecycle. A failure reports the stage, command and status, then the serial shell opens. A healthy boot reports the immutable policy and Launch Manager PID before the serial shell opens. [QNX hardware setup](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp_raspberrypi.bcm2712.rpi5_8.0/topic/bsp_hw.html)
+
+Plug Ethernet into a development subnet with DHCP. The optional network script waits for PCI, RP1 MSI-X setup and interface discovery. `msix-rp1` publishes readiness after programming RP1 and the BCM2712 MIP controller, then keeps its PCI attachment alive. The Ethernet path sets the PHY reset GPIO before starting `io-sock` with the BSP's Cadence, FDT and PHY components. After starting DHCP, the script checks carrier and IPv4 separately and reports `ethernet-link OK` and `ethernet-ipv4 OK`. Use `ifconfig -a` to see the assigned address. For a direct link, stop `dhcpcd` from serial, then assign two addresses on the same subnet. For example, use `ifconfig cgem0 192.0.2.2/24 up` on QNX and `192.0.2.1/24` on the host. DHCP continues to listen after the initial wait expires. [QNX BSP driver commands](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp_raspberrypi.bcm2712.rpi5_8.0/topic/driver_commands.html) · [QNX if_up reference](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/i/if_up.html)
+
+Enable SSH/SFTP for the current boot by provisioning a developer public key from serial. The `visiondev` account is unprivileged. The daemon accepts public-key authentication for that account. The startup script generates an Ed25519 host key in RAM and prints its fingerprint for verification on the client.
+
+```sh
+cat > /var/vision-ssh/authorized_keys <<'KEY'
+PASTE_YOUR_PUBLIC_KEY_HERE
+KEY
+chmod 0644 /var/vision-ssh/authorized_keys
+/proc/boot/start-ssh.sh
+```
+
+Use `ssh visiondev@BOARD_IP` or `sftp visiondev@BOARD_IP` from the host. Check the host fingerprint against serial on every boot. For a PPM download, copy `/var/score-vision/render/latest.ppm` to `/var/vision-ssh/home/latest.ppm` from serial and set the copy to mode `0644`. Fault injection, Run Target changes and security diagnostics use the physical serial console.
+
+With `remote` or `remote-diagnostic` logging, the optional network script starts DataRouter if Ethernet receives an IPv4 address within the boot wait. Once started, DataRouter resumes multicast after a cable reconnect. If the boot wait expires, or if you configure a static address later, start DataRouter from serial with `/opt/score-vision/lifecycle/bin/start-datarouter </dev/null &` once the board has IPv4. Use a multicast-capable route through `cgem0` and a receiver on the same subnet. [DLT multicast setup](../../../docs/deployment.md#logging-profiles-and-datarouter)
+
+## Initial physical-board verification
+
+Record the image SHA-256, repository commit, board revision/RAM, EEPROM version and boot method. Boot with Ethernet connected to DHCP and capture the serial log from reset. After the shell opens, paste the following commands together. Repeat the render and interface checks as DHCP and FullVision settle.
+
+```sh
+ls -l /dev/random /dev/urandom /dev/fsnotify /dev/fsmgr /dev/ram0
+dd if=/dev/urandom of=/dev/null bs=32 count=1
+mount
+df -k /tmp_discovery
+/opt/score-vision/lifecycle/bin/policy_exec
+pidin ar
+grep -E 'READY|SUBSCRIBED|OVERLAY' /var/score-vision/lifecycle.log | tail -n 20
+ls -l /var/score-vision/render/latest.ppm
+ifconfig -a
+slog2info | grep -Ei 'qcrypto|random|fsevmgr|io-blk|pci-server|io_sock|cgem' | tail -n 80
+```
+
+Look for `/dev/ram0 on /tmp_discovery type qnx6`, four role readiness records, advancing overlays and a `cgem0` IPv4 address. If Ethernet startup fails, include the first `optional-network FAILED` line and the complete `io_sock` slog records. If RP1 and GPIO setup completed, the immutable policy is active, and no `io-sock` process is running, capture security events during an Ethernet-only diagnostic retry.
+
+```sh
+timeout 20 secpolmonitor -ap > /tmp/rpi5-policy.log 2>&1 &
+monitor=$!
+timeout 12 on -T vision_development_t /sbin/io-sock -o foreground,bootverbose -m phy -m fdt -m phy_fdt -d cgem
+wait "$monitor"
+cat /tmp/rpi5-policy.log
+slog2info | grep -Ei 'io_sock|cgem|secpol_resmgr_attach' | tail -n 80
+```
+
+For the full board regression, continue with the following checks after bring-up succeeds.
+
+1. Boot with Ethernet unplugged. Capture the serial sequence, check the immutable policy with `/opt/score-vision/lifecycle/bin/policy_exec`, confirm the QNX6 mount with `df -k /tmp_discovery`, and record the managed PIDs, credentials and security types with `pidin -F '%a %e %48_ %n'` and `pidin users`. Confirm that all roles reach ready and the viewer produces successive PPM frames with overlays through genuine LoLa.
+2. With the manager and applications healthy, SIGKILL the estimator from serial. Confirm the transition to RawVision, advancing raw frames, a replacement estimator PID, and resumed overlays with the original camera and viewer PIDs. On a fresh boot, SIGSTOP the estimator and confirm an Alive expiry and manager-initiated termination before the same recovery. [Expected events and timing](../../../docs/health-supervision.md#recovery-scope-and-fault-injection)
+3. Check Ethernet link and IPv4, key-authenticated SSH and SFTP, rejection of root and password login, and the per-boot host key. Inspect policy events with `secpolmonitor` from serial. With the remote profile, capture DLTv1 and confirm the demo continues through link loss. Run a short capture with `tracelogger -n 1 -f /tmp/rpi5.kev` and inspect it with `traceprinter -f /tmp/rpi5.kev`. [QNX tracing commands](https://qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/t/tracelogger.html)
+4. Verify explicit RawVision and FullVision transitions and graceful Launch Manager shutdown from serial using the [deployment commands](../../../docs/deployment.md#inspect-and-control-the-guest).
+
+The physical bring-up verified autonomous rendering, writable QNX6, gigabit Ethernet, automatic DataRouter startup and DLT multicast reception. Overlays continued during a live unplug and after a cold boot without Ethernet. A live reconnect restored gigabit carrier, IPv4 and DLT multicast. The remaining board checks include sustained cooling, SSH/SFTP, tracing, LoLa authorization, and recovery and shutdown. Physical capture, display and inference are later milestones. [Verification status](../../../docs/status.md)

@@ -1,0 +1,75 @@
+{
+  "settings": "/opt/score-vision/lifecycle/etc/identities.sh",
+  "dhcp_path": "/usr/bin:/usr/sbin:/bin:/sbin",
+  "serial_commands": "cat chmod cp dd df grep ifconfig ls mount on pidin secpolmonitor slog2info tail timeout",
+  "inactive_dhcp_paths": [
+    "/bin/systemctl",
+    "/usr/bin/systemctl",
+    "/sbin/rc-service",
+    "/usr/sbin/invoke-rc.d",
+    "/sbin/service",
+    "/usr/sbin/service",
+    "/bin/sv",
+    "/usr/bin/sv",
+    "/etc/arch-release",
+    "/etc/slackware-version"
+  ],
+  "scripts": {
+    "/proc/boot/startup-script": {
+      "sha256": "2e067d5629c8527cb92709b4d302033fb1e05c938d80f14cec25efc19b755e90",
+      "commands": "wdtkick devc-serpl011-rpi5 pipe /proc/boot/start-vision.sh /bin/sh",
+      "procnto": "procmgr_symlink waitfor reopen display_msg"
+    },
+    "/etc/profile": {
+      "sha256": "980147785d34b882a5d7bbd0a3ffb1d2aa696a8414b5478d83ac21a73a2642cf",
+      "commands": "",
+      "builtins": "export"
+    },
+    "/proc/boot/boot-steps.sh": {
+      "sha256": "d010d8d38b45c25dfe15df29360e76669a535752be2cc30fce06cd571ae248e1",
+      "commands": "",
+      "builtins": ": echo exit shift"
+    },
+    "/proc/boot/start-vision.sh": {
+      "sha256": "39432378bffd8290a804bccc89bdb4f9f9ee478c2c11dbfd16e16f54aafff531",
+      "commands": "waitfor slogger2 random fsevmgr devb-ram mkqnx6fs mount chmod mkdir mv rm /opt/score-vision/lifecycle/bin/startup.sh on /bin/sh /proc/boot/network.sh",
+      "builtins": ". : [ echo read set test",
+      "sources": "/proc/boot/boot-steps.sh"
+    },
+    "/proc/boot/network.sh": {
+      "sha256": "bab0626fec1cd3cf4d65d355f22e3c9973b2798d6ea9816c6503e1f864b308d7",
+      "commands": "mkdir pci-server waitfor rm msix-rp1 gpio-rp1 fan-rpi5 io-sock if_up dhcpcd ifconfig /sbin/dhcpcd-run-hooks /opt/score-vision/lifecycle/bin/start-datarouter",
+      "builtins": ". : [ echo export kill set",
+      "sources": "/proc/boot/boot-steps.sh /opt/score-vision/lifecycle/etc/identities.sh"
+    },
+    "/proc/boot/start-ssh.sh": {
+      "sha256": "94487e668f4cd99948d8162c416a63a4a58107f42a1ca4559ce2cf04f5dc2fda",
+      "commands": "mkdir chown ssh-keygen on devc-pty /usr/sbin/sshd /usr/libexec/sshd-session /usr/libexec/sftp-server /bin/false /bin/sh",
+      "builtins": ": [ echo exec exit set umask"
+    },
+    "/opt/score-vision/lifecycle/bin/startup.sh": {
+      "sha256": "c5b904f5bd660f8ac5e35fa2f5f9f5c0daf875337a4abf2c862ef86437c4874e",
+      "commands": "secpolpush /opt/score-vision/lifecycle/bin/policy_exec mkdir chmod chown ln mv printf cat /opt/score-vision/lifecycle/bin/launch_manager /opt/score-vision/lifecycle/bin/bounded_log waitfor",
+      "builtins": ". : [ cd echo exit export set ulimit umask wait",
+      "sources": "/opt/score-vision/lifecycle/etc/identities.sh"
+    },
+    "/opt/score-vision/lifecycle/bin/start-datarouter": {
+      "sha256": "b885f6c549604b357044615d313cfca60553e812fa155e596490354d07ef33a3",
+      "commands": "on /opt/score-vision/lifecycle/bin/datarouter",
+      "builtins": ". : [ echo exec exit export set",
+      "sources": "/opt/score-vision/lifecycle/etc/identities.sh"
+    },
+    "/opt/score-vision/lifecycle/bin/vision-control": {
+      "sha256": "64c1f73eea81acae5584b335bf0d51e348aa47b2b6048466acf6d7f1735d9d37",
+      "commands": "on /opt/score-vision/lifecycle/bin/vision_state_manager",
+      "builtins": ". cd exec export set test",
+      "sources": "/opt/score-vision/lifecycle/etc/identities.sh"
+    },
+    "/sbin/dhcpcd-run-hooks": {
+      "sha256": "76bfd95bf63636e85cb45ca2424df209046c6e1f3a39eb4990602ae339afa649",
+      "commands": "sed printf cmp diff cat rm readlink ln",
+      "builtins": ". : [ command continue echo eval false read return shift true",
+      "guarded": "logger"
+    }
+  }
+}

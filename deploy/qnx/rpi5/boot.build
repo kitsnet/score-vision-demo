@@ -1,0 +1,25 @@
+# BCM2712 boot parameters from the pinned QNX BSP. Firmware passes the FDT
+# in a register. U-Boot's go command passes it as an argument.
+[-optional]
+[image=0x80000]
+[virtual=aarch64le,raw -compress] boot = {
+    @STARTUP@ -v -u @FDT_INPUT@ -a -W 5000
+    PATH=/proc/boot:/bin:/sbin:/usr/bin:/usr/sbin:/usr/libexec
+    LD_LIBRARY_PATH=/proc/boot:/lib:/usr/lib:/lib/dll:/lib/dll/pci
+    [+keeplinked] procnto-smp-instr -v
+}
+
+[+script] startup-script = {
+    SYSNAME=nto
+    TERM=qansi
+    procmgr_symlink /dev/shmem /tmp
+    wdtkick -W0x24:0x5A028E4C -W0x1c:0x5A000020
+    devc-serpl011-rpi5 -b115200 -c44236800 -e -F -u10 -D 0x107d001000^2,153
+    waitfor /dev/ser10 10
+    reopen /dev/ser10
+    display_msg "VISION_BOOT Raspberry Pi 5 /dev/ser10"
+    pipe
+    /proc/boot/start-vision.sh
+    display_msg "VISION_BOOT starting serial shell"
+    [+session] /bin/sh &
+}

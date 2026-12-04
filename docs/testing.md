@@ -10,7 +10,7 @@ Run commands from the repository root.
 | Linux LoLa and Lifecycle integration | Hosted Linux | Mandatory for ordinary PRs |
 | Autonomous QNX image and runtime integration | Hosted x86_64 KVM | Mandatory for ordinary PRs |
 | AArch64 deployment cross-build | Hosted Linux | On demand |
-| Raspberry Pi 5 image generation | Hosted Linux | On demand once implemented |
+| Raspberry Pi 5 IFS assembly | Hosted Linux | On demand with the licensed PCI package |
 | Raspberry Pi 5 runtime verification | Local physical hardware | Required for relevant release and hackathon submission milestones |
 | Automated physical hardware testing | Dedicated hardware runner | Deferred until after the hackathon |
 
@@ -173,10 +173,10 @@ The Linux Lifecycle integration uses `remote-diagnostic` to verify decoded verbo
 
 ## QNX AArch64 build on demand
 
-The manual **QNX AArch64 Build** workflow builds the supported deployment payload using the pinned SDK on hosted Linux. It covers the managed vision binaries, Launch Manager, Vision State Manager, both compiled Lifecycle configurations, the security policy, its activation helper, and the two Logging verification executables. Run the same command locally with the [QNX SDK setup](#qnx-8-with-lola-in-qemu). The cross-build requires a licensed SDK and Linux build host.
+The manual **QNX AArch64 Build** workflow builds the deployment payload using the pinned SDK on hosted Linux. It covers the managed vision binaries, Launch Manager, Vision State Manager, both compiled Lifecycle configurations, the security policy, its activation helper, and the two Logging verification executables. It also builds the Raspberry Pi 5 firmware and U-Boot IFS targets when the licensed BCM2712 PCI archive can be staged. The job reports an explicit skip if the package is unavailable and hashes both images when assembly succeeds. [Raspberry Pi 5 image build](../deploy/qnx/rpi5/README.md#bsp-and-sdk)
 
 ```sh
-bazel build --lockfile_mode=error --config=qnx-aarch64 --config=logging --define=vision_logging=remote \
+bazel build --lockfile_mode=error --config=qnx-aarch64 --config=logging --define=vision_logging=remote-diagnostic \
   //deploy/lifecycle:qnx_binaries //deploy/lifecycle:qnx_config \
   //deploy/lifecycle:qnx_autonomous_config //deploy/lifecycle:qnx_logging_config \
   //deploy/qnx/security:policy //deploy/qnx/security:policy_exec \
@@ -220,7 +220,7 @@ Make an SDP change as a dedicated dependency/toolchain pull request. Consult the
 
 ## Raspberry Pi 5 release verification
 
-Once the Raspberry Pi deployment exists, verify the exact release or hackathon submission image built by Bazel and boot it on a physical Raspberry Pi 5. Confirm the application identities and security types, active security policy enforcement, physical camera acquisition, inference and rendering, LoLa communication, Lifecycle recovery, Alive Supervision and graceful shutdown. Refine the hardware checklist during board implementation. The current AArch64 cross-build checks compilation, linking and generation of the deployment configuration and policy. The x86_64 reference run verifies runtime behavior for the QEMU deployment. Raspberry Pi BSP and device behavior require results from the board.
+Boot the exact release or hackathon submission image on a physical Raspberry Pi 5. Use the [board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification) for the synthetic baseline, including a boot with Ethernet unplugged and separate crash and supervision scenarios over LoLa. Image assembly checks compilation, linking, configuration generation and filesystem construction. Record runtime results for the board separately from the x86_64 QEMU regression.
 
 Record the exact repository commit, SDK and BSP versions, image SHA-256, hardware configuration, executed scenarios, observed results and known limitations. Ordinary PRs use the hosted requirements in the [verification matrix](#verification-strategy).
 
@@ -231,7 +231,7 @@ Record the exact repository commit, SDK and BSP versions, image SHA-256, hardwar
 - Keep target setup and teardown separate from the shared `LifecycleScenario` assertions for readiness, data progress, subscriptions and recovery. Reuse the authorization checks by building and staging the probe for AArch64 in an observer domain supported by the board policy. Scope checks to the current session because the logs may already contain earlier faults.
 - Require explicit operator authorization for SIGKILL, SIGSTOP, loop stalls, Run Target changes and shutdown on the physical target. The current `observed_lifecycle` context always calls cleanup and can kill surviving managed processes. A board session needs separate diagnostic collection and authorized teardown, an expected final state, and an operator-controlled reboot procedure. Exercise strict graceful shutdown on the dedicated release test run.
 
-Implement the board adapter alongside the Raspberry Pi deployment so it can be verified on a real target. [QNX target adapter](../tests/qnx/guest_target.py) · [Autonomous observer](../tests/qnx/test_deployment.py) · [Authorization probes](../tests/qnx/authorization.py) · [Shared Lifecycle scenario](../tests/lifecycle.py)
+The initial board verification uses the serial console and a developer workstation. These are the reusable entry points for a future board adapter. [QNX target adapter](../tests/qnx/guest_target.py) · [Autonomous observer](../tests/qnx/test_deployment.py) · [Authorization probes](../tests/qnx/authorization.py) · [Shared Lifecycle scenario](../tests/lifecycle.py)
 
 ## Formatting
 

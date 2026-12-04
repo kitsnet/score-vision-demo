@@ -17,6 +17,14 @@ bazel build --lockfile_mode=error --config=qnx-x86_64 //deploy/qnx:image
 
 The launcher requires KVM and opens the serial console with networking disabled. Pass `--tcg` to opt into local software emulation. Hosted QNX validation requires KVM. See the [deployment guide](docs/deployment.md) for SDK setup, development-only SSH, Run Target control and retrieving the rendered image. The [authorization model](docs/security.md) documents Unix identities, LoLa access, and the QNX policy for limiting accidental interference in this development image.
 
+## Build the Raspberry Pi 5 image
+
+Use the licensed QNX SDP 8.0.4 and the pinned BCM2712 PCI package to assemble the Pi 5 IFS. See the [Raspberry Pi 5 guide](deploy/qnx/rpi5/README.md) for firmware files, serial and Ethernet setup, and the physical-board checklist. [Verification status](docs/status.md)
+
+```sh
+bazel build --lockfile_mode=error --config=qnx-aarch64 --define=vision_logging=remote-diagnostic //deploy/qnx/rpi5:image
+```
+
 ## Run with Launch Manager on Linux
 
 The lifecycle demo starts in **FullVision** with synthetic NV12 video and dummy poses. The bundle contains Launch Manager, the three vision applications, the State Manager, and the compiled Run Target configuration. The preparation step creates role manifests for this session. Use an x86_64 Linux host with Python 3, a C++17 compiler and Bazelisk.
@@ -117,7 +125,7 @@ For optional [DataRouter multicast logging](docs/deployment.md#logging-profiles-
 
 Ordinary PRs require the four Linux checks and `qnx/validation`. The latter builds and runs the five QNX x86_64 integration targets under KVM, including two independent boots of the autonomous IFS shown above. The QEMU image is the project’s reference deployment for automated S-CORE regression testing.
 
-The manual **QNX AArch64 Build** workflow cross-builds the supported deployment payload on demand. The future Raspberry Pi 5 boot image will also be built on demand once its Bazel target exists. Raspberry Pi release and hackathon submission milestones require local runtime verification on the physical board. [AArch64 dispatch](CONTRIBUTING.md#optional-qnx-aarch64-build) · [Verification strategy](docs/testing.md#verification-strategy)
+The manual **QNX AArch64 Build** workflow cross-builds the deployment payload on demand and assembles the Raspberry Pi 5 IFS variants when the licensed PCI package is available. Raspberry Pi release and hackathon submission milestones require local runtime verification on the physical board. [AArch64 dispatch](CONTRIBUTING.md#optional-qnx-aarch64-build) · [Verification strategy](docs/testing.md#verification-strategy)
 
 ## Source layout
 

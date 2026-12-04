@@ -6,7 +6,7 @@ runtime=/var/score-vision
 . "$deployment/etc/identities.sh"
 
 if ! secpolpush || ! "$deployment/bin/policy_exec"; then
-    echo "VISION_BOOT security policy activation failed" >&2
+    echo "VISION_BOOT security policy activation failed" >&2 || :
     exit 1
 fi
 
@@ -32,12 +32,12 @@ ulimit -c 0
 
 publish_exit() {
     mv launch_manager.exit.tmp launch_manager.exit
-    printf 'VISION_BOOT Launch Manager exited with status %s\n' "$(cat launch_manager.exit)" >&3
+    printf 'VISION_BOOT Launch Manager exited with status %s\n' "$(cat launch_manager.exit)" >&3 || :
 }
 
 manager_logging="$deployment/etc/logging/launch_manager.json"
 if [ ! -r "$manager_logging" ]; then
-    echo "VISION_BOOT Launch Manager logging configuration is missing" >&2
+    echo "VISION_BOOT Launch Manager logging configuration is missing" >&2 || :
     exit 1
 fi
 
@@ -58,7 +58,7 @@ run_manager() {
 
 (
     if ! run_manager 2>&1 | "$deployment/bin/bounded_log" 3>&-; then
-        echo "VISION_BOOT lifecycle log writer failed" >&2
+        echo "VISION_BOOT lifecycle log writer failed" >&2 || :
     fi
     # On a clean exit, finish draining the shutdown diagnostics before reporting.
     if [ -f launch_manager.exit.tmp ]; then
@@ -67,4 +67,4 @@ run_manager() {
 ) </dev/null 3>&1 2>&1 &
 
 waitfor "$runtime/launch_manager.pid" 120
-echo "VISION_BOOT launch_manager pid=$(cat launch_manager.pid)"
+echo "VISION_BOOT launch_manager pid=$(cat launch_manager.pid)" || :

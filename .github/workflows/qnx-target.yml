@@ -1,4 +1,4 @@
-name: Resolve QNX target
+name: Resolve CI target
 
 on:
   workflow_call:
@@ -8,6 +8,12 @@ on:
       commit_sha:
         type: string
       allow_internal_dispatch:
+        type: boolean
+        default: false
+      allow_branch_regression:
+        type: boolean
+        default: false
+      classify_documentation:
         type: boolean
         default: false
     outputs:
@@ -23,12 +29,14 @@ on:
         value: ${{ jobs.resolve.outputs.external }}
       commit:
         value: ${{ jobs.resolve.outputs.commit }}
+      docs_only:
+        value: ${{ jobs.resolve.outputs.docs_only }}
 
 permissions: {}
 
 jobs:
   resolve:
-    name: Resolve QNX validation target
+    name: Resolve validation target
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -41,6 +49,7 @@ jobs:
       base: ${{ steps.target.outputs.base }}
       commit: ${{ steps.target.outputs.commit }}
       external: ${{ steps.target.outputs.external }}
+      docs_only: ${{ steps.paths.outputs.docs_only }}
     steps:
       - name: Verify the PR and pin its test merge commit
         id: target
@@ -49,6 +58,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
           HEAD_SHA: ${{ inputs.commit_sha }}
           ALLOW_INTERNAL_DISPATCH: ${{ inputs.allow_internal_dispatch }}
+          ALLOW_BRANCH_REGRESSION: ${{ inputs.allow_branch_regression }}
         run: |
           set -euo pipefail
 
@@ -60,11 +70,13 @@ jobs:
           external=false
           case "$GITHUB_EVENT_NAME" in
             workflow_dispatch)
-              [[ "$GITHUB_REF" == refs/heads/main ]] || fail "Dispatch this QNX workflow from main."
               if [[ -z "$PR_NUMBER" && -z "$HEAD_SHA" ]]; then
+                [[ "$ALLOW_BRANCH_REGRESSION" == true || "$GITHUB_REF" == refs/heads/main ]] ||
+                  fail "Dispatch QNX from main."
                 printf 'mode=regression\ncommit=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
+              [[ "$GITHUB_REF" == refs/heads/main ]] || fail "Dispatch PR validation from main."
               mode=validate
               ;;
             pull_request) mode=validate ;;
@@ -85,12 +97,15 @@ jobs:
             ' <<< "$pr" >/dev/null || fail "The PR must be open and target main in this repository."
             [[ $(jq -r '.head.sha' <<< "$pr") == "$HEAD_SHA" ]] ||
               fail "The PR head changed. Review the current head SHA before validating again."
+            draft=$(jq -r '.draft' <<< "$pr")
+            if [[ "$GITHUB_EVENT_NAME" == pull_request_target && "$draft" == true ]]; then
+              echo "The PR is now a draft. Automatic QNX validation is deferred."
+              exit 0
+            fi
             head_repo=$(jq -r '.head.repo.id' <<< "$pr")
             [[ "$head_repo" != null ]] || fail "The PR head repository is unavailable."
             if [[ "$head_repo" != "$GITHUB_REPOSITORY_ID" ]]; then external=true; fi
-            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-              [[ "$head_repo" == "$GITHUB_REPOSITORY_ID" ]] || fail "Automatic QNX validation requires an internal PR."
-            elif [[ "$GITHUB_EVENT_NAME" == pull_request_target && "$external" == true ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == pull_request_target && "$external" == true ]]; then
               mode=await-review
             elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ALLOW_INTERNAL_DISPATCH" != true ]]; then
               [[ "$external" == true ]] || fail "This validation path requires a PR from a fork."
@@ -108,18 +123,8 @@ jobs:
                   if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_SHA" != "$merge" ]]; then
                     fail "The PR event's merge commit was superseded. Run CI for the current PR revision."
                   fi
-                  if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-                    # Bootstrap the introductory PR with read-only package access.
-                    # Once main contains the publisher, the base workflow owns QNX validation.
-                    active=$(gh api --method GET "$repo/contents/.github/workflows" -f ref="$base" \
-                      --jq 'any(.[]; .name == "qnx-sdp.yml")')
-                    if [[ "$active" == true ]]; then
-                      echo "The main-branch workflow handles this internal QNX validation."
-                      exit 0
-                    fi
-                  fi
-                  printf 'mode=%s\npr_number=%s\nhead=%s\nbase=%s\ncommit=%s\nexternal=%s\n' \
-                    "$mode" "$PR_NUMBER" "$HEAD_SHA" "$base" "$merge" "$external" >> "$GITHUB_OUTPUT"
+                  printf 'mode=%s\npr_number=%s\nhead=%s\nbase=%s\ncommit=%s\nexternal=%s\ndraft=%s\n' \
+                    "$mode" "$PR_NUMBER" "$HEAD_SHA" "$base" "$merge" "$external" "$draft" >> "$GITHUB_OUTPUT"
                   printf 'PR #%s merge candidate %s (main %s, head %s)\n' "$PR_NUMBER" "$merge" "$base" "$HEAD_SHA"
                   exit 0
                 fi
@@ -128,3 +133,32 @@ jobs:
             if [[ "$attempt" != 12 ]]; then sleep 5; fi
           done
           fail "GitHub did not provide a verifiable merge commit for this head and current main."
+      - name: Check the entire candidate diff for documentation-only changes
+        id: paths
+        if: inputs.classify_documentation && steps.target.outputs.mode == 'validate' && steps.target.outputs.draft == 'false'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ steps.target.outputs.base }}
+          MERGE_SHA: ${{ steps.target.outputs.commit }}
+        run: |
+          set -euo pipefail
+          # Fetch Git objects without checking out or running candidate files.
+          # An unreadable or ambiguous diff leaves full validation enabled.
+          git_dir=$(mktemp -d)
+          trap 'rm -rf "$git_dir"' EXIT
+          git init --bare --quiet "$git_dir"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          if ! GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git --git-dir="$git_dir" fetch \
+              --quiet --no-tags --depth=2 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$MERGE_SHA" ||
+             ! git --git-dir="$git_dir" show "$BASE_SHA:.github/ci/documentation_only.sh" > "$git_dir/classify"; then
+            echo "::warning::Could not prove documentation-only changes. Full validation will run."
+            exit 0
+          fi
+
+          if bash "$git_dir/classify" "$git_dir" "$BASE_SHA" "$MERGE_SHA"; then
+            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
+            echo 'The pinned candidate changes only allowlisted documentation.'
+          fi

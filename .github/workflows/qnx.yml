@@ -1,37 +1,28 @@
 name: QNX CI
 
 on:
-  pull_request:
-    branches: [main]
-  # The base workflow provisions and validates internal PRs, and only announces forks.
   pull_request_target:
     branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
   workflow_dispatch:
     inputs:
       pr_number:
-        description: External PR number (leave blank for a main regression run)
+        description: Reviewed PR number (leave blank for a main regression run)
         type: string
       commit_sha:
         description: Full reviewed PR head SHA (leave blank for a main regression run)
         type: string
-
-concurrency:
-  group: >-
-    qnx-${{ github.event_name }}-${{
-      github.event.pull_request.number ||
-      ((inputs.pr_number || inputs.commit_sha) && format('pr-{0}-head-{1}', inputs.pr_number, inputs.commit_sha)) ||
-      format('regression-{0}', github.ref)
-    }}
-  cancel-in-progress: true
+      force_full:
+        description: Run QNX build and KVM tests even for documentation-only changes
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
   resolve:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id) ||
-      github.event_name == 'pull_request_target'
+      github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
     uses: ./.github/workflows/qnx-target.yml
     permissions:
       contents: read
@@ -39,6 +30,8 @@ jobs:
     with:
       pr_number: ${{ format('{0}', github.event.pull_request.number || inputs.pr_number) }}
       commit_sha: ${{ github.event.pull_request.head.sha || inputs.commit_sha }}
+      allow_internal_dispatch: true
+      classify_documentation: ${{ !inputs.force_full }}
 
   pending:
     name: Publish pending QNX status
@@ -56,6 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ needs.resolve.outputs.mode }}
+          DOCS_ONLY: ${{ needs.resolve.outputs.docs_only }}
           MERGE_SHA: ${{ needs.resolve.outputs.commit }}
         run: |
           set -euo pipefail
@@ -67,6 +61,8 @@ jobs:
               --jq '.statuses[] | select(.context == "qnx/validation") | .state')
             if [[ -n "$existing" ]]; then exit 0; fi
             description="Awaiting maintainer review and QNX x86_64 validation"
+          elif [[ "$DOCS_ONLY" == true ]]; then
+            description="Recording documentation-only validation"
           fi
           gh api --method POST "$repo/statuses/$MERGE_SHA" --silent \
             -f context=qnx/validation -f state=pending -f description="$description" \
@@ -75,10 +71,9 @@ jobs:
   provision:
     needs: [resolve, pending]
     if: >-
-      !cancelled() && needs.resolve.result == 'success' &&
+      !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.docs_only != 'true' &&
       (needs.resolve.outputs.mode == 'regression' ||
-       (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success' &&
-        github.event_name != 'pull_request'))
+       (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
     uses: ./.github/workflows/qnx-sdp.yml
     secrets: inherit
     permissions:
@@ -93,7 +88,7 @@ jobs:
     needs: [resolve, pending, provision]
     if: >-
       !cancelled() && needs.resolve.result == 'success' &&
-      needs.resolve.outputs.external != 'true' &&
+      needs.resolve.outputs.external != 'true' && needs.resolve.outputs.docs_only != 'true' &&
       (needs.resolve.outputs.mode == 'regression' ||
        (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
     uses: ./.github/workflows/qnx-build.yml
@@ -102,6 +97,10 @@ jobs:
       contents: read
       packages: read
     cache-mode: read
+    # Cancel only the read-only validation build. The publisher must finish under its digest lock.
+    concurrency:
+      group: qnx-build-${{ github.event_name }}-${{ needs.resolve.outputs.pr_number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
     with:
       commit: ${{ needs.resolve.outputs.commit }}
       architecture: x86_64
@@ -113,7 +112,7 @@ jobs:
     needs: [resolve, pending, provision]
     if: >-
       !cancelled() && needs.resolve.result == 'success' &&
-      needs.resolve.outputs.external == 'true' &&
+      needs.resolve.outputs.external == 'true' && needs.resolve.outputs.docs_only != 'true' &&
       (needs.resolve.outputs.mode == 'regression' ||
        (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
     uses: ./.github/workflows/qnx-build.yml
@@ -122,6 +121,9 @@ jobs:
       contents: read
       packages: read
     cache-mode: none
+    concurrency:
+      group: qnx-build-external-${{ needs.resolve.outputs.commit }}
+      cancel-in-progress: true
     with:
       commit: ${{ needs.resolve.outputs.commit }}
       architecture: x86_64
@@ -133,7 +135,8 @@ jobs:
     needs: [resolve, pending, qnx-validation, qnx-validation-external]
     if: >-
       !cancelled() && needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success' &&
-      (needs.qnx-validation.result == 'success' || needs.qnx-validation.result == 'failure' ||
+      (needs.resolve.outputs.docs_only == 'true' ||
+       needs.qnx-validation.result == 'success' || needs.qnx-validation.result == 'failure' ||
        needs.qnx-validation-external.result == 'success' || needs.qnx-validation-external.result == 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -152,6 +155,7 @@ jobs:
           HEAD_SHA: ${{ needs.resolve.outputs.head }}
           BASE_SHA: ${{ needs.resolve.outputs.base }}
           MERGE_SHA: ${{ needs.resolve.outputs.commit }}
+          DOCS_ONLY: ${{ needs.resolve.outputs.docs_only }}
           VALIDATION_RESULT: ${{ needs.resolve.outputs.external == 'true' && needs.qnx-validation-external.result || needs.qnx-validation.result }}
         run: |
           set -euo pipefail
@@ -177,7 +181,10 @@ jobs:
             exit 1
           fi
 
-          if [[ "$VALIDATION_RESULT" == success ]]; then
+          if [[ "$DOCS_ONLY" == true ]]; then
+            VALIDATION_RESULT=success
+            description="Verified documentation-only changes"
+          elif [[ "$VALIDATION_RESULT" == success ]]; then
             description="QNX x86_64 build and runtime tests passed"
           else
             description="QNX x86_64 validation failed"

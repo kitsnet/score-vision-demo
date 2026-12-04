@@ -6,7 +6,7 @@ on:
         description: Runner configuration to populate
         type: choice
         options: [all, linux-x86_64, qnx-x86_64, qnx-aarch64]
-        default: all
+        default: linux-x86_64
       operation:
         description: Restore and update, recreate disk, or recreate both caches
         type: choice

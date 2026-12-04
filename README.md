@@ -124,7 +124,7 @@ For optional [DataRouter multicast logging](docs/deployment.md#logging-profiles-
 
 ## PR and release verification
 
-Ordinary PRs require the four Linux checks and `qnx/validation`. The latter builds and runs the five QNX x86_64 integration targets under KVM, including two independent boots of the autonomous IFS shown above. The QEMU image is the project’s reference deployment for automated S-CORE regression testing.
+Ready PRs require the four Linux checks and `qnx/validation`. Full validation builds and runs the five QNX x86_64 integration targets under KVM, including two independent boots of the autonomous IFS shown above. Drafts and proven documentation-only changes use lightweight checks. The QEMU image is the project’s reference deployment for automated S-CORE regression testing. [PR validation and maintainer dispatch](CONTRIBUTING.md#pre-merge-ci)
 
 The manual **QNX AArch64 Build** workflow cross-builds the deployment payload on demand and assembles the Raspberry Pi 5 IFS variants when the licensed PCI package is available. Raspberry Pi release and hackathon submission milestones require local runtime verification on the physical board. [AArch64 dispatch](CONTRIBUTING.md#optional-qnx-aarch64-build) · [Verification strategy](docs/testing.md#verification-strategy)
 

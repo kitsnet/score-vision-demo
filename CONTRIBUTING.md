@@ -55,7 +55,7 @@ To run Linux CI for fork PRs while the repository is private, enable **Run workf
 
 Dispatching a fork PR for QNX means the maintainer trusts the exact revision to run with licensed resources and download credentials. Review the full change. Bazel repository and build rules, test scripts, compiler wrappers, and dependencies can all run commands or read the execution environment. Reviewing workflow YAML alone is insufficient. Environment approval controls when a job receives secrets and provides no runtime isolation.
 
-Keep the compiler license in the `ci` Actions environment. Configure myQNX download credentials in `ci` and in the main-restricted `sdk-publish` environment if you enable a separate publisher environment.
+Keep the compiler license and myQNX download credentials in the `ci` Actions environment. For the manually dispatched Software Center seed, also configure all three values in the main-restricted `sdk-publish` environment. [Seed setup](docs/ci-caching.md#seed-the-shared-qnx-sdp-805-archive)
 
 | Secret | Value |
 | --- | --- |

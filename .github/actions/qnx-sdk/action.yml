@@ -1,5 +1,5 @@
 name: Stage the pinned QNX SDK
-description: Restore a verified SDK from the runner or private GHCR, with authenticated QNX fallback
+description: Restore a verified SDK locally or from private GHCR, with Download Center fallback for official archives
 inputs:
   architecture:
     required: true

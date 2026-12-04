@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -18,6 +19,10 @@ CHECKSUM = hashlib.sha256(DATA).hexdigest()
 FILENAME = "installation_qnx_example.tar.xz"
 URL = f"https://www.qnx.com/download/download/42/{FILENAME}"
 ARCHIVE = {"sha256": CHECKSUM, "urls": [URL]}
+PACKAGED_DATA = qnx_sdk.GZIP_MAGIC + b"packaged sdk archive"
+PACKAGED_CHECKSUM = hashlib.sha256(PACKAGED_DATA).hexdigest()
+PACKAGED_URL = qnx_sdk.GHCR_BLOB + PACKAGED_CHECKSUM
+PACKAGED_ARCHIVE = {"sha256": PACKAGED_CHECKSUM, "urls": [PACKAGED_URL]}
 PCI_FILENAME = "com.qnx.qnx800.target.pci.hw.bcm2712_3.0.0.03044T202509231229L.qpkg"
 PCI_URL = f"https://www.qnx.com/download/download/83421/{PCI_FILENAME}"
 
@@ -28,7 +33,37 @@ def lockfile():
     return {"moduleExtensions": {qnx_sdk.EXTENSION: {"general": {"generatedRepoSpecs": repos}}}}, repos
 
 
+def packaged_lockfile():
+    data, repos = lockfile()
+    repos.clear()
+    attributes = {"urls": [PACKAGED_URL], "sha256": PACKAGED_CHECKSUM, "type": "tar.gz", "strip_prefix": "qnx_sdp_805"}
+    repos[qnx_sdk.PACKAGED_SDP] = {"repoRuleId": qnx_sdk.RULE, "attributes": attributes}
+    return data, attributes
+
+
 class MetadataTest(unittest.TestCase):
+    def test_shared_sdk_uses_only_the_pinned_private_blob(self):
+        data, attributes = packaged_lockfile()
+        for arch in (None, ["x86_64"], ["aarch64"]):
+            self.assertEqual(qnx_sdk.archives_from_lockfile(data, arch or qnx_sdk.ARCHITECTURES), [PACKAGED_ARCHIVE])
+        for invalid_url in (
+            PACKAGED_URL[:-64] + CHECKSUM,
+            PACKAGED_URL.replace("/kitsnet/", "/eclipse-score/"),
+            PACKAGED_URL + "?extra=true",
+        ):
+            attributes["urls"] = [invalid_url]
+            with self.assertRaises(qnx_sdk.UnsupportedMetadata):
+                qnx_sdk.archives_from_lockfile(data)
+
+    def test_shared_sdk_cannot_share_a_checksum_with_an_official_archive(self):
+        data, _ = packaged_lockfile()
+        pci = {"sha256": PACKAGED_CHECKSUM, "urls": [PCI_URL]}
+        data["moduleExtensions"][qnx_sdk.RPI5_EXTENSION] = {
+            "general": {"generatedRepoSpecs": {"qnx_rpi5_pci": {"repoRuleId": qnx_sdk.RULE, "attributes": pci}}}
+        }
+        with self.assertRaises(qnx_sdk.UnsupportedPackagedMetadata):
+            qnx_sdk.archives_from_lockfile(data)
+
     def test_extract_deduplicate_and_preserve_aliases(self):
         data, repos = lockfile()
         alias = URL.replace("example", "alternate")
@@ -175,6 +210,16 @@ class RedirectTest(unittest.TestCase):
         redirected = handler.redirect_request(Request(URL), None, 302, "", {}, support_url)
         self.assertEqual(redirected.full_url, support_url)
 
+    def test_software_center_accepts_only_the_pinned_installer(self):
+        installer = qnx_sdk.SOFTWARE_CENTER_INSTALLER
+        support = installer.replace("www.qnx.com", "support7.qnx.com")
+        handler = qnx_sdk.QnxRedirect()
+        self.assertEqual(handler.redirect_request(Request(installer), None, 302, "", {}, support).full_url, support)
+        with patch.object(subprocess, "run") as helper:
+            with self.assertRaisesRegex(qnx_sdk.TransferError, "outside the allowlist"):
+                qnx_sdk.fetch_qnx(PACKAGED_URL, Path("unused"))
+            helper.assert_not_called()
+
     def test_redirect_to_different_archive_or_origin_is_rejected(self):
         handler = qnx_sdk.QnxRedirect()
         for redirect in (URL.replace("42", "43"), URL.replace("www.qnx.com", "bad.example")):
@@ -219,9 +264,27 @@ class ProvisionTest(unittest.TestCase):
 
     def test_verify_archive(self):
         self.distfile.write_bytes(DATA)
-        self.assertTrue(qnx_sdk.verify(self.distfile, CHECKSUM))
+        self.assertTrue(qnx_sdk.verify(self.distfile, ARCHIVE))
         self.distfile.write_bytes(b"bad")
-        self.assertFalse(qnx_sdk.verify(self.distfile, CHECKSUM))
+        self.assertFalse(qnx_sdk.verify(self.distfile, ARCHIVE))
+
+    def test_packaged_sdk_can_be_seeded_and_staged_from_private_registry(self):
+        source = self.distdir / qnx_sdk.PACKAGED_SDP_FILENAME
+        source.write_bytes(PACKAGED_DATA)
+        qnx_sdk.provision(PACKAGED_ARCHIVE, self.repository, self.distdir, self.registry, publish=True)
+        _, incoming = self.registry.push.call_args.args
+        self.assertEqual(incoming.name, source.name)
+        source.unlink()
+        self.registry.manifest.return_value = "sha256:manifest"
+        self.registry.pull.side_effect = lambda _manifest, _archive, path: path.write_bytes(PACKAGED_DATA)
+        qnx_sdk.provision(PACKAGED_ARCHIVE, self.repository, self.distdir, self.registry)
+        self.assertEqual((self.distdir / f"sha256:{PACKAGED_CHECKSUM}").read_bytes(), PACKAGED_DATA)
+
+    def test_packaged_sdk_miss_does_not_invoke_download_center_helper(self):
+        with patch.object(qnx_sdk, "download_qnx") as download:
+            with self.assertRaisesRegex(qnx_sdk.TransferError, "Stage the verified qnx_sdp_805.tar.gz"):
+                qnx_sdk.provision(PACKAGED_ARCHIVE, self.repository, self.distdir, self.registry)
+        download.assert_not_called()
 
     def test_verified_repository_archive_avoids_registry_read(self):
         source = self.repository / "content_addressable/sha256" / CHECKSUM / "file"
@@ -303,6 +366,33 @@ class ProvisionTest(unittest.TestCase):
 
 
 class CommandTest(unittest.TestCase):
+    def test_stage_rejects_an_invalid_shared_sdk_spec(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "MODULE.bazel.lock"
+            data, attributes = packaged_lockfile()
+            attributes["strip_prefix"] = "wrong-prefix"
+            path.write_text(json.dumps(data))
+            argv = ["qnx_sdk.py", "stage", str(path), "--distdir", temp]
+            with patch("sys.argv", argv), redirect_stderr(StringIO()) as stderr:
+                self.assertEqual(qnx_sdk.main(), 1)
+                self.assertIn("Packaged SDK metadata is unsupported", stderr.getvalue())
+
+    def test_stage_fails_on_shared_sdk_miss_with_an_actionable_error(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "MODULE.bazel.lock"
+            path.write_text(json.dumps(packaged_lockfile()[0]))
+            argv = ["qnx_sdk.py", "stage", str(path), "--repository-cache", temp, "--distdir", temp]
+            with (
+                patch("sys.argv", argv),
+                patch.dict(os.environ, {"GHCR_TOKEN": ""}),
+                patch.object(qnx_sdk, "download_qnx") as download,
+                redirect_stderr(StringIO()) as stderr,
+            ):
+                self.assertEqual(qnx_sdk.main(), 1)
+                self.assertIn(f"packaged QNX SDP sha256-{PACKAGED_CHECKSUM} is unavailable", stderr.getvalue())
+                self.assertIn("from main", stderr.getvalue())
+                download.assert_not_called()
+
     def test_publish_failure_is_fatal_and_stage_failure_is_nonfatal(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "MODULE.bazel.lock"

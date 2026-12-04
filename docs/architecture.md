@@ -50,6 +50,8 @@ A publisher offers a typed skeleton. A subscriber polls for the service until it
 
 The two services share one deployment template. The manifest generator assigns the same service IDs to all participants in a run and a distinct, stable `global.applicationID` to each role. Each manifest includes the instances its role offers or consumes, with matching authorization lists across participants. LoLa uses the application ID to track a consumer’s state, including when multiple consumers share a Unix UID. [Deployment template](../config/mw_com_config.json) · [Generator](../generate_manifests.py) · [Upstream configuration tutorial](https://github.com/eclipse-score/communication/blob/5fb9ce19b40dd745232ebbf379f766f0b9d4ed20/score/mw/com/doc/tutorial/chapter_2/README.rst)
 
+The managed Linux bundle excludes Camera and Pose service IDs already present in LoLa partial-restart markers or shared-memory object names when preparing a deployment. LoLa can retain these resources after shutdown when consumers still hold the usage lock. Reusing an ID for a different provider UID can fail when LoLa sets permissions on the existing marker. [Managed preparation](../deploy/lifecycle/prepare.py)
+
 Application logic such as frame matching can be unit tested without starting S-CORE middleware. Multiprocess integration tests exercise LoLa allocation, discovery and reconnection through the applications’ normal entry points. [Test guide](testing.md)
 
 ## Application logging

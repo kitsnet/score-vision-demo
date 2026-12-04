@@ -6,6 +6,7 @@ import json
 import os
 import pwd
 from pathlib import Path
+import re
 import secrets
 
 from generate_manifests import authorize, role_manifests
@@ -13,13 +14,26 @@ from generate_manifests import authorize, role_manifests
 DEPLOYMENT_VISION_IDS = {"/Vision/Camera": 50001, "/Vision/Pose": 50002}
 DEPLOYMENT_CONTROL_ID = 50003
 IDENTITIES = Path(__file__).with_name("identities.json")
+LOLA_RESOURCE = re.compile(r"(?:existence|usage|lola-ctl|lola-data|lola-methods)-([0-9]{16})-")
 
 
-def lifecycle_manifests(vision_template, control_template, identities, *, deterministic=False):
+def linux_lola_service_ids(partial_restart=Path("/tmp/mw_com_lola/partial_restart"), shm=Path("/dev/shm")):
+    """Find service IDs still represented by the pinned Linux LoLa binding."""
+    return {
+        int(match[1])
+        for directory in (partial_restart, shm)
+        for path in directory.glob("*")
+        if (match := LOLA_RESOURCE.match(path.name))
+    }
+
+
+def lifecycle_manifests(vision_template, control_template, identities, *, deterministic=False, occupied_service_ids=()):
     """Use one service ID per service and a fixed application ID per participant."""
     uids = {role: credentials["uid"] for role, credentials in identities.items()}
     service_ids = DEPLOYMENT_VISION_IDS if deterministic else None
-    yield from role_manifests(vision_template, service_ids=service_ids, role_uids=uids)
+    yield from role_manifests(
+        vision_template, service_ids=service_ids, role_uids=uids, occupied_service_ids=occupied_service_ids
+    )
     deployment = json.loads(control_template.read_text())
     control_id = DEPLOYMENT_CONTROL_ID if deterministic else 51000 + secrets.randbelow(8000)
     deployment["serviceTypes"][0]["bindings"][0]["serviceId"] = control_id
@@ -56,6 +70,7 @@ def main():
         directory / "templates/vision.json",
         directory / "templates/lifecycle_control.json",
         identities,
+        occupied_service_ids=linux_lola_service_ids(),
     )
     files = [(directory / "etc" / (role + ".json"), content) for role, content in filenames]
     render = directory / "render"

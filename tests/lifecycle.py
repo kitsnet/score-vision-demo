@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -28,6 +29,7 @@ FRAME = re.compile(r"\b(FRAME|POSE|RAW|OVERLAY) (\d+) (\d+) (\d+)\b")
 FRAME_APP_IDS = {"FRAME": "CAM", "POSE": "POSE", "RAW": "VIEW", "OVERLAY": "VIEW"}
 SUPERVISION_ACTIVE = re.compile(r"Alive Supervision \( (\w+) \) switched to OK")
 SUPERVISION_KILL = re.compile(r"Component: (\w+) pid: (\d+) alive supervision failed, stopping the resource forcefully")
+APPLICATION_ERROR = re.compile(r"\b(?:CAM|POSE|VIEW|VSM)\s+\S+ log (?:error|fatal)\b")
 GREEN = b"\x14\xff\x32"
 # The synthetic head pose is between rows 85 and 100. Read a prefix to
 # avoid transferring an entire 900 KiB image on every QNX SSH poll.
@@ -498,12 +500,14 @@ def observed_lifecycle(scenario):
                 flush=True,
             )
             if not verified or sys.exc_info()[0]:
-                scenario.update()
-                relevant = [line for line in scenario.lines if not FRAME.search(line)]
+                log = scenario.target.read(scenario.log) or b""
+                relevant = [line for line in log.decode(errors="replace").splitlines() if not FRAME.search(line)]
                 lifecycle = [
                     line for line in relevant if re.search(r"LCLM|\b(START|READY|RUN_TARGET|RECOVERY_\w+)\b", line)
                 ]
-                print("\n".join(lifecycle[-120:] + relevant[-20:]), flush=True)
+                errors = [line for line in relevant if APPLICATION_ERROR.search(line)]
+                excerpt = dict.fromkeys(relevant[:60] + errors[:20] + lifecycle[-120:] + relevant[-20:])
+                print("\n".join(excerpt), flush=True)
 
 
 class LocalLifecycleTarget(LocalTarget):
@@ -581,9 +585,12 @@ def main():
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--platform", default="native Linux")
     parser.add_argument("--supervision", action="store_true")
+    parser.add_argument("--log-dir", type=Path, help="copy complete Launch Manager logs to this directory")
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("Launch Manager needs privileges to apply the deployment's process credentials")
+    if args.log_dir:
+        args.log_dir.mkdir(parents=True, exist_ok=True)
     for failure in (False,) if args.supervision else (False, True):
         with tempfile.TemporaryDirectory(prefix="vision-lifecycle-") as work:
             directory = Path(work)
@@ -595,19 +602,25 @@ def main():
                 manifest = directory / "etc/pose_estimator.json"
                 manifest.write_text(without_pose_service(manifest.read_text()))
             target = LocalLifecycleTarget()
-            with observe_linux_remote(directory, target, identities, not (failure or args.supervision)) as remote:
-                verify_lifecycle(
-                    target,
-                    directory,
-                    directory / "bin",
-                    directory / "etc/launch_manager_config.bin",
-                    args.platform,
-                    identities,
-                    recovery_delay=configured_recovery_delay(directory / "etc/launch_manager_config.json"),
-                    initialization_failure=failure,
-                    supervision=args.supervision,
-                    remote=remote,
-                )
+            try:
+                with observe_linux_remote(directory, target, identities, not (failure or args.supervision)) as remote:
+                    verify_lifecycle(
+                        target,
+                        directory,
+                        directory / "bin",
+                        directory / "etc/launch_manager_config.bin",
+                        args.platform,
+                        identities,
+                        recovery_delay=configured_recovery_delay(directory / "etc/launch_manager_config.json"),
+                        initialization_failure=failure,
+                        supervision=args.supervision,
+                        remote=remote,
+                    )
+            finally:
+                lifecycle_log = directory / "lifecycle.log"
+                if args.log_dir and lifecycle_log.exists():
+                    name = "initialization-failure" if failure else "supervision" if args.supervision else "recovery"
+                    shutil.copyfile(lifecycle_log, args.log_dir / f"{name}.log")
 
 
 if __name__ == "__main__":

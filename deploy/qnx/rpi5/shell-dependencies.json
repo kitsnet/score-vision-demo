@@ -79,9 +79,9 @@
       "guarded": "/proc/boot/start-multimedia.sh"
     },
     "/proc/boot/start-multimedia.sh": {
-      "sha256": "f9db4ab2c71cd39f397344c8707aca8cf2c0f8bc1a280b0ae74ce4ce3f32fdd9",
+      "sha256": "51e9e5e647d806f0e8a851fbb9ee11dd243a719622046b65eef0af9934884899",
       "optional": true,
-      "commands": "on /sbin/drm-rpi5 /sbin/screen waitfor drm-detect-displays grep /sbin/i2c-dwc-rpi5 chown chmod /bin/gpio-rp1 mkdir /usr/bin/sensor /opt/score-vision/lifecycle/bin/policy_exec",
+      "commands": "on /sbin/drm-rpi5 /sbin/screen waitfor /usr/bin/drm-detect-displays grep /sbin/i2c-dwc-rpi5 chown chmod /bin/gpio-rp1 mkdir /usr/bin/sensor /opt/score-vision/lifecycle/bin/policy_exec",
       "builtins": ". : echo set",
       "sources": "/proc/boot/boot-steps.sh /opt/score-vision/lifecycle/etc/identities.sh"
     },

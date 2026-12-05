@@ -19,10 +19,11 @@ allow_attach rpi5_i2c6_t /dev/i2c6;
 derive_type rpi5_drm_init_t run rpi5_drm_t;
 allow rpi5_drm_init_t rpi5_pci_t:channel connect;
 allow rpi5_drm_init_t self:ability {
-    nonroot
-    interrupt:32-47,65,129,133,142,271,279,281-282
+    interrupt:32-47,65,119-120,129,133,142,271,274,279,281-282
     io:0-1
-    mem_phys:0x1000000000-0x1000005fff,0x1002000000-0x1002031fff,0x107c010000-0x107c01ffff,0x107c410000-0x107c411fff,0x107c580000-0x107c599fff,0x107c700000-0x107c720fff,0x107d510000-0x107d511fff
+    rlimit:5
+    rsrcdbmgr
+    mem_phys:0x1000000000-0x1000005fff,0x1000010000-0x1000010fff,0x1002000000-0x1002031fff,0x107c010000-0x107c01ffff,0x107c410000-0x107c411fff,0x107c500000-0x107c502fff,0x107c580000-0x107c599fff,0x107c700000-0x107c720fff,0x107d200000-0x107d200fff,0x107d508000-0x107d508fff,0x107d510000-0x107d511fff
 };
 allow rpi5_drm_process self:ability {
     nonroot
@@ -31,6 +32,7 @@ allow rpi5_drm_process self:ability {
     mem_lock
     priority
 };
+allow_attach rpi5_drm_init_t /sys rpi5_drm_t;
 allow_attach rpi5_drm_process {
     /dev/dri/...
     /dev/drisnd/...
@@ -40,6 +42,12 @@ allow_attach rpi5_drm_process {
 
 derive_type rpi5_screen_init_t run rpi5_screen_t;
 allow rpi5_screen_process rpi5_drm_t:channel connect;
+allow rpi5_screen_init_t self:ability {
+    confset:205
+    io:0
+    rlimit:5
+    rsrcdbmgr
+};
 allow rpi5_screen_process self:ability {
     nonroot
     public_channel

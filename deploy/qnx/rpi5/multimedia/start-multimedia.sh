@@ -5,25 +5,25 @@ boot_scope=screen
 . /proc/boot/boot-steps.sh
 . /opt/score-vision/lifecycle/etc/identities.sh
 
-# The services have their own UID. Screen and DRM use the viewer's group for
-# buffer access. The Sensor service uses the camera's group for its API.
+# Let the services initialize in their startup types and switch credentials.
+# Screen and DRM share the viewer's group. Sensor uses the camera's group.
 display_user=520:${pose_viewer_credentials#*:}
 sensor_user=521:${camera_provider_credentials#*:}
 policy_exec=/opt/score-vision/lifecycle/bin/policy_exec
 
-boot_step drm-start on -T rpi5_drm_init_t -u "$display_user" /sbin/drm-rpi5 -u "$display_user"
+boot_step drm-start "$policy_exec" rpi5_drm_init_t /sbin/drm-rpi5 -u "$display_user"
 boot_step drm-card0 waitfor /dev/dri/card0 15
 boot_step drm-card1 waitfor /dev/dri/card1 15
 
 # Use the CTI HDMI detection and HDMI0 fallback.
-displays=$(on -T rpi5_screen_init_t -u "$display_user" /usr/bin/drm-detect-displays |
+displays=$("$policy_exec" rpi5_screen_init_t /usr/bin/drm-detect-displays |
     grep -E '^display .*, (connected|unknown)' || :)
 case "$displays" in
     *"display 1"*"display 2"*|*"display 2"*"display 1"*) config=graphics-rpi5-2xhdmi.conf ;;
     *"display 2"*) config=graphics-rpi5-hdmi2.conf ;;
     *) config=graphics-rpi5-hdmi1.conf ;;
 esac
-boot_step screen-start on -T rpi5_screen_init_t -u "$display_user" /sbin/screen -u "$display_user" -c "/usr/share/screen/$config"
+boot_step screen-start "$policy_exec" rpi5_screen_init_t /sbin/screen -u "$display_user" -c "/usr/share/screen/$config"
 boot_step screen-ready waitfor /dev/screen/command 15
 drop_privileges() {
     echo drop_privileges > "$1"
@@ -46,5 +46,5 @@ boot_step camera-csi1-power "$policy_exec" rpi5_gpio_t /bin/gpio-rp1 set 46 op d
 boot_step camera-data-dir mkdir -p /tmp_discovery/sensor
 boot_step camera-data-owner chown "$sensor_user" /tmp_discovery/sensor
 boot_step camera-data-mode chmod 0700 /tmp_discovery/sensor
-boot_step sensor-start on -T rpi5_sensor_init_t -u "$sensor_user" /usr/bin/sensor -U "$sensor_user" -b external -r /tmp_discovery/sensor -c /etc/config/sensor/sensor-rpi5.conf
+boot_step sensor-start "$policy_exec" rpi5_sensor_init_t /usr/bin/sensor -U "$sensor_user" -b external -r /tmp_discovery/sensor -c /etc/config/sensor/sensor-rpi5.conf
 boot_step sensor-ready waitfor /dev/sensor 15

@@ -152,18 +152,20 @@ ls -l /var/score-vision/render/latest.ppm
 - Camera should report UID/GID `21001:21001`, enumerate formats, resolutions and rates for the available IMX708 units, and attempt 640 × 480 NV12 at 30 FPS if advertised. Otherwise it measures the configured CTI default of 2304 × 1296 NV12 at 30 FPS. Record the actual rate, first and last sensor timestamps in microseconds, Y and UV strides, UV offset, minimum image span, reported drops and cadence gap estimate. The image span is derived from the descriptor through the last UV pixel. Check that the viewfinder produces frames again after stop, close and reopen.
 - Reconnect Ethernet, check `ifconfig cgem0`, and confirm that PPM overlays continue. Verify DataRouter on a cold boot with DHCP or start it manually after a late link as described above.
 
-If `pci-start` fails before `/dev/pci` appears, capture the policy events during a board-start retry from serial. Check that the PCI endpoint and RP1 ready marker are absent before retrying.
+If `pci-start` fails, capture the PCI log and policy events during a board-start retry from serial. Status 164 is the SDP 8.0.5 server's `PCI_ERR_NO_MODULE`, which can also follow a failure during the hardware module's initialization. Check that the PCI endpoint and RP1 ready marker are absent before retrying. Reboot before retrying if the PCI log shows `PCI_ERR_SERVER_ID_IN_USE` after a crash. [QNX PCI logging](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.pci_server/topic/envars.html) · [QNX security monitor](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/secpolmonitor.html)
 
 ```sh
+ls -l /etc/system/config/pci/pci_server.cfg /lib/dll/pci/pci_hw-bcm2712-rpi5.so*
 if [ ! -e /dev/pci ] && [ ! -e /var/run/rp1-msix.ready ]; then
     timeout 30 secpolmonitor -apnv > /tmp/rpi5-board-policy.log 2>&1 &
     monitor=$!
     sleep 1
-    /proc/boot/start-board.sh
+    PCI_BASE_VERBOSITY=4 /proc/boot/start-board.sh
     wait "$monitor" || :
     cat /tmp/rpi5-board-policy.log
 fi
-slog2info | grep -Ei 'pci-server|msix|drm|screen|sensor' | tail -n 120
+slog2info > /tmp/rpi5-board-slog.log
+grep -Ei 'pci[-_]server|msix|drm|screen|sensor' /tmp/rpi5-board-slog.log | tail -n 120
 ```
 
 Once board startup completes, use these commands to capture policy and driver diagnostics during the unprivileged probes.

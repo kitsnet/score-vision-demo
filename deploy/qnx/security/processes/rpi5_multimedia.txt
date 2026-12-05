@@ -1,18 +1,22 @@
 # CTI camera I2C controllers. Each driver owns its own register page and IRQ.
-allow rpi5_i2c4_t self:ability {
+derive_type rpi5_i2c4_t run rpi5_i2c4_run_t;
+derive_type rpi5_i2c6_t run rpi5_i2c6_run_t;
+allow rpi5_i2c4_t self:ability settypeid:rpi5_i2c4_run_t;
+allow rpi5_i2c6_t self:ability settypeid:rpi5_i2c6_run_t;
+allow rpi5_i2c4_process self:ability {
     io:0
     public_channel
     interrupt:171
     mem_phys:0x1f00080000-0x1f00080fff
 };
-allow rpi5_i2c6_t self:ability {
+allow rpi5_i2c6_process self:ability {
     io:0
     public_channel
     interrupt:173
     mem_phys:0x1f00088000-0x1f00088fff
 };
-allow_attach rpi5_i2c4_t /dev/i2c4;
-allow_attach rpi5_i2c6_t /dev/i2c6;
+allow_attach rpi5_i2c4_process /dev/i2c4 rpi5_i2c4_run_t;
+allow_attach rpi5_i2c6_process /dev/i2c6 rpi5_i2c6_run_t;
 
 # DRM maps display, V3D, firmware and IOMMU registers during bring-up. The
 # drop_privileges command transitions the server, retaining allocation abilities.
@@ -23,6 +27,7 @@ allow rpi5_drm_init_t self:ability {
     io:0-1
     rlimit:5
     rsrcdbmgr
+    settypeid:rpi5_drm_t
     mem_phys:0x1000000000-0x1000005fff,0x1000010000-0x1000010fff,0x1002000000-0x1002031fff,0x107c010000-0x107c01ffff,0x107c410000-0x107c411fff,0x107c500000-0x107c502fff,0x107c580000-0x107c599fff,0x107c700000-0x107c720fff,0x107d200000-0x107d200fff,0x107d508000-0x107d508fff,0x107d510000-0x107d511fff
 };
 allow rpi5_drm_process self:ability {
@@ -31,6 +36,10 @@ allow rpi5_drm_process self:ability {
     mem_special
     mem_lock
     priority
+};
+allow rpi5_drm_t self:ability {
+    nonroot
+    mem_peer:520
 };
 allow_attach rpi5_drm_init_t /sys rpi5_drm_t;
 allow_attach rpi5_drm_process {
@@ -47,6 +56,7 @@ allow rpi5_screen_init_t self:ability {
     io:0
     rlimit:5
     rsrcdbmgr
+    settypeid:rpi5_screen_t
 };
 allow rpi5_screen_process self:ability {
     nonroot
@@ -54,19 +64,28 @@ allow rpi5_screen_process self:ability {
     mem_special
     mem_lock
     priority
+    getid
 };
 allow_attach rpi5_screen_process {
     /dev/screen
     /dev/screen/...
 } rpi5_screen_t;
-allow vision_viewer_t rpi5_screen_t:channel connect;
+allow vision_viewer_t {
+    rpi5_screen_t
+    rpi5_drm_t
+}:channel connect;
 
 # Sensor Framework performs CSI and PiSP work in the service. Permission is
 # retained here because capture opens and closes hardware at runtime.
 derive_type rpi5_sensor_init_t run rpi5_sensor_t;
+allow rpi5_sensor_init_t self:ability {
+    io:0
+    settypeid:rpi5_sensor_t
+};
 allow rpi5_sensor_process {
-    rpi5_i2c4_t
-    rpi5_i2c6_t
+    rpi5_i2c4_run_t
+    rpi5_i2c6_run_t
+    rpi5_drm_t
     rpi5_screen_t
 }:channel connect;
 allow rpi5_sensor_process self:ability {
@@ -82,4 +101,8 @@ allow_attach rpi5_sensor_process {
     /dev/sensor
     /dev/sensor/...
 } rpi5_sensor_t;
-allow vision_camera_t rpi5_sensor_t:channel connect;
+allow vision_camera_t {
+    rpi5_sensor_t
+    rpi5_screen_t
+    rpi5_drm_t
+}:channel connect;

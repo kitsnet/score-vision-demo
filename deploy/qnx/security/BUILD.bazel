@@ -8,6 +8,10 @@ _COMPILER = _SDP + ":host/linux/x86_64/usr/bin/secpolcompile"
 
 _LICENSE_LIBRARY = _SDP + ":host/linux/x86_64/usr/lib/liblicense.so.1"
 
+_IDENTITIES = "//deploy/lifecycle:identities.json"
+
+_RPI5_CREDENTIALS = "processes/rpi5_credentials.txt.in"
+
 _POLICY_SOURCES = [
     "types.txt",
     "platform.txt",
@@ -39,9 +43,15 @@ py_binary(
 
 genrule(
     name = "roles",
-    srcs = ["//deploy/lifecycle:identities.json"],
+    srcs = [_IDENTITIES] + select({
+        ":qnx_aarch64": [_RPI5_CREDENTIALS],
+        "//conditions:default": [],
+    }),
     outs = ["roles.txt"],
-    cmd = "$(execpath :generate_roles) $< $@",
+    cmd = "$(execpath :generate_roles) $(location " + _IDENTITIES + ") $@" + select({
+        ":qnx_aarch64": " --rpi5-credentials $(location " + _RPI5_CREDENTIALS + ")",
+        "//conditions:default": "",
+    }),
     tools = [":generate_roles"],
 )
 

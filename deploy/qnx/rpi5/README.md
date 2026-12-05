@@ -152,7 +152,21 @@ ls -l /var/score-vision/render/latest.ppm
 - Camera should report UID/GID `21001:21001`, enumerate formats, resolutions and rates for the available IMX708 units, and attempt 640 × 480 NV12 at 30 FPS if advertised. Otherwise it measures the configured CTI default of 2304 × 1296 NV12 at 30 FPS. Record the actual rate, first and last sensor timestamps in microseconds, Y and UV strides, UV offset, minimum image span, reported drops and cadence gap estimate. The image span is derived from the descriptor through the last UV pixel. Check that the viewfinder produces frames again after stop, close and reopen.
 - Reconnect Ethernet, check `ifconfig cgem0`, and confirm that PPM overlays continue. Verify DataRouter on a cold boot with DHCP or start it manually after a late link as described above.
 
-If a probe fails, report the first failed boot step and capture policy and driver diagnostics from serial. These commands exercise the unprivileged probe paths on the enforced image.
+If `pci-start` fails before `/dev/pci` appears, capture the policy events during a board-start retry from serial. Check that the PCI endpoint and RP1 ready marker are absent before retrying.
+
+```sh
+if [ ! -e /dev/pci ] && [ ! -e /var/run/rp1-msix.ready ]; then
+    timeout 30 secpolmonitor -apnv > /tmp/rpi5-board-policy.log 2>&1 &
+    monitor=$!
+    sleep 1
+    /proc/boot/start-board.sh
+    wait "$monitor" || :
+    cat /tmp/rpi5-board-policy.log
+fi
+slog2info | grep -Ei 'pci-server|msix|drm|screen|sensor' | tail -n 120
+```
+
+Once board startup completes, use these commands to capture policy and driver diagnostics during the unprivileged probes.
 
 ```sh
 timeout 90 secpolmonitor -apnv > /tmp/rpi5-multimedia-policy.log 2>&1 &

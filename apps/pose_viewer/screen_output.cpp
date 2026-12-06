@@ -136,6 +136,7 @@ struct ScreenOutput::Presentation
             screen_set_window_property_iv(window, SCREEN_PROPERTY_FORMAT, &pixel_format) != 0 ||
             screen_set_window_property_iv(window, SCREEN_PROPERTY_VISIBLE, &hidden) != 0 ||
             screen_set_window_property_iv(window, SCREEN_PROPERTY_BUFFER_SIZE, buffer_size) != 0 ||
+            screen_set_window_property_iv(window, SCREEN_PROPERTY_SOURCE_SIZE, buffer_size) != 0 ||
             !fit_window(window, display, image) || screen_create_window_buffers(window, 3) != 0)
             return false;
         buffer_width = image.width;

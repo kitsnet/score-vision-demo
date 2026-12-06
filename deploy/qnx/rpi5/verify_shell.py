@@ -248,6 +248,11 @@ def audit(root, entries, review, sdk_host, sdk_target, multimedia, policy_collec
                 "/etc/config/sensor/sensor-rpi5.conf",
             )
         )
+        managed_libraries = {
+            "/opt/score-vision/lifecycle/bin/camera_provider": "libcamapi.so.1",
+            "/opt/score-vision/lifecycle/bin/pose_viewer": "libscreen.so.1",
+        }
+        runtime.update(managed_libraries)
         report.append("Multimedia files and AArch64 ELF dependencies")
         for path in sorted(runtime):
             image_file(path)
@@ -256,7 +261,10 @@ def audit(root, entries, review, sdk_host, sdk_target, multimedia, policy_collec
                 elf = run(readelf, "-h", "-d", image_file(path))
                 if not re.search(r"Machine:\s+AArch64", elf):
                     errors.append(f"{path}: expected an AArch64 ELF")
-                for library in re.findall(r"NEEDED.*\[(.*?)\]", elf):
+                needed = re.findall(r"NEEDED.*\[(.*?)\]", elf)
+                if path in managed_libraries and managed_libraries[path] not in needed:
+                    errors.append(f"{path}: expected link to {managed_libraries[path]}")
+                for library in needed:
                     if not any(resolve(posixpath.join(directory, library)) in files for directory in library_dirs):
                         errors.append(f"{path}: missing runtime library {library}")
 

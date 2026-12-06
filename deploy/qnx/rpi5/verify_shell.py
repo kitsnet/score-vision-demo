@@ -8,6 +8,7 @@ import os
 import posixpath
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
@@ -48,7 +49,29 @@ def build_id(readelf, file):
     return match[1]
 
 
-def audit(root, entries, review, sdk_host, sdk_target):
+def check_bootstrap_signature(file):
+    data = file.read_bytes()
+    if len(data) < 64 or data[:6] != b"\x7fELF\x02\x01":
+        raise ValueError(f"{file}: expected a little-endian ELF64 bootstrap")
+    entry, table_offset = struct.unpack_from("<QQ", data, 24)
+    entry_size, count = struct.unpack_from("<HH", data, 54)
+    program_header = struct.Struct("<IIQQQQQQ")
+    if entry_size != program_header.size or table_offset + count * entry_size > len(data):
+        raise ValueError(f"{file}: invalid bootstrap program header table")
+
+    # The AArch64 BSP reads its 16-byte ifs_bootstrap_head before e_entry.
+    signature_address = entry - 16
+    for index in range(count):
+        kind, _, offset, vaddr, _, size, _, _ = program_header.unpack_from(data, table_offset + index * entry_size)
+        relative = signature_address - vaddr
+        if kind == 1 and 0 <= relative <= size - 16:  # PT_LOAD
+            signature_offset = offset + relative
+            if data[signature_offset : signature_offset + 4] == b"DHSB":
+                return
+    raise ValueError(f"{file}: missing bootstrap signature before the ELF entry point")
+
+
+def audit(root, entries, review, sdk_host, sdk_target, multimedia, policy_collection):
     errors = []
     report = []
 
@@ -80,6 +103,20 @@ def audit(root, entries, review, sdk_host, sdk_target):
     scripts.update(path for path in files if path.startswith("/sbin/dhcpcd-hooks/"))
     scripts.update(files & {"/etc/dhcpcd.enter-hook", "/etc/dhcpcd.exit-hook"})
     reviewed = review["scripts"]
+    collection_files = {
+        "/proc/boot/secpolgenerate",
+        "/proc/boot/secpol-collection.bin",
+        "/proc/boot/libsecpol-gen.so.1",
+        "/lib/dll/secpol-preload.so",
+        "/etc/secpolgenerate-rpi5.cfg",
+    }
+    if policy_collection:
+        reviewed = reviewed | review["policy_collection_scripts"]
+        for path in sorted(collection_files - files):
+            errors.append(f"{path}: missing policy collection input")
+    else:
+        for path in sorted(collection_files & entries.keys()):
+            errors.append(f"{path}: policy collection input in an enforced image")
     for path in sorted(scripts - reviewed.keys() - {review["settings"]}):
         errors.append(f"{path}: shell input needs a dependency review")
 
@@ -87,6 +124,9 @@ def audit(root, entries, review, sdk_host, sdk_target):
         if path not in files:
             raise ValueError(f"{path}: missing regular file in image")
         return root / path.lstrip("/")
+
+    check_bootstrap_signature(image_file("/proc/boot/procnto-smp-instr"))
+    report.append("procnto-smp-instr bootstrap signature verified at the ELF entry point")
 
     settings = image_file(review["settings"])
     for line in settings.read_text().splitlines():
@@ -141,6 +181,8 @@ def audit(root, entries, review, sdk_host, sdk_target):
         report.append(f"  {command} -> {installed}" + (f" -> {target}" if installed != target else ""))
 
     for script, contract in reviewed.items():
+        if contract.get("optional") and script not in files:
+            continue
         file = image_file(script)
         if hashlib.sha256(file.read_bytes()).hexdigest() != contract["sha256"]:
             errors.append(f"{script}: content changed; review its commands and update shell-dependencies.json")
@@ -187,6 +229,37 @@ def audit(root, entries, review, sdk_host, sdk_target):
         if path in review["inactive_dhcp_paths"] or path.startswith(("/etc/init.d/", "/etc/rc.d/")):
             errors.append(f"{path}: new dhcpcd init integration needs a dependency review")
 
+    if multimedia:
+        (library_paths,) = set(re.findall(rb"(?:^|\x00)LD_LIBRARY_PATH=([^\x00]+)\x00", boot))
+        library_dirs = library_paths.decode("ascii").split(":")
+        runtime = {
+            path.removeprefix("runtime")
+            for package in multimedia["packages"]
+            for path in package["files"].values()
+            if path.startswith("runtime/")
+        }
+        runtime.update(
+            (
+                "/usr/bin/rpi5_screen_probe",
+                "/usr/bin/rpi5_camera_probe",
+                "/usr/bin/rpi5-probe",
+                "/proc/boot/start-multimedia.sh",
+                "/sbin/i2c-dwc-rpi5",
+                "/etc/config/sensor/sensor-rpi5.conf",
+            )
+        )
+        report.append("Multimedia files and AArch64 ELF dependencies")
+        for path in sorted(runtime):
+            image_file(path)
+            report.append(f"  {path}")
+            if path in executables and path not in scripts:
+                elf = run(readelf, "-h", "-d", image_file(path))
+                if not re.search(r"Machine:\s+AArch64", elf):
+                    errors.append(f"{path}: expected an AArch64 ELF")
+                for library in re.findall(r"NEEDED.*\[(.*?)\]", elf):
+                    if not any(resolve(posixpath.join(directory, library)) in files for directory in library_dirs):
+                        errors.append(f"{path}: missing runtime library {library}")
+
     if errors:
         raise ValueError("\n".join(sorted(errors)))
     return "\n".join(report) + "\n"
@@ -198,6 +271,8 @@ def main():
     parser.add_argument("review", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("report", type=Path)
+    parser.add_argument("--multimedia-inventory", type=Path)
+    parser.add_argument("--policy-collection", action="store_true")
     args = parser.parse_args()
     sdk_host = Path(os.environ["QNX_HOST"])
     sdk_target = Path(os.environ["QNX_TARGET"])
@@ -210,7 +285,16 @@ def main():
             run(sdk_host / "usr/bin/dumpifs", "-V", inventory, "-x", "-r", "-d", root, args.image)
             with inventory.open() as file:
                 entries = {"/" + posixpath.join(row[0], row[1]): row for row in csv.reader(file)}
-            report = audit(root, entries, json.loads(args.review.read_text()), sdk_host, sdk_target)
+            multimedia = json.loads(args.multimedia_inventory.read_text()) if args.multimedia_inventory else None
+            report = audit(
+                root,
+                entries,
+                json.loads(args.review.read_text()),
+                sdk_host,
+                sdk_target,
+                multimedia,
+                args.policy_collection,
+            )
         args.report.write_text(report)
         shutil.copy(args.image, args.output)
     except ValueError as error:

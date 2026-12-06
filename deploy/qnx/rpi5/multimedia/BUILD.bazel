@@ -1,0 +1,42 @@
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
+
+exports_files([
+    "bundle.BUILD",
+    "packages.json",
+])
+
+exports_files(
+    ["runtime.build"],
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+)
+
+pkg_files(
+    name = "boot_script",
+    srcs = ["start-multimedia.sh"],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/proc/boot",
+    strip_prefix = strip_prefix.files_only(),
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+)
+
+pkg_files(
+    name = "probes",
+    srcs = [
+        "rpi5-probe",
+        "//apps/rpi5_camera_probe",
+        "//apps/rpi5_screen_probe",
+    ],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/usr/bin",
+    strip_prefix = strip_prefix.files_only(),
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+)
+
+pkg_files(
+    name = "camera_config",
+    srcs = ["sensor-rpi5.conf"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/etc/config/sensor",
+    strip_prefix = strip_prefix.files_only(),
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+)

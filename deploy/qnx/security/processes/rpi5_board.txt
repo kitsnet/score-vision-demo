@@ -1,0 +1,40 @@
+# The PCI server enumerates the three BCM2712 controllers and their outbound
+# windows. Clients connect to it for PCI configuration through its resource manager.
+# SDP 8.0.5 also maps the first physical page read-only and locks that mapping
+# before it queries the contiguous length to determine the system page size.
+# The BCM2712 hardware module maps the PCIe reset controller at 0x1001504318.
+# The MSI-X capability module maps its vector and pending-bit tables into
+# the root RP1 client's address space during capability enable.
+allow rpi5_pci_t self:ability {
+    public_channel
+    rsrcdbmgr
+    io:0-1
+    mem_lock
+    mem_peer:0
+    mem_phys:0-0xfff,0x1000100000-0x1000150fff,0x1001504000-0x1001504fff,0x1400000000-0x1fffffffff
+};
+allow_attach rpi5_pci_t {
+    /dev/pci
+    all+:/dev/pci/...
+};
+allow vision_development_t rpi5_pci_t:channel connect;
+allow rpi5_rp1_t rpi5_pci_t:channel connect;
+
+# The PCI client maps both BCM2712 PCIe register blocks while looking up RP1.
+# The MSI-X utility also maps RP1 MSI-X, BCM2712 MIP and GICD.
+allow rpi5_rp1_t self:ability {
+    rsrcdbmgr
+    mem_phys:0x1000110000-0x1000119fff,0x1000120000-0x1000129fff,0x1000130000-0x1000130fff,0x107fff9000-0x107fff9fff,0x1f00108000-0x1f0010bfff
+};
+allow rpi5_gpio_t self:ability mem_phys:0x1f000d0000-0x1f000fbfff;
+
+# RP1 clock and PWM1 for the active cooler.
+allow rpi5_fan_t self:ability {
+    io:0
+    public_channel
+    mem_phys:0x1f00018000-0x1f00018fff,0x1f0009c000-0x1f0009cfff
+};
+allow_attach rpi5_fan_t {
+    /dev/fan
+    /dev/name/local/fan
+};

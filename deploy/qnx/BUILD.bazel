@@ -90,7 +90,6 @@ pkg_files(
         "common/startup.sh",
         "common/vision-control",
         ":bounded_log",
-        "//deploy/qnx/security:policy_exec",
     ],
     attributes = pkg_attributes(mode = "0555"),
     prefix = "/opt/score-vision/lifecycle/bin",
@@ -113,7 +112,7 @@ qnx_ifs(
 )
 
 pkg_filegroup(
-    name = "autonomous_payload",
+    name = "shared_payload",
     srcs = [
         ":runtime_identities",
         ":startup",
@@ -123,5 +122,24 @@ pkg_filegroup(
         "//deploy/lifecycle:qnx_manifests",
         "//deploy/qnx/security:image_policy",
     ],
+)
+
+pkg_filegroup(
+    name = "autonomous_payload",
+    srcs = [
+        ":shared_payload",
+        "//deploy/qnx/security:enforced_startup",
+    ],
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+)
+
+pkg_filegroup(
+    name = "policy_collection_payload",
+    srcs = [
+        ":shared_payload",
+        "//deploy/qnx/security:collection_baseline",
+        "//deploy/qnx/security:collection_startup",
+    ],
+    tags = ["manual"],
     visibility = ["//deploy/qnx/rpi5:__pkg__"],
 )

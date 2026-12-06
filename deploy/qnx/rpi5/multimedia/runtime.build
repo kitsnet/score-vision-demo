@@ -1,0 +1,15 @@
+[uid=0 gid=0]
+/lib/libhiddi.so.1=libhiddi.so.1
+[type=link] /lib/libhiddi.so=libhiddi.so.1
+[type=link] /lib/libmemobj.so=libmemobj.so.1
+[type=link] /lib/libscrmem.so=libscrmem.so.1
+[type=link] /usr/lib/libscreen.so=libscreen.so.1
+[type=link] /usr/lib/libdrm.so=libdrm.so.2
+[type=link] /usr/lib/libgbm.so=libgbm.so.1
+[type=link] /usr/lib/libWFD.so=libWFD.so.1
+[type=link] /usr/lib/libwfdcfg.so.0=libwfdcfg-rpi5.so
+[type=link] /usr/lib/libcamapi.so=libcamapi.so.1
+[type=link] /usr/lib/libcamapi_video.so=libcamapi_video.so.1
+[type=link] /usr/lib/libsensor_platform_broadcom_rpi5.so=libsensor_platform_broadcom_rpi5.so.1
+[type=link] /usr/lib/libimx708_external_camera.so=libimx708_external_camera.so.1
+[type=link] /usr/lib/libipc_server_camera.so=libipc_server_camera.so.1

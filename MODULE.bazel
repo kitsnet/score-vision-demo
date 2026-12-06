@@ -96,7 +96,10 @@ imagefs.toolchain(
 use_repo(imagefs, "score_qnx_aarch64_ifs_toolchain", "score_qnx_x86_64_ifs_toolchain")
 
 rpi5 = use_extension("//deploy/qnx/rpi5:dependencies.bzl", "rpi5", dev_dependency = True)
-use_repo(rpi5, "qnx_rpi5_bsp", "qnx_rpi5_pci")
+use_repo(rpi5, "qnx_rpi5_bsp", "qnx_rpi5_msix_patch", "qnx_rpi5_pci")
+
+multimedia = use_extension("//deploy/qnx/rpi5:dependencies.bzl", "multimedia", dev_dependency = True)
+use_repo(multimedia, "qnx_rpi5_multimedia")
 
 # Match reference_integration's known_good.json and expose its QNX test image inputs.
 git_override(

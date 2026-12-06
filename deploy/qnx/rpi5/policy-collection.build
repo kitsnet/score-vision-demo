@@ -1,0 +1,15 @@
+# These files are packaged only by the explicit policy collection targets.
+secpolgenerate
+[-autolink] /proc/boot/libsecpol-gen.so.1=libsecpol-gen.so.1
+/lib/dll/secpol-preload.so=secpol-preload.so
+
+[perms=0444] /etc/secpolgenerate-rpi5.cfg = {
+option restricted
+# Preserve the reviewed credentials and type transitions during collection.
+type rpi5_drm_init_t unrestricted keep:setuid,setgid,spawn_setuid,spawn_setgid,settypeid,mac_policy
+type rpi5_drm_t unrestricted keep:setuid,setgid,spawn_setuid,spawn_setgid,settypeid,mac_policy
+type rpi5_screen_init_t unrestricted keep:setuid,setgid,spawn_setuid,spawn_setgid,settypeid,mac_policy
+type rpi5_screen_t unrestricted keep:setuid,setgid,spawn_setuid,spawn_setgid,settypeid,mac_policy
+type rpi5_sensor_init_t unrestricted keep:setuid,setgid,spawn_setuid,spawn_setgid,settypeid,mac_policy
+type rpi5_sensor_t unrestricted keep:setuid,setgid,spawn_setuid,spawn_setgid,settypeid,mac_policy
+}

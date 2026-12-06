@@ -19,3 +19,24 @@ type vision_datarouter_t;
 type vision_logging_channel_t;
 
 ability network/jailroot;
+
+type rpi5_pci_t;
+type rpi5_rp1_t;
+type rpi5_gpio_t;
+type rpi5_fan_t;
+
+attribute rpi5_i2c4_process;
+type rpi5_i2c4_t, rpi5_i2c4_process;
+type rpi5_i2c4_run_t, rpi5_i2c4_process;
+attribute rpi5_i2c6_process;
+type rpi5_i2c6_t, rpi5_i2c6_process;
+type rpi5_i2c6_run_t, rpi5_i2c6_process;
+attribute rpi5_drm_process;
+type rpi5_drm_init_t, rpi5_drm_process;
+type rpi5_drm_t, rpi5_drm_process;
+attribute rpi5_screen_process;
+type rpi5_screen_init_t, rpi5_screen_process;
+type rpi5_screen_t, rpi5_screen_process;
+attribute rpi5_sensor_process;
+type rpi5_sensor_init_t, rpi5_sensor_process;
+type rpi5_sensor_t, rpi5_sensor_process;

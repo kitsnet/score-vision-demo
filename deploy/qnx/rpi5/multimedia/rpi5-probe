@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+/opt/score-vision/lifecycle/bin/policy_exec
+. /opt/score-vision/lifecycle/etc/identities.sh
+
+case "${1:-}" in
+    screen) exec on -T "$pose_viewer_type" -u "$pose_viewer_credentials" /usr/bin/rpi5_screen_probe ;;
+    camera) exec on -T "$camera_provider_type" -u "$camera_provider_credentials" /usr/bin/rpi5_camera_probe ;;
+    *) echo "usage: rpi5-probe screen|camera" >&2; exit 2 ;;
+esac

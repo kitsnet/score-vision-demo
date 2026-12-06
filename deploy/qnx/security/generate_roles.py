@@ -3,12 +3,14 @@
 import argparse
 import json
 from pathlib import Path
+from string import Template
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("identities", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--rpi5-credentials", type=Path)
     args = parser.parse_args()
     identities = json.loads(args.identities.read_text())
     managed = [identity for identity in identities.values() if identity["managed"]]
@@ -24,7 +26,17 @@ def main():
         f"    setgid:{gids}",
         "};",
     ]
-    args.output.write_text("\n".join(lines) + "\n")
+    text = "\n".join(lines) + "\n"
+    if args.rpi5_credentials:
+        camera = identities["camera_provider"]
+        viewer = identities["pose_viewer"]
+        text += "\n" + Template(args.rpi5_credentials.read_text()).substitute(
+            camera_uid=int(camera["uid"]),
+            camera_gid=int(camera["gid"]),
+            viewer_uid=int(viewer["uid"]),
+            viewer_gid=int(viewer["gid"]),
+        )
+    args.output.write_text(text)
 
 
 if __name__ == "__main__":

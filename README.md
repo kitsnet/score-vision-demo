@@ -26,6 +26,8 @@ bazel build --lockfile_mode=error --distdir=/path/to/qnx-distdir \
   --config=qnx-aarch64 --define=vision_logging=remote-diagnostic //deploy/qnx/rpi5:image
 ```
 
+For HDMI color bars and IMX708 capture diagnostics, build the [Pi 5 multimedia image](deploy/qnx/rpi5/README.md#multimedia-image-and-probes) with its separately staged QNX packages. The autonomous demo still runs synthetic NV12, dummy inference and PPM rendering.
+
 ## Run with Launch Manager on Linux
 
 The lifecycle demo starts in **FullVision** with synthetic NV12 video and dummy poses. The bundle contains Launch Manager, the three vision applications, the State Manager, and the compiled Run Target configuration. The preparation step creates role manifests for this session. Use an x86_64 Linux host with Python 3, a C++17 compiler and Bazelisk.

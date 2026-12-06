@@ -5,7 +5,7 @@ deployment=/opt/score-vision/lifecycle
 runtime=/var/score-vision
 . "$deployment/etc/identities.sh"
 
-if ! secpolpush || ! "$deployment/bin/policy_exec"; then
+if ! "$deployment/bin/activate-policy.sh" || ! "$deployment/bin/policy_exec"; then
     echo "VISION_BOOT security policy activation failed" >&2 || :
     exit 1
 fi

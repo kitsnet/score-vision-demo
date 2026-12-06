@@ -18,6 +18,16 @@ allow rpi5_i2c6_process self:ability {
 allow_attach rpi5_i2c4_process /dev/i2c4 rpi5_i2c4_run_t;
 allow_attach rpi5_i2c6_process /dev/i2c6 rpi5_i2c6_run_t;
 
+# The pinned QNX multimedia stack remaps allocated buffers by physical
+# address. Trust these services with the BCM2712 DRAM windows for the demo.
+# Match the BSP's low RAM window and both optional high RAM banks. The low
+# window also contains the boot FDT used by DRM. Peripheral windows have
+# their own grants below.
+allow { rpi5_drm_process rpi5_screen_process rpi5_sensor_process } self:ability {
+    nonroot
+    mem_phys:0x0-0xfbffffff,0x100000000-0x3ffffffff
+};
+
 # DRM maps display, V3D, firmware and IOMMU registers during bring-up. The
 # drop_privileges command transitions the server, retaining allocation abilities.
 derive_type rpi5_drm_init_t run rpi5_drm_t;
@@ -26,38 +36,45 @@ allow rpi5_drm_init_t self:ability {
     interrupt:32-47,65,119-120,129,133,142,271,274,279,281-282
     io:0-1
     rlimit:5
-    rsrcdbmgr
     settypeid:rpi5_drm_t
+    mem_peer:0
     mem_phys:0x1000000000-0x1000005fff,0x1000010000-0x1000010fff,0x1002000000-0x1002031fff,0x107c010000-0x107c01ffff,0x107c410000-0x107c411fff,0x107c500000-0x107c502fff,0x107c580000-0x107c599fff,0x107c700000-0x107c720fff,0x107d200000-0x107d200fff,0x107d508000-0x107d508fff,0x107d510000-0x107d511fff
 };
+# DRM creates and releases device numbers across its credential transition.
+# Peer mappings serve the root startup client and the display-service UID.
 allow rpi5_drm_process self:ability {
     nonroot
     public_channel
     mem_special
     mem_lock
     priority
-};
-allow rpi5_drm_t self:ability {
-    nonroot
+    rsrcdbmgr
     mem_peer:520
 };
-allow_attach rpi5_drm_init_t /sys rpi5_drm_t;
+# DRM creates an anonymous resource-manager channel for DMA-BUF descriptors
+# during initialization. It keeps its creator's type after drop_privileges.
+# Keep the named DRM channels under their creator's type too so the policy
+# compiler can authorize connections to both DRM process types.
+allow_attach rpi5_drm_init_t /sys;
 allow_attach rpi5_drm_process {
     /dev/dri/...
     /dev/drisnd/...
     /dev/udmabuf
     /dev/vcio
-} rpi5_drm_t;
+};
+allow { rpi5_screen_process rpi5_sensor_process vision_viewer_t vision_camera_t } {
+    rpi5_drm_init_t
+    rpi5_drm_t
+}:channel connect;
 
 derive_type rpi5_screen_init_t run rpi5_screen_t;
-allow rpi5_screen_process rpi5_drm_t:channel connect;
 allow rpi5_screen_init_t self:ability {
     confset:205
     io:0
     rlimit:5
-    rsrcdbmgr
     settypeid:rpi5_screen_t
 };
+# Screen accesses the resource database while running as the display user.
 allow rpi5_screen_process self:ability {
     nonroot
     public_channel
@@ -65,15 +82,13 @@ allow rpi5_screen_process self:ability {
     mem_lock
     priority
     getid
+    rsrcdbmgr
 };
 allow_attach rpi5_screen_process {
     /dev/screen
     /dev/screen/...
 } rpi5_screen_t;
-allow vision_viewer_t {
-    rpi5_screen_t
-    rpi5_drm_t
-}:channel connect;
+allow vision_viewer_t rpi5_screen_t:channel connect;
 
 # Sensor Framework performs CSI and PiSP work in the service. Permission is
 # retained here because capture opens and closes hardware at runtime.
@@ -85,7 +100,6 @@ allow rpi5_sensor_init_t self:ability {
 allow rpi5_sensor_process {
     rpi5_i2c4_run_t
     rpi5_i2c6_run_t
-    rpi5_drm_t
     rpi5_screen_t
 }:channel connect;
 allow rpi5_sensor_process self:ability {
@@ -104,5 +118,4 @@ allow_attach rpi5_sensor_process {
 allow vision_camera_t {
     rpi5_sensor_t
     rpi5_screen_t
-    rpi5_drm_t
 }:channel connect;

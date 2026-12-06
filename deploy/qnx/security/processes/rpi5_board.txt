@@ -3,11 +3,14 @@
 # SDP 8.0.5 also maps the first physical page read-only and locks that mapping
 # before it queries the contiguous length to determine the system page size.
 # The BCM2712 hardware module maps the PCIe reset controller at 0x1001504318.
+# The MSI-X capability module maps its vector and pending-bit tables into
+# the root RP1 client's address space during capability enable.
 allow rpi5_pci_t self:ability {
     public_channel
     rsrcdbmgr
     io:0-1
     mem_lock
+    mem_peer:0
     mem_phys:0-0xfff,0x1000100000-0x1000150fff,0x1001504000-0x1001504fff,0x1400000000-0x1fffffffff
 };
 allow_attach rpi5_pci_t {

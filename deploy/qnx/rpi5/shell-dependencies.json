@@ -14,6 +14,14 @@
     "/etc/arch-release",
     "/etc/slackware-version"
   ],
+  "policy_collection_scripts": {
+    "/opt/score-vision/lifecycle/bin/activate-policy.sh": {
+      "sha256": "d3ca3d3053e6377440238435abedd29b07f692db3be7d798d52f5a27e6a5e872",
+      "commands": "secpolgenerate waitfor ln secpolpush",
+      "builtins": ". echo set",
+      "sources": "/proc/boot/boot-steps.sh"
+    }
+  },
   "scripts": {
     "/proc/boot/startup-script": {
       "sha256": "2e067d5629c8527cb92709b4d302033fb1e05c938d80f14cec25efc19b755e90",
@@ -31,9 +39,9 @@
       "builtins": ": echo exit shift"
     },
     "/proc/boot/start-vision.sh": {
-      "sha256": "b21a40afaee270507fd983a6abbf09fbffb0c8a116e851525a0cbfa31868d37f",
+      "sha256": "81091815453e0672940b507c26fb56f45d3b4db3c76a9e18fc7b89425284e8ab",
       "commands": "waitfor slogger2 random fsevmgr devb-ram mkqnx6fs mount chmod mkdir mv rm /opt/score-vision/lifecycle/bin/startup.sh /proc/boot/start-board.sh",
-      "builtins": ". : [ echo read set test",
+      "builtins": ". : [ echo export read set test",
       "sources": "/proc/boot/boot-steps.sh"
     },
     "/proc/boot/network.sh": {
@@ -47,9 +55,14 @@
       "commands": "mkdir chown ssh-keygen on devc-pty /usr/sbin/sshd /usr/libexec/sshd-session /usr/libexec/sftp-server /bin/false /bin/sh",
       "builtins": ": [ echo exec exit set umask"
     },
+    "/opt/score-vision/lifecycle/bin/activate-policy.sh": {
+      "sha256": "a01ca9a7880f54aad6a6cd669fa1e164196db93f4dc1c05dbf14719abf7b98b1",
+      "commands": "secpolpush",
+      "builtins": "exec"
+    },
     "/opt/score-vision/lifecycle/bin/startup.sh": {
-      "sha256": "c5b904f5bd660f8ac5e35fa2f5f9f5c0daf875337a4abf2c862ef86437c4874e",
-      "commands": "secpolpush /opt/score-vision/lifecycle/bin/policy_exec mkdir chmod chown ln mv printf cat /opt/score-vision/lifecycle/bin/launch_manager /opt/score-vision/lifecycle/bin/bounded_log waitfor",
+      "sha256": "f1ad205755bb77a9b092b47793117d49c71d2dabeb3156c8ea674607d24f11b5",
+      "commands": "/opt/score-vision/lifecycle/bin/activate-policy.sh /opt/score-vision/lifecycle/bin/policy_exec mkdir chmod chown ln mv printf cat /opt/score-vision/lifecycle/bin/launch_manager /opt/score-vision/lifecycle/bin/bounded_log waitfor",
       "builtins": ". : [ cd echo exit export set ulimit umask wait",
       "sources": "/opt/score-vision/lifecycle/etc/identities.sh"
     },

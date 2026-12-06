@@ -38,7 +38,7 @@ sha256sum bazel-bin/deploy/qnx/rpi5/ifs-rpi5.{bin,raw}
 
 The manual **QNX AArch64 Build** job assembles both variants when it can stage the locked PCI archive. Its summary distinguishes an unavailable package from successful assembly, which records both image sizes and hashes. [CI dispatch](../../../CONTRIBUTING.md#optional-qnx-aarch64-build)
 
-Both image targets validate the packaged shell scripts with `dumpifs` before publishing the flashable files. The corresponding `.shell-audit.txt` reports list the resolved utilities for boot, Lifecycle, SSH, DataRouter, and the SDK's DHCP hook runner. The audit uses the packed binaries' build IDs and the pinned SDK symbol files to check QNX `sh` builtins and Toybox applets. It checks the boot and DHCP search paths separately. Update [the dependency review](shell-dependencies.json) when editing a packaged script. Review indirect calls and error branches, then record the SHA-256 of the script that will be installed. The generated identity settings are checked as literal assignments.
+The image targets inspect the packed `procnto` bootstrap and shell scripts with `dumpifs` before publishing flashable files. Each `mkifs` action links `procnto` in its own temporary file so concurrent builds can produce different layouts safely. The audit checks the bootstrap signature at the virtual address read by the BSP. The corresponding `.shell-audit.txt` reports list the resolved utilities for boot, Lifecycle, SSH, DataRouter, and the SDK's DHCP hook runner. The audit uses the packed binaries' build IDs and the pinned SDK symbol files to check QNX `sh` builtins and Toybox applets. It checks the boot and DHCP search paths separately. Update [the dependency review](shell-dependencies.json) when editing a packaged script. Review indirect calls and error branches, then record the SHA-256 of the script that will be installed. The generated identity settings are checked as literal assignments.
 
 ## Firmware boot files
 
@@ -112,7 +112,7 @@ For the full board regression, continue with the following checks after bring-up
 3. Check Ethernet link and IPv4, key-authenticated SSH and SFTP, rejection of root and password login, and the per-boot host key. Inspect policy events with `secpolmonitor` from serial. With the remote profile, capture DLTv1 and confirm the demo continues through link loss. Run a short capture with `tracelogger -n 1 -f /tmp/rpi5.kev` and inspect it with `traceprinter -f /tmp/rpi5.kev`. [QNX tracing commands](https://qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/t/tracelogger.html)
 4. Verify explicit RawVision and FullVision transitions and graceful Launch Manager shutdown from serial using the [deployment commands](../../../docs/deployment.md#inspect-and-control-the-guest).
 
-Previous synthetic-image bring-up verified autonomous rendering, writable QNX6, gigabit Ethernet, automatic DataRouter startup and DLT multicast reception. Overlays continued during a live unplug and after a cold boot without Ethernet. A live reconnect restored gigabit carrier, IPv4 and DLT multicast. Repeat those checks with the shared PCI and RP1 startup and collect the probe results below. Sustained cooling, SSH/SFTP, tracing, LoLa authorization, recovery and shutdown also need board checks. [Verification status](../../../docs/status.md)
+Previous synthetic-image bring-up verified autonomous rendering, writable QNX6, gigabit Ethernet, automatic DataRouter startup and DLT multicast reception. Overlays continued during a live unplug and after a cold boot without Ethernet. A live reconnect restored gigabit carrier, IPv4 and DLT multicast. Repeat those checks with the shared PCI and RP1 startup and collect the probe results below. Sustained cooling, SSH/SFTP, tracing, LoLa authorization and recovery also need board checks. [Verification status](../../../docs/status.md)
 
 ## Multimedia image and probes
 
@@ -180,4 +180,53 @@ cat /tmp/rpi5-multimedia-policy.log
 slog2info | grep -Ei 'drm|screen|sensor|imx708|pisp|csi|i2c|pci' | tail -n 120
 ```
 
-For a boot-only failure, capture from the first `VISION_BOOT` line and include the driver slog records. If further ability tracing is needed, start the monitor immediately after policy activation in a local diagnostic image. The physical board, HDMI display and Camera Module 3 are required for acceptance.
+For a boot-only failure, capture from the first `VISION_BOOT` line and include the driver slog records. Use the [selective policy-collection image](../../../docs/security.md#policy-development-for-hardware-and-services) when a service needs to complete its lifecycle before permissions can be reviewed. Use the enforced multimedia image, physical board, HDMI display and Camera Module 3 for acceptance.
+
+The physical Screen and IMX708 probes passed before shutdown and after reboot under immutable policy. The [verification status](../../../docs/status.md#raspberry-pi-5-screen-and-imx708-prerequisites) records the board results.
+
+### Multimedia shutdown and reboot
+
+After both probes exit, capture the running types and credentials. Expect `520:21003` for DRM and Screen, `521:21001` for Sensor Framework and `0:21001` for each camera I²C driver. Stop Launch Manager first, then stop the five platform services in reverse dependency order. The commands look up each PID on the current boot by its runtime type.
+
+```sh
+pidin -F '%a %48_ %n'
+pidin users
+
+stop_multimedia_type() {
+    process_list=$(pidin -F '%a %48_ %n') || return 1
+    service_pid=$(printf '%s\n' "$process_list" |
+        sed -n "s/^[[:space:]]*\\([1-9][0-9]*\\)[[:space:]][[:space:]]*$1[[:space:]].*/\\1/p")
+    case "$service_pid" in
+        ''|*[!0-9]*)
+            echo "Expected exactly one process of type $1"
+            return 1
+            ;;
+    esac
+
+    kill -TERM "$service_pid" || return 1
+    elapsed=0
+    while kill -0 "$service_pid" 2>/dev/null; do
+        if [ "$elapsed" -ge 15 ]; then
+            echo "$1 is still running at PID $service_pid"
+            return 1
+        fi
+        sleep 1
+        elapsed=$((elapsed + 1))
+    done
+    echo "$1 stopped"
+}
+
+runtime=/var/score-vision
+kill -TERM "$(cat "$runtime/launch_manager.pid")" &&
+    waitfor "$runtime/launch_manager.exit" 40 &&
+    cat "$runtime/launch_manager.exit" &&
+    [ "$(cat "$runtime/launch_manager.exit")" = 0 ] &&
+    stop_multimedia_type rpi5_sensor_t &&
+    stop_multimedia_type rpi5_i2c4_run_t &&
+    stop_multimedia_type rpi5_i2c6_run_t &&
+    stop_multimedia_type rpi5_screen_t &&
+    stop_multimedia_type rpi5_drm_t &&
+    pidin -F '%a %48_ %n'
+```
+
+Confirm that the five processes and their device endpoints disappeared. On a collection boot, save the [collector output](../../../docs/security.md#exercise-the-service-and-collect-evidence) before rebooting. Run `shutdown` from the root serial shell. Boot the same image, verify its policy mode, runtime types and service credentials, and rerun the [Screen and camera probes](#multimedia-image-and-probes). [QNX shutdown](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/shutdown.html)

@@ -12,6 +12,8 @@ _IDENTITIES = "//deploy/lifecycle:identities.json"
 
 _RPI5_CREDENTIALS = "processes/rpi5_credentials.txt.in"
 
+_RPI5_MULTIMEDIA_RULES = "processes/rpi5_multimedia.txt"
+
 _POLICY_SOURCES = [
     "types.txt",
     "platform.txt",
@@ -25,7 +27,7 @@ _POLICY_SOURCES = [
 
 _RPI5_POLICY_SOURCES = [
     "processes/rpi5_board.txt",
-    "processes/rpi5_multimedia.txt",
+    _RPI5_MULTIMEDIA_RULES,
 ]
 
 config_setting(
@@ -57,31 +59,37 @@ genrule(
 
 # Both target toolchains select the same multiarch SDP archive. The policy
 # compiler runs on the Linux execution host and takes no guest CPU argument.
+_POLICY_INPUTS = _POLICY_SOURCES + select({
+    ":qnx_aarch64": _RPI5_POLICY_SOURCES,
+    "//conditions:default": [],
+})
+
+_COMPILE_POLICY = """
+    compiler=$(execpath %s)
+    export QNX_HOST="$$(cd "$$(dirname "$$compiler")/../.." && pwd)"
+    export QNX_CONFIGURATION_EXCLUSIVE=/var/tmp/.qnx
+    export QNX_SHARED_LICENSE_FILE=/opt/score_qnx/license/licenses
+    "$$compiler" -o "$@" $(SRCS)
+""" % _COMPILER
+
+_POLICY_COMPILER_TOOLS = [
+    _COMPILER,
+    _LICENSE_LIBRARY,
+]
+
+_POLICY_EXEC_PLATFORM = [
+    "@platforms//cpu:x86_64",
+    "@platforms//os:linux",
+]
+
 genrule(
     name = "policy",
-    srcs = _POLICY_SOURCES + select({
-        ":qnx_aarch64": _RPI5_POLICY_SOURCES,
-        "//conditions:default": [],
-    }),
+    srcs = _POLICY_INPUTS,
     outs = ["secpol.bin"],
-    cmd = """
-        compiler=$(execpath %s)
-        export QNX_HOST="$$(cd "$$(dirname "$$compiler")/../.." && pwd)"
-        export QNX_CONFIGURATION_EXCLUSIVE=/var/tmp/.qnx
-        export QNX_SHARED_LICENSE_FILE=/opt/score_qnx/license/licenses
-        "$$compiler" -o "$@" $(SRCS)
-    """ % (
-        _COMPILER,
-    ),
-    exec_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    cmd = _COMPILE_POLICY,
+    exec_compatible_with = _POLICY_EXEC_PLATFORM,
     target_compatible_with = ["@platforms//os:qnx"],
-    tools = [
-        _COMPILER,
-        _LICENSE_LIBRARY,
-    ],
+    tools = _POLICY_COMPILER_TOOLS,
 )
 
 pkg_files(
@@ -93,10 +101,85 @@ pkg_files(
     visibility = ["//deploy/qnx:__pkg__"],
 )
 
+# secpolgenerate discards the Screen and Sensor channel labels for their
+# unrestricted types. Keep their paths in the baseline under the creator types.
+genrule(
+    name = "collection_multimedia_rules",
+    srcs = [_RPI5_MULTIMEDIA_RULES],
+    outs = ["collection_multimedia.txt"],
+    cmd = "sed -E '/^(allow_attach |})/s/ rpi5_(screen|sensor)_t;$$/;/' $< > $@",
+    tags = ["manual"],
+)
+
+genrule(
+    name = "collection_policy",
+    srcs = _POLICY_SOURCES + [
+        "processes/rpi5_board.txt",
+        ":collection_multimedia_rules",
+        "collection/channels.txt",
+    ],
+    outs = ["secpol-collection.bin"],
+    cmd = _COMPILE_POLICY,
+    exec_compatible_with = _POLICY_EXEC_PLATFORM,
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:qnx",
+    ],
+    tools = _POLICY_COMPILER_TOOLS,
+)
+
+pkg_files(
+    name = "collection_baseline",
+    srcs = [":collection_policy"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/proc/boot",
+    strip_prefix = strip_prefix.files_only(),
+    tags = ["manual"],
+    visibility = ["//deploy/qnx:__pkg__"],
+)
+
 cc_binary(
     name = "policy_exec",
     srcs = ["policy_exec.cpp"],
     linkopts = ["-lsecpol"],
     target_compatible_with = ["@platforms//os:qnx"],
+)
+
+pkg_files(
+    name = "enforced_startup",
+    srcs = [
+        "activate-policy.sh",
+        ":policy_exec",
+    ],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/opt/score-vision/lifecycle/bin",
+    strip_prefix = strip_prefix.files_only(),
+    visibility = ["//deploy/qnx:__pkg__"],
+)
+
+cc_binary(
+    name = "collection_policy_exec",
+    srcs = ["policy_exec.cpp"],
+    linkopts = ["-lsecpol"],
+    local_defines = ["VISION_POLICY_COLLECTION"],
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:qnx",
+    ],
+)
+
+pkg_files(
+    name = "collection_startup",
+    srcs = [
+        "collection/activate-policy.sh",
+        ":collection_policy_exec",
+    ],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/opt/score-vision/lifecycle/bin",
+    renames = {":collection_policy_exec": "policy_exec"},
+    strip_prefix = strip_prefix.files_only(),
+    tags = ["manual"],
     visibility = ["//deploy/qnx:__pkg__"],
 )

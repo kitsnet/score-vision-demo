@@ -1,12 +1,13 @@
 # BCM2712 boot parameters from the pinned QNX BSP. Firmware passes the FDT
 # in a register. U-Boot's go command passes it as an argument.
+# Let each mkifs invocation link procnto into its own temporary file.
 [-optional]
 [image=0x80000]
 [virtual=aarch64le,raw -compress] boot = {
     @STARTUP@ -v -u @FDT_INPUT@ -a -W 5000
     PATH=/proc/boot:/bin:/sbin:/usr/bin:/usr/sbin:/usr/libexec
     LD_LIBRARY_PATH=/proc/boot:/lib:/usr/lib:/lib/dll:/lib/dll/pci
-    [+keeplinked] procnto-smp-instr -v
+    procnto-smp-instr -v
 }
 
 [+script] startup-script = {

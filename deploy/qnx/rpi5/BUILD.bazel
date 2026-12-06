@@ -129,12 +129,11 @@ _IMAGE_INPUTS = [
     ":log_channels",
     ":pci_hardware_module",
     ":platform_executables",
-    "//deploy/qnx:autonomous_payload",
 ]
 
 rpi5_ifs(
     name = "image",
-    srcs = _IMAGE_INPUTS,
+    srcs = _IMAGE_INPUTS + ["//deploy/qnx:autonomous_payload"],
     out = "ifs-rpi5.bin",
     build_file = ":firmware.build",
     extra_build_files = ["system.build"],
@@ -145,7 +144,7 @@ rpi5_ifs(
 
 rpi5_ifs(
     name = "uboot_image",
-    srcs = _IMAGE_INPUTS,
+    srcs = _IMAGE_INPUTS + ["//deploy/qnx:autonomous_payload"],
     out = "ifs-rpi5.raw",
     build_file = ":uboot.build",
     extra_build_files = ["system.build"],
@@ -178,7 +177,7 @@ _MULTIMEDIA_BUILD_FILES = [
 
 rpi5_ifs(
     name = "multimedia_image",
-    srcs = _MULTIMEDIA_INPUTS,
+    srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:autonomous_payload"],
     out = "ifs-rpi5-multimedia.bin",
     build_file = ":firmware.build",
     extra_build_files = _MULTIMEDIA_BUILD_FILES,
@@ -190,11 +189,41 @@ rpi5_ifs(
 
 rpi5_ifs(
     name = "multimedia_uboot_image",
-    srcs = _MULTIMEDIA_INPUTS,
+    srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:autonomous_payload"],
     out = "ifs-rpi5-multimedia.raw",
     build_file = ":uboot.build",
     extra_build_files = _MULTIMEDIA_BUILD_FILES,
     multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
+    startup = ":startup-bcm2712-rpi5",
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+_POLICY_COLLECTION_INPUTS = _MULTIMEDIA_INPUTS + ["//deploy/qnx:policy_collection_payload"]
+
+_POLICY_COLLECTION_BUILD_FILES = _MULTIMEDIA_BUILD_FILES + ["policy-collection.build"]
+
+rpi5_ifs(
+    name = "multimedia_policy_collection_image",
+    srcs = _POLICY_COLLECTION_INPUTS,
+    out = "ifs-rpi5-multimedia-policy-collection.bin",
+    build_file = ":firmware.build",
+    extra_build_files = _POLICY_COLLECTION_BUILD_FILES,
+    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
+    policy_collection = True,
+    startup = ":startup-bcm2712-rpi5",
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+rpi5_ifs(
+    name = "multimedia_policy_collection_uboot_image",
+    srcs = _POLICY_COLLECTION_INPUTS,
+    out = "ifs-rpi5-multimedia-policy-collection.raw",
+    build_file = ":uboot.build",
+    extra_build_files = _POLICY_COLLECTION_BUILD_FILES,
+    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
+    policy_collection = True,
     startup = ":startup-bcm2712-rpi5",
     tags = ["manual"],
     target_compatible_with = _QNX_AARCH64,

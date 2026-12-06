@@ -71,6 +71,7 @@ struct Imx708::Capture
 
     camera_handle_t handle = CAMERA_HANDLE_INVALID;
     bool started = false;
+    unsigned failed_closes = 0;
     uint64_t next_attempt = 0;
     uint64_t last_published = 0, last_publish_drops = 0;
     MultimediaStats stats;
@@ -209,7 +210,11 @@ struct Imx708::Capture
         }
         if (handle != CAMERA_HANDLE_INVALID)
         {
-            if (!check(camera_close(handle), "close"))
+            const auto result = camera_close(handle);
+            // Sensor Framework can invalidate an open handle when it stops.
+            if (result == CAMERA_EBADF)
+                score::mw::log::LogInfo("DIAG") << "IMX708_HANDLE_INVALID";
+            else if (!check(result, "close"))
                 return false;
             handle = CAMERA_HANDLE_INVALID;
         }
@@ -242,7 +247,19 @@ struct Imx708::Capture
         if (now < next_attempt)
             return;
         next_attempt = now + 1'000'000'000;
-        if (close() && !open())
+        if (!close())
+        {
+            if (++failed_closes == 3)
+            {
+                // The vendor client may still own callbacks. Reclaim it with a
+                // process restart if repeated close attempts cannot free it.
+                score::mw::log::LogError("DIAG") << "IMX708_CLOSE_RESTART";
+                std::_Exit(EXIT_FAILURE);
+            }
+            return;
+        }
+        failed_closes = 0;
+        if (!open())
             close();
     }
 };

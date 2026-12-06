@@ -22,7 +22,22 @@ A maintainer booted the 8.0.5 image on a physical Raspberry Pi 5 and observed DL
 
 PR #17's enforced-policy Camera API transcript confirms that the IMX708 advertises 1536 × 864 NV12 at 30 FPS. The managed provider requests that mode and downsamples to packed 768 × 432 NV12. The portable downscaling test covers tight and padded Y and UV strides, a gap between the planes, separate U and V filtering, and invalid input layouts. The multimedia viewer uses the existing RGB renderer and QNX Screen. Both roles use the identities and policy established in PR #17.
 
-Physical evidence for the managed pipeline is pending. The acceptance run covers live video, color and aspect ratio, dummy overlays, advancing raw video through estimator recovery, camera replacement with the same viewer, operation without Ethernet, and orderly shutdown and reboot. Capture, publication, rendering, drop and CPU figures are pending that run. [Managed multimedia acceptance](../deploy/qnx/rpi5/README.md#managed-pipeline-acceptance)
+The physical Pi 5 booted the managed firmware IFS from `b66d50a` with SHA-256 `b136b15ef95001cc742ed5b21298c10a36f6d8cb742fedc0e89166749cd2e210`. Immutable policy `2605651840` was active. Ethernet reported no carrier and HDMI was disconnected. All four roles reached ready under their configured credentials before IMX708 started. Camera unit 2 negotiated 1536 × 864 NV12 at 30 FPS with 1,536-byte Y and UV strides and UV offset 1,327,104. The viewer matched camera frames and dummy poses through genuine LoLa shared memory. Screen reported a 1024 × 600 logical display and accepted 768 × 432 buffers.
+
+| Headless sample | Frames | Measured rate | Process CPU, percent of one core |
+| --- | ---: | ---: | ---: |
+| Camera callbacks and LoLa publications | 1,052 each in 35.014 s | 30.05 FPS each | 4.36% camera provider |
+| Viewer renders and Screen posts | 451 each in 35.039 s | 12.87 FPS each | 6.40% viewer |
+
+The seven steady-state intervals recorded zero invalid frames, inferred cadence gaps, driver or publication drops, timestamp fallbacks, Screen buffer contention or discarded submissions. Camera API timestamps passed the monotonic-domain and increasing-order checks throughout the sample.
+
+SIGKILL of the estimator produced 77 advancing raw renders through fallback. The original camera epoch and both video process IDs survived, and synchronized overlays resumed with a new estimator epoch. A separate camera-provider SIGKILL produced a new camera PID and epoch. The original viewer kept its subscription and rendered 102 overlays matched to the replacement stream in the captured recovery window. Suspending the estimator separately produced an Alive expiry and manager-initiated termination, followed by raw video and restored overlays.
+
+Stopping Sensor Framework for 12 seconds left the managed roles running. The viewer reported `CAMERA_OFFLINE` and stopped posting as frames expired. On the first image, Camera API returned `EBADF` when closing the disconnected handle and `EFAULT` on repeated close attempts. A manual replacement of the camera provider restored capture from the restarted Sensor Framework. The updated provider discards handles reported invalid and retries opening the camera. Three consecutive unexpected close failures exit the provider so Lifecycle can recover it. The updated firmware build passed the IFS audits, with SHA-256 `5dbe0c47d1cee8c99de4c6df1d1dee5b1dbe9e6b3ed22125d8f2202c226e9ce3`. The updated outage behavior still needs a board retest.
+
+Launch Manager exited with status zero on SIGTERM, and Sensor Framework, both camera I²C instances, Screen and DRM exited in reverse dependency order. The same firmware booted again under immutable policy `2605651840`. All four roles reached ready, new camera and estimator epochs appeared in matched overlays, and Screen resumed posting with Ethernet still disconnected.
+
+HDMI observation of live video, color reproduction, aspect ratio and dummy skeletons remains pending. [Managed multimedia acceptance](../deploy/qnx/rpi5/README.md#managed-pipeline-acceptance)
 
 ## Raspberry Pi 5 Screen and IMX708 prerequisites
 
@@ -397,7 +412,7 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 ## Open work
 
 - **Raspberry Pi 5 synthetic deployment.** Complete the physical checks for SSH, effective authorization, recovery, supervision and shutdown. [Board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification)
-- **Managed Raspberry Pi 5 multimedia acceptance.** Measure and verify live capture and presentation on the Pi under immutable policy.
+- **Managed Raspberry Pi 5 HDMI acceptance.** Visually confirm live video, color reproduction, aspect ratio and dummy overlays under the enforced policy.
 - **Inference.** Verify the full pipeline on the Pi. Measure latency, memory, and detection quality on footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.
 - **CI.** Verify reviewed fork dispatch and merge enforcement after the workflows reach `main` and the repository plan supports branch protection.

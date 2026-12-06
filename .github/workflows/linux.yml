@@ -90,7 +90,7 @@ jobs:
         if: needs.resolve.outputs.docs_only != 'true'
         run: >-
           bazel test --lockfile_mode=error --test_output=errors
-          //apps/pose_viewer:matcher_test //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test //:format.check
+          //apps/pose_viewer:matcher_test //apps/pose_viewer:screen_pixels_test //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test //:format.check
 
   matcher-and-format-external:
     name: >-

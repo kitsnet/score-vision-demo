@@ -21,6 +21,18 @@ cc_test(
     ],
 )
 
+cc_library(
+    name = "screen_pixels",
+    hdrs = ["screen_pixels.h"],
+)
+
+cc_test(
+    name = "screen_pixels_test",
+    size = "small",
+    srcs = ["screen_pixels_test.cpp"],
+    deps = [":screen_pixels"],
+)
+
 _SRCS = [
     "main.cpp",
     "ppm_output.h",
@@ -65,6 +77,7 @@ cc_binary(
     ],
     visibility = ["//deploy/lifecycle:__pkg__"],
     deps = _DEPS + [
+        ":screen_pixels",
         "//libs/application:multimedia_worker",
         "@qnx_rpi5_multimedia//:screen",
     ],

@@ -37,7 +37,7 @@ Stopping Sensor Framework for 12 seconds left the managed roles running. The vie
 
 Launch Manager exited with status zero on SIGTERM, and Sensor Framework, both camera I²C instances, Screen and DRM exited in reverse dependency order. The same firmware booted again under immutable policy `2605651840`. All four roles reached ready, new camera and estimator epochs appeared in matched overlays, and Screen resumed posting with Ethernet still disconnected.
 
-HDMI observation of live video, color reproduction, aspect ratio and dummy skeletons remains pending. [Managed multimedia acceptance](../deploy/qnx/rpi5/README.md#managed-pipeline-acceptance)
+On the next HDMI-connected boot, the maintainer saw live camera video and a moving green dummy skeleton, with red and blue reversed. Screen reported a fully visible 768 × 432 stream on a 1920 × 1080 display. The viewer now packs Screen's `RGBA8888` format as `0xAARRGGBB` using B, G, R, A byte order on the Pi. A portable test checks red, blue and the overlay color. The corrected firmware passed the IFS audit with SHA-256 `961b5a67afaa58a2a30296dc11976114e0549a5566c84471c22be8deb3f5ae3a`. Corrected HDMI colors and visual aspect ratio still need confirmation. [Qt's QNX buffer mapping](https://raw.githubusercontent.com/qt/qtbase/dev/src/plugins/platforms/qnx/qqnxbuffer.cpp) · [Packed pixel layout](https://doc.qt.io/qt-6/qimage.html#Format-enum) [Managed multimedia acceptance](../deploy/qnx/rpi5/README.md#managed-pipeline-acceptance)
 
 ## Raspberry Pi 5 Screen and IMX708 prerequisites
 

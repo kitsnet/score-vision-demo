@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "apps/pose_viewer/screen_output.h"
+#include "apps/pose_viewer/screen_pixels.h"
 #include "interfaces/types.h"
 #include "libs/application/multimedia_worker.h"
 #include <screen/screen.h>
@@ -75,17 +76,10 @@ bool paint(screen_buffer_t buffer, const Image& image)
         screen_get_buffer_property_pv(buffer, SCREEN_PROPERTY_POINTER, &pointer) != 0 || !pointer)
         return false;
     auto* pixels = static_cast<uint8_t*>(pointer);
-    const auto* rgb = image.rgb.data();
     for (int y = 0; y < size[1]; ++y)
     {
-        auto* pixel = pixels + static_cast<std::size_t>(y) * stride;
-        for (int x = 0; x < size[0]; ++x)
-        {
-            *pixel++ = *rgb++;
-            *pixel++ = *rgb++;
-            *pixel++ = *rgb++;
-            *pixel++ = 255;
-        }
+        const auto row = static_cast<std::size_t>(y);
+        pack_screen_rgba8888_row(image.rgb.data() + row * image.width * 3, pixels + row * stride, image.width);
     }
     return true;
 }

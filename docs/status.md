@@ -18,6 +18,12 @@ The AArch64 application, Lifecycle configuration, Logging and policy targets bui
 
 A maintainer booted the 8.0.5 image on a physical Raspberry Pi 5 and observed DLT output. The board reported `QNX localhost 8.0.0 2026/06/05-16:21:14EDT RaspberryPi5 aarch64le`. The build timestamp matches `procnto-smp-instr` in the pinned 8.0.5 microkernel package `2.6.0.00145T202606051700L`. Detailed 8.0.5 board checks remain for Ethernet link behavior, unplugged startup, SSH, tracing and recovery. [Board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification)
 
+## Managed Raspberry Pi 5 multimedia pipeline
+
+PR #17's enforced-policy Camera API transcript confirms that the IMX708 advertises 1536 × 864 NV12 at 30 FPS. The managed provider requests that mode and downsamples to packed 768 × 432 NV12. The portable downscaling test covers tight and padded Y and UV strides, a gap between the planes, separate U and V filtering, and invalid input layouts. The multimedia viewer uses the existing RGB renderer and QNX Screen. Both roles use the identities and policy established in PR #17.
+
+Physical evidence for the managed pipeline is pending. The acceptance run covers live video, color and aspect ratio, dummy overlays, advancing raw video through estimator recovery, camera replacement with the same viewer, operation without Ethernet, and orderly shutdown and reboot. Capture, publication, rendering, drop and CPU figures are pending that run. [Managed multimedia acceptance](../deploy/qnx/rpi5/README.md#managed-pipeline-acceptance)
+
 ## Raspberry Pi 5 Screen and IMX708 prerequisites
 
 The local SDP 8.0.5 AArch64 build assembled both firmware and U-Boot multimedia IFS variants, both synthetic-only variants, and the Logging build targets. The multimedia IFS audits checked the boot scripts, the packaged Screen and Camera API runtime, both AArch64 probe ELFs and their shared library dependencies. The multimedia images each occupy 71,328,256 bytes. The local SHA-256 values were `8a7500935a9be2879e40ef1b865850da993a0e4350a6cf8bdfd0848fc3069200` for firmware and `8e283d7447f43f97101cac66367d3431db284380f48b4df6f361aeb906f617dd` for U-Boot. [Pinned dependency inventory](../deploy/qnx/rpi5/multimedia/packages.json)
@@ -391,7 +397,7 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 ## Open work
 
 - **Raspberry Pi 5 synthetic deployment.** Complete the physical checks for SSH, effective authorization, recovery, supervision and shutdown. [Board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification)
-- **Raspberry Pi 5 physical capture and display.** Verify Camera Module 3 image layout, strides and capture timestamps, then add QNX Screen output.
+- **Managed Raspberry Pi 5 multimedia acceptance.** Measure and verify live capture and presentation on the Pi under immutable policy.
 - **Inference.** Verify the full pipeline on the Pi. Measure latency, memory, and detection quality on footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.
 - **CI.** Verify reviewed fork dispatch and merge enforcement after the workflows reach `main` and the repository plan supports branch protection.

@@ -21,3 +21,16 @@ cc_library(
         "//libs/synthetic_scene:__pkg__",
     ],
 )
+
+cc_library(
+    name = "multimedia_worker",
+    hdrs = ["multimedia_worker.h"],
+    visibility = [
+        "//apps/camera_provider:__pkg__",
+        "//apps/pose_viewer:__pkg__",
+    ],
+    deps = [
+        ":frame_time",
+        "@score_baselibs//score/mw/log",
+    ],
+)

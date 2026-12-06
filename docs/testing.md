@@ -23,7 +23,7 @@ The viewer's matcher test covers video frame validation, frame matching, freshne
 The manifest test checks the actual build-time JSON outputs, service and application IDs, and the randomized mode used by independent test runs.
 
 ```sh
-bazel test --lockfile_mode=error //apps/pose_viewer:matcher_test //deploy/lifecycle:manifest_test
+bazel test --lockfile_mode=error //apps/pose_viewer:matcher_test //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test
 ```
 
 ## Standalone LoLa recovery

@@ -114,9 +114,11 @@ For the full board regression, continue with the following checks after bring-up
 
 Previous synthetic-image bring-up verified autonomous rendering, writable QNX6, gigabit Ethernet, automatic DataRouter startup and DLT multicast reception. Overlays continued during a live unplug and after a cold boot without Ethernet. A live reconnect restored gigabit carrier, IPv4 and DLT multicast. Repeat those checks with the shared PCI and RP1 startup and collect the probe results below. Sustained cooling, SSH/SFTP, tracing, LoLa authorization and recovery also need board checks. [Verification status](../../../docs/status.md)
 
-## Multimedia image and probes
+<a id="multimedia-image-and-probes"></a>
 
-The multimedia targets add the QNX Screen and DRM stack, two BSP camera I²C instances, RP1 CSI and PiSP support, and Sensor Framework with the IMX708 driver and IPA. The two diagnostic programs run from serial under the existing viewer and camera identities. Lifecycle starts independently of the board peripherals, and the synthetic pipeline continues if the display or camera is absent. The manual AArch64 CI job still builds the synthetic images with the existing SDK and PCI inputs. [Dependency inventory and acquisition](../../../docs/qnx-sdp.md#stage-the-raspberry-pi-multimedia-bundle)
+## Managed multimedia image
+
+The multimedia targets add the QNX Screen and DRM stack, two BSP camera I²C instances, RP1 CSI and PiSP support, and Sensor Framework with the IMX708 driver and IPA. Launch Manager starts the IMX708 provider, dummy estimator, Screen viewer and State Manager independently of multimedia services and Ethernet. The manual hosted AArch64 job builds the synthetic images with the SDK and PCI inputs. Build the multimedia images locally with the separately staged packages. [Multimedia package inventory](../../../docs/qnx-sdp.md#stage-the-raspberry-pi-multimedia-bundle)
 
 Stage the shared SDK and PCI input as above, then add the separately packed multimedia bundle to the same distribution directory.
 
@@ -132,6 +134,30 @@ For firmware boot, follow [the boot file instructions](#firmware-boot-files) and
 ```sh
 cp bazel-bin/deploy/qnx/rpi5/ifs-rpi5-multimedia.bin "$boot_dir/ifs-rpi5.bin"
 ```
+
+### Managed pipeline acceptance
+
+With power disconnected, attach the Camera Module 3, a powered display on HDMI0 and the debug UART. Boot the enforced multimedia image with Ethernet unplugged. Capture serial from reset and record the commit, IFS SHA-256, boot method and active immutable policy ID.
+
+1. Confirm all four managed roles reach ready. Observe live moving video on HDMI with recognizable colors, correct proportions and dummy skeletons. The pose is deterministic, so it need only match a frame's identity.
+2. In the Lifecycle log, check `IMX708_STARTED` for 1536 × 864 at 30 FPS, `IMX708_LAYOUT` for the actual strides and offset, and `SCREEN_READY` for the physical display dimensions and 768 × 432 buffers. Capture steady-state throughput and CPU from several five-second intervals.
+3. From serial, SIGKILL the estimator PID from its latest `READY` record. Confirm raw video advances through RawVision and dummy overlays resume with a replacement estimator. The camera epoch and both video PIDs should stay the same.
+4. SIGKILL the camera PID. Leave the viewer running. Confirm the camera returns with a new PID and epoch, the original viewer resumes through its existing subscription, and the estimator returns in FullVision. For a sustained camera outage, stop Sensor Framework while the viewer runs and check that Screen hides the expired video. For a display outage, disconnect HDMI and confirm the application remains managed. After reconnect, check presentation where the pinned display service supports hotplug.
+5. Stop Launch Manager with SIGTERM and wait for status zero. Stop multimedia services in reverse dependency order, reboot the same image and confirm video, overlays and fresh producer epochs again. [Shutdown commands](#multimedia-shutdown-and-reboot)
+
+```sh
+tail -n 150 /var/score-vision/lifecycle.log | grep -E 'READY|IMX708_|SCREEN_|CAMERA_OFFLINE|RAW|OVERLAY'
+```
+
+Record `received`, `published`, `rendered` and `posted` divided by elapsed seconds. Record Camera API drops, inferred cadence gaps, invalid frames, latest-frame discards and publication drops separately. The Screen counters distinguish replaced frames, busy buffers and unavailable or stale submissions. Counts at different pipeline stages can describe the same frame. Divide `cpu_ms` by `elapsed_ms` and multiply by 100 for approximate camera or viewer utilization, expressed as a percentage of one core. Use `pidin times` snapshots for the estimator and platform services if measuring the whole deployment. `timestamp_fallback` counts camera timestamps that failed the monotonic-domain or ordering check.
+
+The multimedia binaries also support direct startup as their existing unprivileged roles. Set `VISION_CAMERA_BACKEND=imx708` with the camera manifest and `VISION_VIEWER_BACKEND=screen` with the viewer manifest. An optional viewer path such as `render/latest.ppm` enables atomic PPM alongside Screen. The generated multimedia configuration selects Screen alone. With the backend variables unset, the binaries retain the usual synthetic or replay input and PPM output.
+
+Future automated verification could capture the application window with `screen_read_window()` or use `screen_read_display()` from a separate privileged test observer to verify physical composition. The viewer uses an ordinary Screen application context. [QNX screenshot APIs](https://qnx.com/developers/docs/8.0/com.qnx.doc.screen/topic/manual/cscreen_screenshot.html)
+
+### Standalone hardware diagnostics
+
+PR #17 verified both probes under the enforced immutable policy. Use them for isolated driver diagnostics after stopping Launch Manager so that managed capture has released its exclusive handle and the viewer has released its window. [Probe evidence](../../../docs/status.md#raspberry-pi-5-screen-and-imx708-prerequisites)
 
 With power disconnected, attach a Pi Camera Module 3 (IMX708) using the Pi 5 22-pin to 15-pin cable. Attach a powered HDMI display to HDMI0 and connect the debug UART. Boot with Ethernet unplugged and capture the entire serial console log. After the shell opens, wait for the applicable boot steps and run Screen first.
 
@@ -186,7 +212,7 @@ The physical Screen and IMX708 probes passed before shutdown and after reboot un
 
 ### Multimedia shutdown and reboot
 
-After both probes exit, capture the running types and credentials. Expect `520:21003` for DRM and Screen, `521:21001` for Sensor Framework and `0:21001` for each camera I²C driver. Stop Launch Manager first, then stop the five platform services in reverse dependency order. The commands look up each PID on the current boot by its runtime type.
+After the managed acceptance run or standalone diagnostics, capture the running types and credentials. Expect `520:21003` for DRM and Screen, `521:21001` for Sensor Framework and `0:21001` for each camera I²C driver. Stop Launch Manager first, then stop the five platform services in reverse dependency order. The commands look up each PID on the current boot by its runtime type.
 
 ```sh
 pidin -F '%a %48_ %n'
@@ -229,4 +255,4 @@ kill -TERM "$(cat "$runtime/launch_manager.pid")" &&
     pidin -F '%a %48_ %n'
 ```
 
-Confirm that the five processes and their device endpoints disappeared. On a collection boot, save the [collector output](../../../docs/security.md#exercise-the-service-and-collect-evidence) before rebooting. Run `shutdown` from the root serial shell. Boot the same image, verify its policy mode, runtime types and service credentials, and rerun the [Screen and camera probes](#multimedia-image-and-probes). [QNX shutdown](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/shutdown.html)
+Confirm that the five processes and their device endpoints disappeared. On a collection boot, save the [collector output](../../../docs/security.md#exercise-the-service-and-collect-evidence) before rebooting. Run `shutdown` from the root serial shell. Boot the same image, verify its policy mode, runtime types and service credentials, and repeat the [managed presentation and capture checks](#managed-pipeline-acceptance). [QNX shutdown](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/shutdown.html)

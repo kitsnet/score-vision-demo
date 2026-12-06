@@ -14,7 +14,7 @@ case "$1" in
     bash "$0" linux-applications
     bash "$0" linux-lifecycle
     time bazel build --lockfile_mode=error --config=host //tests:native_restart
-    time bazel build --lockfile_mode=error //apps/pose_viewer:matcher_test //deploy/lifecycle:manifest_test //:format.check
+    time bazel build --lockfile_mode=error //apps/pose_viewer:matcher_test //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test //:format.check
     ;;
   qnx-x86_64|qnx-x86_64-runtime)
     verb=build

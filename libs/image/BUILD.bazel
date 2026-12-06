@@ -1,4 +1,4 @@
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 
 cc_library(
     name = "image",
@@ -8,4 +8,22 @@ cc_library(
         "//apps/pose_viewer:__pkg__",
     ],
     deps = ["//interfaces"],
+)
+
+cc_library(
+    name = "nv12_downscale",
+    srcs = ["nv12_downscale.cpp"],
+    hdrs = ["nv12_downscale.h"],
+    visibility = ["//apps/camera_provider:__pkg__"],
+    deps = ["//interfaces"],
+)
+
+cc_test(
+    name = "nv12_downscale_test",
+    size = "small",
+    srcs = ["nv12_downscale_test.cpp"],
+    deps = [
+        ":nv12_downscale",
+        "//interfaces",
+    ],
 )

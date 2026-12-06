@@ -26,7 +26,7 @@ bazel build --lockfile_mode=error --distdir=/path/to/qnx-distdir \
   --config=qnx-aarch64 --define=vision_logging=remote-diagnostic //deploy/qnx/rpi5:image
 ```
 
-For HDMI color bars and IMX708 capture diagnostics, build the [Pi 5 multimedia image](deploy/qnx/rpi5/README.md#multimedia-image-and-probes) with its separately staged QNX packages. The autonomous demo still runs synthetic NV12, dummy inference and PPM rendering.
+For live IMX708 video and dummy pose overlays on HDMI, build the [Pi 5 multimedia image](deploy/qnx/rpi5/README.md#managed-multimedia-image) with its separately staged QNX packages. The standard Pi image uses synthetic NV12, dummy inference and PPM output.
 
 ## Run with Launch Manager on Linux
 

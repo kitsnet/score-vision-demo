@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "apps/pose_viewer/matcher.h"
+#include "apps/pose_viewer/ppm_output.h"
 #include "apps/pose_viewer/render.h"
+#ifdef VISION_MULTIMEDIA
+#include "apps/pose_viewer/screen_output.h"
+#endif
 #include "interfaces/types.h"
 #include "libs/application/application.h"
 #include "libs/application/frame_time.h"
 #include "libs/transport/score_transport.h"
 #include "score/mw/log/logging.h"
 #include <chrono>
-#include <filesystem>
-#include <fstream>
+#include <cstdlib>
+#include <optional>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -18,22 +23,24 @@ using namespace std::chrono_literals;
 
 namespace
 {
-void viewer(const char* output)
+void viewer(const char* output, bool screen_enabled)
 {
     Subscriber<Camera> camera_service;
     Subscriber<Pose> pose_service;
     Matcher matcher;
     std::vector<uint8_t> rgb;
     rgb.reserve(max_width * max_height * 3);
-    const std::filesystem::path output_path(output);
-    auto temporary = output_path;
-    temporary += ".tmp";
-    {
-        std::ofstream probe(temporary, std::ios::binary | std::ios::trunc);
-        if (!probe)
-            throw std::runtime_error("cannot open viewer output: " + temporary.string());
-    }
-    std::filesystem::remove(temporary);
+    std::optional<PpmOutput> ppm;
+    if (output)
+        ppm.emplace(output);
+#ifdef VISION_MULTIMEDIA
+    std::optional<ScreenOutput> screen;
+    if (screen_enabled)
+        screen.emplace();
+#else
+    if (screen_enabled)
+        throw std::runtime_error("Screen requires a multimedia build");
+#endif
     const auto receive_frame = [&](const VideoFrame& frame) {
         if (fresh(frame.capture_ns, now_ns()))
             matcher.add_frame(frame);
@@ -58,8 +65,12 @@ void viewer(const char* output)
         {
             if (!offline)
             {
-                std::error_code ec;
-                std::filesystem::remove(output_path, ec);
+                if (ppm)
+                    ppm->clear();
+#ifdef VISION_MULTIMEDIA
+                if (screen)
+                    screen->clear();
+#endif
                 score::mw::log::LogInfo("DIAG") << "CAMERA_OFFLINE";
                 offline = true;
             }
@@ -76,13 +87,24 @@ void viewer(const char* output)
             auto estimator_epoch = pose ? pose->estimator_epoch : 0;
             if (frame->id != last_rendered || estimator_epoch != last_estimator_epoch)
             {
-                render(*frame, pose, output_path, rgb);
+                render(*frame, pose, rgb);
+                if (ppm)
+                    ppm->present(frame->width, frame->height, rgb);
+#ifdef VISION_MULTIMEDIA
+                if (screen)
+                    screen->submit(frame->width, frame->height, frame->capture_ns, rgb);
+#endif
                 log_frame(pose ? "OVERLAY" : "RAW", frame->id, estimator_epoch);
                 last_rendered = frame->id;
                 last_estimator_epoch = estimator_epoch;
             }
         }
-        health.report_progress();
+#ifdef VISION_MULTIMEDIA
+        if (screen)
+            screen->report_stats();
+        if (!screen || screen->healthy())
+#endif
+            health.report_progress();
         std::this_thread::sleep_for(12ms);
     }
 }
@@ -94,7 +116,11 @@ int main(int argc, char** argv)
         argc,
         argv,
         [&]() {
-            viewer(argc > 2 ? argv[2] : "latest.ppm");
+            const auto* backend = std::getenv("VISION_VIEWER_BACKEND");
+            const bool screen_enabled = backend && std::string_view(backend) == "screen";
+            if (backend && !screen_enabled)
+                throw std::runtime_error("VISION_VIEWER_BACKEND must be screen when set");
+            viewer(argc > 2 ? argv[2] : (screen_enabled ? nullptr : "latest.ppm"), screen_enabled);
         },
         "[output.ppm]");
 }

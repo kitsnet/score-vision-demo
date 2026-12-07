@@ -51,7 +51,9 @@ def launch_config(
         estimator = config["components"]["pose_estimator"]
         viewer = config["components"]["pose_viewer"]
         camera["deployment_config"]["environmental_variables"]["VISION_CAMERA_BACKEND"] = "imx708"
-        viewer["deployment_config"]["environmental_variables"]["VISION_VIEWER_BACKEND"] = "screen"
+        viewer["deployment_config"]["environmental_variables"].update(
+            VISION_VIEWER_BACKEND="screen", VISION_VIEWER_MODE="live"
+        )
         viewer["component_properties"]["process_arguments"] = ["etc/pose_viewer.json"]
         if backend == "movenet":
             if long_edge not in range(32, 257, 32) or threads not in range(1, 5):
@@ -63,7 +65,6 @@ def launch_config(
                 VISION_MOVENET_LONG_EDGE=str(long_edge),
                 VISION_MOVENET_THREADS=str(threads),
             )
-            viewer["deployment_config"]["environmental_variables"]["VISION_VIEWER_LIVE_FALLBACK"] = "1"
     return config
 
 

@@ -22,6 +22,29 @@ cc_test(
 )
 
 cc_library(
+    name = "live_presentation",
+    hdrs = ["live_presentation.h"],
+    deps = [
+        "//interfaces",
+        "//libs/application:frame_time",
+    ],
+)
+
+cc_test(
+    name = "live_presentation_test",
+    size = "small",
+    srcs = [
+        "live_presentation_test.cpp",
+        "render.h",
+    ],
+    deps = [
+        ":live_presentation",
+        "//interfaces",
+        "//libs/image",
+    ],
+)
+
+cc_library(
     name = "screen_pixels",
     hdrs = ["screen_pixels.h"],
 )
@@ -40,6 +63,7 @@ _SRCS = [
 ]
 
 _DEPS = [
+    ":live_presentation",
     ":matcher",
     "//interfaces",
     "//libs/application",

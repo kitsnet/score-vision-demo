@@ -24,6 +24,21 @@ The MoveNet integration cross-built the TensorFlow Lite 2.16.1 C library with th
 
 A Linux replay through genuine LoLa shared memory matched real two-person poses at long edges of 256 and 192 pixels. Killing the estimator between those runs let raw video advance and preserved the camera epoch when the real estimator returned. The fixture used the existing Linux TensorFlow Lite C library. The portable tests and the separate native standalone LoLa restart test also passed. Physical performance and recovery measurements use the PR #18 managed multimedia baseline described below.
 
+### Low-latency live presentation
+
+The managed Pi viewer uses live mode. A portable policy test and a Linux PPM replay with MoveNet at 192 pixels and one thread passed. The replay used genuine LoLa shared memory and rendered 79 of 79 camera publications in the sampled moving scene and 61 of 61 in the empty scene. After overlay expiry during estimator SIGKILL, the viewer rendered 27 of 29 camera publications in the sampled interruption. Overlays returned with a new estimator epoch. The camera epoch and both video process IDs were stable, and the viewer rendered zero repeated or regressing frame IDs. The exact matcher, separate standalone LoLa restart test, and Pi 5 firmware image build and audit passed.
+
+The live firmware IFS, SHA-256 `af8d556e87a060f32b3c04a7ffbbf16b4dc92d554580345f806b95690911a440`, booted from SD on the physical Pi 5 with immutable policy `2605651840`. IMX708 published 768 × 432 NV12 at 30 FPS through genuine LoLa shared memory. Screen posted to a 1920 × 1080 display. MoveNet used the same 192-pixel input and one thread as the selected profile.
+
+| Screen capture | Posts/s | Inter-post interval median / P95 / P99 | Capture-to-post median / P95 / P99 | Displayed pose age median / P95 / P99 |
+| --- | ---: | ---: | ---: | ---: |
+| Live, continuous movement | 30.03 | 33.89 / 39.73 / 43.61 ms | 21.99 / 26.58 / 29.01 ms | 152.64 / 188.06 / 190.20 ms |
+| Live, empty scene after overlay clears | 30.03 | 33.83 / 39.65 / 42.24 ms | 22.08 / 26.52 / 28.03 ms | — |
+| Live, window spanning estimator SIGKILL and recovery | 30.04 | 33.99 / 39.95 / 43.35 ms | 21.37 / 26.78 / 29.59 ms | 152.46 / 188.35 / 190.70 ms |
+| Historical paced playback, mixed scene | 17.63 | 54.42 / 108.16 / 118.14 ms | 265.35 / 273.34 / 275.84 ms | — |
+
+During movement, all 382 inference results detected a person and all 907 consecutive Screen posts included an overlay. In the empty-scene transition, the first raw post followed the first zero-person publication by 29.94 ms, and the sample ended with 845 consecutive raw posts. After SIGKILL, the last pose aged out and Screen posted 98 consecutive raw frames at 30.02 FPS. The first overlay with the replacement estimator epoch arrived 3.50 s after the fault marker. Camera and viewer PIDs and the camera epoch remained stable. Across the three live samples, Screen reported zero replaced, busy or unavailable submissions. Posted frame sequences advanced by one and the oldest displayed pose was 216.30 ms at the successful post. The live results use application submission to Screen as the endpoint. [Measurement procedure](../deploy/qnx/rpi5/README.md#measure-live-presentation)
+
 ### Physical MoveNet and chronological playback
 
 The paced firmware image with SHA-256 `af74e1e9f38146153a6559adbac9c30986107a77434763d5744665d6024ab8e1` booted from SD on the 16 GB Pi 5, revision `e04171`, with immutable policy `2605651840`. It reached FullVision before IMX708 and Screen were ready. The camera negotiated the existing 1536 × 864 NV12 mode, published 768 × 432 frames through genuine LoLa shared memory, and the viewer posted them to a 1920 × 1080 HDMI display.

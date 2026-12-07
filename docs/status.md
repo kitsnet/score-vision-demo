@@ -481,6 +481,7 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 
 ## Open work
 
+- **Raspberry Pi 5 network boot (post-hackathon).** Resume physical Ethernet boot verification once separate EEPROM recovery media is available. Start with native DHCP/TFTP and keep the known-good QNX SD as the recovery path. [Investigation and recovery notes](rpi5-network-boot.md)
 - **Raspberry Pi 5 synthetic deployment.** Complete the physical checks for SSH, effective authorization, recovery, supervision and shutdown. [Board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification)
 - **Inference.** Broaden detection-quality measurements with labelled footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.

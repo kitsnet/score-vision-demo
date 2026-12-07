@@ -24,6 +24,12 @@ The MoveNet integration cross-built the TensorFlow Lite 2.16.1 C library with th
 
 A Linux replay through genuine LoLa shared memory matched real two-person poses at long edges of 256 and 192 pixels. Killing the estimator between those runs let raw video advance and preserved the camera epoch when the real estimator returned. The fixture used the existing Linux TensorFlow Lite C library. The portable tests and the separate native standalone LoLa restart test also passed. Physical performance and recovery measurements use the PR #18 managed multimedia baseline described below.
 
+### Low-latency live presentation
+
+The managed Pi viewer uses live mode. A portable policy test and a Linux PPM replay with MoveNet at 192 pixels and one thread passed. The replay used genuine LoLa shared memory and rendered 79 of 79 camera publications in the sampled moving scene and 61 of 61 in the empty scene. After overlay expiry during estimator SIGKILL, the viewer rendered 27 of 29 camera publications in the sampled interruption. Overlays returned with a new estimator epoch. The camera epoch and both video process IDs were stable, and the viewer rendered zero repeated or regressing frame IDs. The exact matcher, separate standalone LoLa restart test, and Pi 5 firmware image build and audit passed.
+
+Reanalysis of the historical 192-pixel, one-thread mixed scene measured 17.63 Screen posts/s at 29.97 camera publications/s. Median, P95 and P99 inter-post intervals were 54.42, 108.16 and 118.14 ms. Capture-to-post latency was 265.35, 273.34 and 275.84 ms at the same percentiles. Live Screen measurements are pending the candidate board run. [Measurement procedure](../deploy/qnx/rpi5/README.md#measure-live-presentation)
+
 ### Physical MoveNet and chronological playback
 
 The paced firmware image with SHA-256 `af74e1e9f38146153a6559adbac9c30986107a77434763d5744665d6024ab8e1` booted from SD on the 16 GB Pi 5, revision `e04171`, with immutable policy `2605651840`. It reached FullVision before IMX708 and Screen were ready. The camera negotiated the existing 1536 × 864 NV12 mode, published 768 × 432 frames through genuine LoLa shared memory, and the viewer posted them to a 1920 × 1080 HDMI display.

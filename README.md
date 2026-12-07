@@ -28,6 +28,8 @@ bazel build --lockfile_mode=error --distdir=/path/to/qnx-distdir \
 
 For live IMX708 video and MoveNet MultiPose overlays on HDMI, build the [Pi 5 multimedia image](deploy/qnx/rpi5/README.md#managed-multimedia-image) with its separately staged QNX packages. The standard Pi image uses synthetic NV12, dummy inference and PPM output. The multimedia image also supports dummy inference for comparison.
 
+On HDMI the viewer advances with the camera and draws the latest fresh skeleton, which can come from an earlier frame. Select `VISION_VIEWER_MODE=exact` when you need to verify matching camera and pose frame IDs. [Presentation modes and measurement](deploy/qnx/rpi5/README.md#measure-live-presentation)
+
 ## Run with Launch Manager on Linux
 
 The lifecycle demo starts in **FullVision** with synthetic NV12 video and dummy poses. The bundle contains Launch Manager, the three vision applications, the State Manager, and the compiled Run Target configuration. The preparation step creates role manifests for this session. Use an x86_64 Linux host with Python 3, a C++17 compiler and Bazelisk.

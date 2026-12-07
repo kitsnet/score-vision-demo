@@ -153,9 +153,25 @@ tail -n 150 /var/score-vision/lifecycle.log | grep -E 'READY|MOVENET_|IMX708_|SC
 
 Record `received`, `published`, `rendered` and `posted` divided by elapsed seconds. Record Camera API drops, inferred cadence gaps, invalid frames, latest-frame discards and publication drops separately. The Screen counters distinguish replaced frames, busy buffers and unavailable or stale submissions. Counts at different pipeline stages can describe the same frame. Divide `cpu_ms` by `elapsed_ms` and multiply by 100 for approximate camera or viewer utilization, expressed as a percentage of one core. Use `pidin times` snapshots for the estimator and platform services if measuring the whole deployment. `timestamp_fallback` counts camera timestamps that failed the monotonic-domain or ordering check.
 
-The multimedia binaries also support direct startup as their existing unprivileged roles. Set `VISION_CAMERA_BACKEND=imx708` with the camera manifest and `VISION_VIEWER_BACKEND=screen` with the viewer manifest. An optional viewer path such as `render/latest.ppm` enables atomic PPM alongside Screen. The generated multimedia configuration selects Screen alone. With the backend variables unset, the binaries retain the usual synthetic or replay input and PPM output.
+The multimedia binaries also support direct startup as their existing unprivileged roles. Set `VISION_CAMERA_BACKEND=imx708` with the camera manifest and `VISION_VIEWER_BACKEND=screen` with the viewer manifest. Screen defaults to live presentation. Set `VISION_VIEWER_MODE=exact` for a diagnostic run that requires matching frame IDs. Set `VISION_VIEWER_MAX_POSE_AGE_MS` to override the live default of 250 ms. An optional viewer path such as `render/latest.ppm` enables atomic PPM alongside Screen. The generated multimedia configuration selects live mode and Screen alone. With the backend variables unset, the binaries retain the usual synthetic or replay input and exact matching for PPM output.
 
 Future automated verification could capture the application window with `screen_read_window()` or use `screen_read_display()` from a separate privileged test observer to verify physical composition. The viewer uses an ordinary Screen application context. [QNX screenshot APIs](https://qnx.com/developers/docs/8.0/com.qnx.doc.screen/topic/manual/cscreen_screenshot.html)
+
+### Measure live presentation
+
+Use the enforced multimedia image, the existing IMX708 and HDMI setup, and the selected MoveNet configuration of 192 pixels and one thread. Keep the 250 ms pose age limit for the initial run. Capture debug timing records using an existing approved logging setup. Use separate capture windows for each phase.
+
+1. Move continuously in view for at least 30 seconds. Confirm positive detections and observe motion and overlay behavior on HDMI.
+2. Leave the scene empty for at least 30 seconds. Confirm zero-person results, disappearance of the overlay and continued presentation at the camera cadence.
+3. Keep moving in view and send SIGKILL to the estimator PID from its latest `READY` record. Record before, during and after recovery in one capture. Check advancing raw frames, stable camera epoch and camera and viewer PIDs, and overlays returning with a new estimator epoch.
+
+```sh
+python3 deploy/qnx/rpi5/summarize_movenet.py moving.log --screen-only
+python3 deploy/qnx/rpi5/summarize_movenet.py empty.log --screen-only
+python3 deploy/qnx/rpi5/summarize_movenet.py recovery.log --screen-only
+```
+
+Use `--from-seconds` and `--until-seconds` to select phases relative to the first successful post in a capture. Report posts per second, median/P95/P99 inter-post intervals, capture-to-post latency and displayed pose age. Compare with camera publication FPS and examine `SCREEN_STATS` for contention or dropped submissions. `SCREEN_POST_NS` records the camera epoch, sequence, displayed estimator epoch, camera capture time, successful post time and displayed pose source capture time. Raw posts record zero for the pose fields. Intervals include gaps from dropped or missed presentations. Post time measures the application's handoff to Screen. Observe HDMI separately for visual acceptance.
 
 ### Measure MoveNet on the board
 
@@ -171,7 +187,7 @@ python3 deploy/qnx/rpi5/summarize_movenet.py run.log --warmup 10
 
 `MOVENET_LOAD_NS` measures dynamic library loading, model mapping and interpreter creation. `MOVENET_FIRST_NS` measures the first frame's full processing time, including tensor allocation in preprocessing. Per-frame records time preprocessing, Invoke, postprocessing and successful LoLa publication separately. `SCREEN_POST_NS` uses the return from a successful Screen post as the presentation endpoint. The asynchronous post measures application-to-Screen latency and excludes HDMI scanout and panel response.
 
-Check the retained, evicted, unavailable and past-playhead counts in `VIEW_HISTORY`. At 30 FPS, 24 frames span about 0.77 seconds from oldest to newest. An unavailable source can also mean the input frame never reached the viewer. Compare the observed eviction count, capture-to-pose P95 and longest delays across runs. Check `SCREEN_STATS` for busy buffers and replaced submissions. Compare raw and overlaid capture-to-post distributions and check that Screen sequences advance within each camera epoch.
+Check `SCREEN_STATS` for busy buffers and replaced submissions. Compare raw and overlaid capture-to-post distributions and check that Screen sequences advance within each camera epoch. The summary can also read historical paced-viewer logs with five-field `SCREEN_POST_NS` and `VIEW_HISTORY` records.
 
 From serial, record `pidin times` twice around a known wall-clock interval, `pidin mem` for the process mappings and `pidin info` for total and free memory. Aggregate CPU with the pinned SDK's `top -b -i 6 -D 10`, staged as a serial diagnostic if needed. Report per-process CPU as a percentage of one core and system utilization as a percentage of all four cores. Keep shared mapping sizes separate when interpreting process memory. [QNX pidin](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/p/pidin.html) · [QNX top](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/t/top.html)
 

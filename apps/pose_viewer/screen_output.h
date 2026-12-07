@@ -11,10 +11,10 @@ namespace vision
 class ScreenOutput
 {
   public:
-    ScreenOutput();
+    explicit ScreenOutput(uint64_t pose_age_ns);
     ~ScreenOutput();
 
-    void submit(const VideoFrame& frame, uint64_t estimator_epoch, std::vector<uint8_t>& rgb);
+    void submit(const VideoFrame& frame, const PoseFrame* pose, std::vector<uint8_t>& rgb);
     void clear();
     bool healthy();
     void report_stats();

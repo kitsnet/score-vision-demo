@@ -20,10 +20,13 @@ The x86_64 QEMU deployment remains the automated runtime reference for the commo
 
 The viewer's matcher test covers video frame validation, frame matching, freshness and epoch changes with synthetic frames and poses. It runs without middleware, Launch Manager, QEMU or model files.
 
+The live presentation test advances the camera independently of irregular pose arrivals. It checks reuse of an older skeleton, zero-person results, expiry by source capture time, incompatible or out-of-order results, camera loss, and camera and estimator restarts.
+
 The manifest test checks the actual build-time JSON outputs, service and application IDs, and the randomized mode used by independent test runs.
 
 ```sh
-bazel test --lockfile_mode=error //apps/pose_viewer:matcher_test //apps/pose_viewer:screen_pixels_test //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test
+bazel test --lockfile_mode=error //apps/pose_viewer:matcher_test //apps/pose_viewer:live_presentation_test \
+  //apps/pose_viewer:screen_pixels_test //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test
 ```
 
 ## Standalone LoLa recovery

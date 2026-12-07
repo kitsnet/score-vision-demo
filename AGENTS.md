@@ -19,8 +19,12 @@ Read the [quick start](README.md) for the runnable demo and the [architecture](d
 - Scope legitimate grants so they remain valid across reboots, workloads and dynamic allocation. Balance the security benefit against maintenance and the demonstrator's objectives, including when choosing memory ranges for trusted platform services. Validate representative behavior under the reviewed, enforced immutable policy.
 - Update [architecture](docs/architecture.md) for changed design decisions and [status](docs/status.md) for verified behavior and open work. Raspberry Pi 5 deployment on QNX 8, physical capture and neural-network inference are later milestones. Safety qualification is outside the project scope.
 - Scope changes to the task and preserve unrelated user work.
-
 - Use Baselibs `mw::log` for application diagnostics and `DIAG` for integration records. Keep optional DataRouter startup independent of the vision Run Targets and Alive Supervision. [Logging deployment](docs/deployment.md#logging-profiles-and-datarouter)
+
+## Operational approval and test scope
+
+- Reuse already approved tools and access for authorized local build, test and board work. Obtain explicit maintainer approval before installing, enabling or exposing network-facing software.
+- Test the changed behavior and the required merge checks. Reuse existing evidence for unchanged hardware, security policy, inference configuration and thermal behavior. Use a draft PR during development and reserve full validation for a reviewed candidate or a specific regression that needs it.
 
 ## Component layout
 

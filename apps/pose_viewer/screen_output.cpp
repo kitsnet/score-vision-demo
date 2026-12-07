@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "apps/pose_viewer/screen_output.h"
+#include "apps/pose_viewer/render.h"
 #include "apps/pose_viewer/screen_pixels.h"
 #include "interfaces/types.h"
 #include "libs/application/multimedia_worker.h"
@@ -8,6 +9,7 @@
 #include <array>
 #include <cerrno>
 #include <mutex>
+#include <optional>
 
 namespace vision
 {
@@ -22,7 +24,7 @@ struct Image
     unsigned width{}, height{};
     uint64_t capture_ns{};
     FrameId frame{};
-    uint64_t estimator_epoch{};
+    std::optional<PoseFrame> pose;
 };
 
 struct Display
@@ -97,6 +99,7 @@ struct ScreenOutput::Presentation
     unsigned buffer_width{}, buffer_height{};
     uint64_t visible_capture_ns{}, next_attempt{}, next_display_check{};
     uint64_t rendered = 0, replaced = 0;
+    const uint64_t pose_age_ns;
     bool output_failed = false;
     std::atomic<uint64_t> posted{0}, busy{0}, unavailable{0};
     MultimediaStats stats;
@@ -106,6 +109,8 @@ struct ScreenOutput::Presentation
                             [this] {
                                 close();
                             }};
+
+    explicit Presentation(uint64_t age_ns) : pose_age_ns(age_ns) {}
 
     void close()
     {
@@ -153,6 +158,12 @@ struct ScreenOutput::Presentation
             ++busy;
             return true;
         }
+        const auto* pose =
+            image.pose && image.pose->count && (!pose_age_ns || fresh(image.pose->capture_ns, now_ns(), pose_age_ns))
+                ? &*image.pose
+                : nullptr;
+        if (pose)
+            render_pose(image.width, image.height, *pose, image.rgb);
         if (!paint(buffer, image))
             return false;
         if (!fresh(image.capture_ns, now_ns()))
@@ -168,7 +179,8 @@ struct ScreenOutput::Presentation
         const auto posted_ns = now_ns();
         ++posted;
         score::mw::log::LogDebug("DIAG") << "SCREEN_POST_NS" << image.frame.epoch << image.frame.sequence
-                                         << image.estimator_epoch << image.capture_ns << posted_ns;
+                                         << (pose ? pose->estimator_epoch : 0) << image.capture_ns << posted_ns
+                                         << (pose ? pose->capture_ns : 0);
         return true;
     }
 
@@ -224,22 +236,28 @@ struct ScreenOutput::Presentation
     }
 };
 
-ScreenOutput::ScreenOutput() : presentation_(std::make_unique<Presentation>()) {}
+ScreenOutput::ScreenOutput(uint64_t pose_age_ns) : presentation_(std::make_unique<Presentation>(pose_age_ns)) {}
 ScreenOutput::~ScreenOutput() = default;
 
-void ScreenOutput::submit(const VideoFrame& frame, uint64_t estimator_epoch, std::vector<uint8_t>& rgb)
+void ScreenOutput::submit(const VideoFrame& frame, const PoseFrame* pose, std::vector<uint8_t>& rgb)
 {
     auto& p = *presentation_;
-    const std::lock_guard<std::mutex> lock(p.mutex);
-    ++p.rendered;
-    if (p.pending.capture_ns)
-        ++p.replaced;
-    p.pending.rgb.swap(rgb);
-    p.pending.width = frame.width;
-    p.pending.height = frame.height;
-    p.pending.capture_ns = frame.capture_ns;
-    p.pending.frame = frame.id;
-    p.pending.estimator_epoch = estimator_epoch;
+    {
+        const std::lock_guard<std::mutex> lock(p.mutex);
+        ++p.rendered;
+        if (p.pending.capture_ns)
+            ++p.replaced;
+        p.pending.rgb.swap(rgb);
+        p.pending.width = frame.width;
+        p.pending.height = frame.height;
+        p.pending.capture_ns = frame.capture_ns;
+        p.pending.frame = frame.id;
+        if (pose)
+            p.pending.pose = *pose;
+        else
+            p.pending.pose.reset();
+    }
+    p.worker.wake();
 }
 
 void ScreenOutput::clear()

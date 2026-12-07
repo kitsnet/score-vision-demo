@@ -174,6 +174,7 @@ class ManifestTest(unittest.TestCase):
         environment = viewer["deployment_config"]["environmental_variables"]
         self.assertEqual(camera.pop("VISION_CAMERA_BACKEND"), "imx708")
         self.assertEqual(environment.pop("VISION_VIEWER_BACKEND"), "screen")
+        self.assertEqual(environment.pop("VISION_VIEWER_MODE"), "live")
         # A diagnostic build may retain the original dummy estimator.
         arguments = estimator["component_properties"]["process_arguments"]
         if len(arguments) == 2:
@@ -183,7 +184,6 @@ class ManifestTest(unittest.TestCase):
             self.assertEqual(settings.pop("VISION_TFLITE_LIBRARY"), "/usr/lib/libtensorflowlite_c.so")
             self.assertIn(int(settings.pop("VISION_MOVENET_LONG_EDGE")), range(32, 257, 32))
             self.assertIn(int(settings.pop("VISION_MOVENET_THREADS")), range(1, 5))
-            self.assertEqual(environment.pop("VISION_VIEWER_LIVE_FALLBACK"), "1")
         self.assertEqual(viewer["component_properties"]["process_arguments"], ["etc/pose_viewer.json"])
         viewer["component_properties"]["process_arguments"].append("render/latest.ppm")
         self.assertEqual(multimedia, default)

@@ -5,7 +5,9 @@
 #include "score/mw/log/logging.h"
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
+#include <mutex>
 #include <thread>
 
 namespace vision
@@ -23,7 +25,11 @@ class MultimediaWorker
               {
                   step();
                   progress_ = now_ns();
-                  std::this_thread::sleep_for(8ms);
+                  std::unique_lock<std::mutex> lock(mutex_);
+                  condition_.wait_for(lock, 8ms, [this] {
+                      return wake_requested_ || stopping_;
+                  });
+                  wake_requested_ = false;
               }
               close();
               finished_ = true;
@@ -35,6 +41,7 @@ class MultimediaWorker
     {
         using namespace std::chrono_literals;
         stopping_ = true;
+        wake();
         const auto deadline = std::chrono::steady_clock::now() + 2s;
         while (!finished_ && std::chrono::steady_clock::now() < deadline)
             std::this_thread::sleep_for(10ms);
@@ -46,6 +53,15 @@ class MultimediaWorker
             std::_Exit(EXIT_FAILURE);
         }
         thread_.join();
+    }
+
+    void wake()
+    {
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            wake_requested_ = true;
+        }
+        condition_.notify_one();
     }
 
     bool healthy()
@@ -62,6 +78,9 @@ class MultimediaWorker
     std::atomic<uint64_t> progress_{now_ns()};
     std::atomic<bool> stopping_{false}, finished_{false};
     bool healthy_ = true;
+    std::mutex mutex_;
+    std::condition_variable condition_;
+    bool wake_requested_ = false;
     std::thread thread_;
 };
 

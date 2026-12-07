@@ -8,10 +8,8 @@
 
 namespace vision
 {
-inline void render(const VideoFrame& frame, const PoseFrame* pose, std::vector<uint8_t>& rgb)
+inline void render_video(const VideoFrame& frame, std::vector<uint8_t>& rgb)
 {
-    if (!valid(frame))
-        return;
     rgb.resize(frame.width * frame.height * 3);
     for (unsigned y = 0; y < frame.height; ++y)
         for (unsigned x = 0; x < frame.width; ++x)
@@ -20,10 +18,14 @@ inline void render(const VideoFrame& frame, const PoseFrame* pose, std::vector<u
             const auto pixel = nv12_rgb(frame, x, y);
             std::copy(pixel.begin(), pixel.end(), rgb.data() + i);
         }
+}
+
+inline void render_pose(unsigned width, unsigned height, const PoseFrame& pose, std::vector<uint8_t>& rgb)
+{
     auto draw_pixel = [&](int x, int y) {
-        if (x >= 0 && y >= 0 && x < int(frame.width) && y < int(frame.height))
+        if (x >= 0 && y >= 0 && x < int(width) && y < int(height))
         {
-            auto i = (y * frame.width + x) * 3;
+            auto i = (y * width + x) * 3;
             rgb[i] = 20;
             rgb[i + 1] = 255;
             rgb[i + 2] = 50;
@@ -49,29 +51,28 @@ inline void render(const VideoFrame& frame, const PoseFrame* pose, std::vector<u
                                 {13, 15},
                                 {12, 14},
                                 {14, 16}};
-    if (pose && pose->id == frame.id)
-        for (unsigned n = 0; n < std::min<unsigned>(pose->count, pose->people.size()); ++n)
+    for (unsigned n = 0; n < std::min<unsigned>(pose.count, pose.people.size()); ++n)
+    {
+        const auto& points = pose.people[n].points;
+        for (auto& edge : edges)
         {
-            const auto& points = pose->people[n].points;
-            for (auto& edge : edges)
+            auto a = points[edge[0]], b = points[edge[1]];
+            if (!visible(a) || !visible(b))
+                continue;
+            int x0 = int(a.x * (width - 1)), y0 = int(a.y * (height - 1)), x1 = int(b.x * (width - 1)),
+                y1 = int(b.y * (height - 1));
+            int steps = std::max(std::abs(x1 - x0), std::abs(y1 - y0));
+            for (int i = 0; i <= steps; ++i)
             {
-                auto a = points[edge[0]], b = points[edge[1]];
-                if (!visible(a) || !visible(b))
-                    continue;
-                int x0 = int(a.x * (frame.width - 1)), y0 = int(a.y * (frame.height - 1)),
-                    x1 = int(b.x * (frame.width - 1)), y1 = int(b.y * (frame.height - 1));
-                int steps = std::max(std::abs(x1 - x0), std::abs(y1 - y0));
-                for (int i = 0; i <= steps; ++i)
-                {
-                    int d = std::max(1, steps);
-                    draw_pixel(x0 + (x1 - x0) * i / d, y0 + (y1 - y0) * i / d);
-                }
+                int d = std::max(1, steps);
+                draw_pixel(x0 + (x1 - x0) * i / d, y0 + (y1 - y0) * i / d);
             }
-            for (auto k : points)
-                if (visible(k))
-                    for (int dy = -2; dy <= 2; ++dy)
-                        for (int dx = -2; dx <= 2; ++dx)
-                            draw_pixel(int(k.x * (frame.width - 1)) + dx, int(k.y * (frame.height - 1)) + dy);
         }
+        for (auto k : points)
+            if (visible(k))
+                for (int dy = -2; dy <= 2; ++dy)
+                    for (int dx = -2; dx <= 2; ++dx)
+                        draw_pixel(int(k.x * (width - 1)) + dx, int(k.y * (height - 1)) + dy);
+    }
 }
 }  // namespace vision

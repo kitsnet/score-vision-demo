@@ -47,6 +47,12 @@ The live firmware IFS, SHA-256 `af8d556e87a060f32b3c04a7ffbbf16b4dc92d554580345f
 
 During movement, all 382 inference results detected a person and all 907 consecutive Screen posts included an overlay. In the empty-scene transition, the first raw post followed the first zero-person publication by 29.94 ms, and the sample ended with 845 consecutive raw posts. After SIGKILL, the last pose aged out and Screen posted 98 consecutive raw frames at 30.02 FPS. The first overlay with the replacement estimator epoch arrived 3.50 s after the fault marker. Camera and viewer PIDs and the camera epoch remained stable. Across the three live samples, Screen reported zero replaced, busy or unavailable submissions. Posted frame sequences advanced by one and the oldest displayed pose was 216.30 ms at the successful post. The live results use application submission to Screen as the endpoint. [Measurement procedure](../deploy/qnx/rpi5/README.md#measure-live-presentation)
 
+### Pi 5 XNNPACK experiment
+
+The opt-in XNNPACK runtime and the native NEON fallback both built with the locked QNX SDP 8.0.5 AArch64 toolchain and passed the packed multimedia IFS audit. The candidate runtime's load segments matched the packed copy. The IFS included the pinned MoveNet model and the XNNPACK, cpuinfo and FP16 license files.
+
+The physical Pi 5 reported MIDR `414fd0b1` and the QNX SIMD flag on all four cores. A serial diagnostic pinned itself to each core and executed scalar and vector FP16 arithmetic and DotProd with UID/GID `21002:21002`, under immutable policy `2605651840`. Board delegation and timing measurements are pending. [Build option and hardware detection](../third_party/tflite/README.md#optional-xnnpack-experiment)
+
 ### Physical MoveNet and chronological playback
 
 The paced firmware image with SHA-256 `af74e1e9f38146153a6559adbac9c30986107a77434763d5744665d6024ab8e1` booted from SD on the 16 GB Pi 5, revision `e04171`, with immutable policy `2605651840`. It reached FullVision before IMX708 and Screen were ready. The camera negotiated the existing 1536 × 864 NV12 mode, published 768 × 432 frames through genuine LoLa shared memory, and the viewer posted them to a 1920 × 1080 HDMI display.

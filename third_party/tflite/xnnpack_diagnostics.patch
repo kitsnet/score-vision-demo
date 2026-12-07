@@ -1,0 +1,27 @@
+--- a/tensorflow/lite/delegates/xnnpack/xnnpack_delegate.cc
++++ b/tensorflow/lite/delegates/xnnpack/xnnpack_delegate.cc
+@@ -6840,8 +6840,24 @@
+     return kTfLiteError;
+   }
+ 
++  TfLiteIntArray* original_plan = nullptr;
++  if (context->GetExecutionPlan(context, &original_plan) != kTfLiteOk) {
++    TfLiteIntArrayFree(ops_to_replace);
++    return kTfLiteError;
++  }
++  const int original_count = original_plan->size;
+   const TfLiteStatus status = context->ReplaceNodeSubsetsWithDelegateKernels(
+       context, kSubgraphRegistration, ops_to_replace, delegate);
++  if (status == kTfLiteOk) {
++    TfLiteIntArray* delegated_plan = nullptr;
++    if (context->GetExecutionPlan(context, &delegated_plan) == kTfLiteOk) {
++      TFLITE_LOG_PROD(TFLITE_LOG_INFO,
++                      "XNNPACK delegated %d of %d nodes in %d partitions.",
++                      ops_to_replace->size, original_count,
++                      delegated_plan->size - original_count +
++                          ops_to_replace->size);
++    }
++  }
+   TfLiteIntArrayFree(ops_to_replace);
+   return status;
+ }

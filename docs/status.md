@@ -18,6 +18,36 @@ The AArch64 application, Lifecycle configuration, Logging and policy targets bui
 
 A maintainer booted the 8.0.5 image on a physical Raspberry Pi 5 and observed DLT output. The board reported `QNX localhost 8.0.0 2026/06/05-16:21:14EDT RaspberryPi5 aarch64le`. The build timestamp matches `procnto-smp-instr` in the pinned 8.0.5 microkernel package `2.6.0.00145T202606051700L`. Detailed 8.0.5 board checks remain for Ethernet link behavior, unplugged startup, SSH, tracing and recovery. [Board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification)
 
+## Managed Raspberry Pi 5 multimedia pipeline
+
+PR #17's enforced-policy Camera API transcript confirms that the IMX708 advertises 1536 × 864 NV12 at 30 FPS. The managed provider requests that mode and downsamples to packed 768 × 432 NV12. The portable downscaling test covers tight and padded Y and UV strides, a gap between the planes, separate U and V filtering, and invalid input layouts. The multimedia viewer uses the existing RGB renderer and QNX Screen. Both roles use the identities and policy established in PR #17.
+
+The physical Pi 5 booted the managed firmware IFS from `b66d50a` with SHA-256 `b136b15ef95001cc742ed5b21298c10a36f6d8cb742fedc0e89166749cd2e210`. Immutable policy `2605651840` was active. Ethernet reported no carrier and HDMI was disconnected. All four roles reached ready under their configured credentials before IMX708 started. Camera unit 2 negotiated 1536 × 864 NV12 at 30 FPS with 1,536-byte Y and UV strides and UV offset 1,327,104. The viewer matched camera frames and dummy poses through genuine LoLa shared memory. Screen reported a 1024 × 600 logical display and accepted 768 × 432 buffers.
+
+| Headless sample | Frames | Measured rate | Process CPU, percent of one core |
+| --- | ---: | ---: | ---: |
+| Camera callbacks and LoLa publications | 1,052 each in 35.014 s | 30.05 FPS each | 4.36% camera provider |
+| Viewer renders and Screen posts | 451 each in 35.039 s | 12.87 FPS each | 6.40% viewer |
+
+The seven steady-state intervals recorded zero invalid frames, inferred cadence gaps, driver or publication drops, timestamp fallbacks, Screen buffer contention or discarded submissions. Camera API timestamps passed the monotonic-domain and increasing-order checks throughout the sample.
+
+SIGKILL of the estimator produced 77 advancing raw renders through fallback. The original camera epoch and both video process IDs survived, and synchronized overlays resumed with a new estimator epoch. A separate camera-provider SIGKILL produced a new camera PID and epoch. The original viewer kept its subscription and rendered 102 overlays matched to the replacement stream in the captured recovery window. Suspending the estimator separately produced an Alive expiry and manager-initiated termination, followed by raw video and restored overlays.
+
+Stopping Sensor Framework for 12 seconds left the managed roles running. The viewer reported `CAMERA_OFFLINE` and stopped posting as frames expired. On the first image, Camera API returned `EBADF` when closing the disconnected handle and `EFAULT` on repeated close attempts. A manual replacement of the camera provider restored capture from the restarted Sensor Framework. The updated provider discards handles reported invalid and retries opening the camera. Three consecutive unexpected close failures exit the provider so Lifecycle can recover it. On the final HDMI-connected image, a second 12-second outage logged `IMX708_HANDLE_INVALID` and `CAMERA_OFFLINE`. The Screen window cleared its visible flag and stopped posting. Restarting Sensor Framework restored the same window, camera epoch and all vision PIDs without a Lifecycle recovery request.
+
+Launch Manager exited with status zero on SIGTERM, and Sensor Framework, both camera I²C instances, Screen and DRM exited in reverse dependency order. The same firmware booted again under immutable policy `2605651840`. All four roles reached ready, new camera and estimator epochs appeared in matched overlays, and Screen resumed posting with Ethernet still disconnected.
+
+On the next HDMI-connected boot, the maintainer saw live camera video and a moving green dummy skeleton, with red and blue reversed. Screen reported a fully visible 768 × 432 stream on a 1920 × 1080 display. The viewer now packs Screen's `RGBA8888` format as `0xAARRGGBB` using B, G, R, A byte order on the Pi. A portable test checks red, blue and the overlay color. The corrected firmware passed the IFS audit with SHA-256 `961b5a67afaa58a2a30296dc11976114e0549a5566c84471c22be8deb3f5ae3a`. The maintainer confirmed normal color reproduction on the corrected firmware. Screen reported a 768 × 432 source viewport, a 1920 × 1080 destination rectangle with no cropping, and a visible window. The board used immutable policy `2605651840`, with Ethernet carrier absent. [Qt's QNX buffer mapping](https://raw.githubusercontent.com/qt/qtbase/dev/src/plugins/platforms/qnx/qqnxbuffer.cpp) · [Packed pixel layout](https://doc.qt.io/qt-6/qimage.html#Format-enum)
+
+| Corrected HDMI sample | Frames | Measured rate | Process CPU, percent of one core |
+| --- | ---: | ---: | ---: |
+| Camera callbacks and LoLa publications | 1,051 each in 35.017 s | 30.01 FPS each | 4.63% camera provider |
+| Viewer renders and Screen posts | 449 each in 35.040 s | 12.81 FPS each | 6.27% viewer |
+
+The corrected HDMI sample recorded zero drops and timestamp fallbacks. Separate ten-second samples of the first image showed the DRM service using roughly one core both with HDMI disconnected and with HDMI connected.
+
+With HDMI connected, estimator SIGKILL again produced 77 advancing raw renders. The Screen worker posted 102 images in the five-second interval spanning fallback and overlay recovery, with zero busy or discarded submissions. SIGKILL of the camera produced a new epoch starting at sequence one. The same viewer PID rendered 76 overlays matched to the replacement stream in the captured recovery window. Launch Manager then exited with status zero and the five multimedia services stopped in reverse dependency order. The corrected image rebooted with Ethernet disconnected, returned to FullVision, and resumed HDMI posting and matched overlays with new producer epochs. [Managed multimedia acceptance](../deploy/qnx/rpi5/README.md#managed-pipeline-acceptance)
+
 ## Raspberry Pi 5 Screen and IMX708 prerequisites
 
 The local SDP 8.0.5 AArch64 build assembled both firmware and U-Boot multimedia IFS variants, both synthetic-only variants, and the Logging build targets. The multimedia IFS audits checked the boot scripts, the packaged Screen and Camera API runtime, both AArch64 probe ELFs and their shared library dependencies. The multimedia images each occupy 71,328,256 bytes. The local SHA-256 values were `8a7500935a9be2879e40ef1b865850da993a0e4350a6cf8bdfd0848fc3069200` for firmware and `8e283d7447f43f97101cac66367d3431db284380f48b4df6f361aeb906f617dd` for U-Boot. [Pinned dependency inventory](../deploy/qnx/rpi5/multimedia/packages.json)
@@ -391,7 +421,6 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 ## Open work
 
 - **Raspberry Pi 5 synthetic deployment.** Complete the physical checks for SSH, effective authorization, recovery, supervision and shutdown. [Board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification)
-- **Raspberry Pi 5 physical capture and display.** Verify Camera Module 3 image layout, strides and capture timestamps, then add QNX Screen output.
 - **Inference.** Verify the full pipeline on the Pi. Measure latency, memory, and detection quality on footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.
 - **CI.** Verify reviewed fork dispatch and merge enforcement after the workflows reach `main` and the repository plan supports branch protection.

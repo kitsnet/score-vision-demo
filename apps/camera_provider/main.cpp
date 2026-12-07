@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+#ifdef VISION_MULTIMEDIA
+#include "apps/camera_provider/imx708.h"
+#endif
 #include "interfaces/types.h"
 #include "libs/application/application.h"
 #include "libs/application/frame_time.h"
@@ -6,10 +9,12 @@
 #include "libs/transport/score_transport.h"
 #include <charconv>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 
 using namespace vision;
@@ -83,6 +88,40 @@ void camera(Recording* recording)
         std::this_thread::sleep_for(33ms);
     }
 }
+#ifdef VISION_MULTIMEDIA
+void physical_camera()
+{
+    Publisher<Camera> camera_service;
+    Imx708 capture;
+    auto latest = std::make_unique<VideoFrame>();
+    const auto producer_epoch = new_epoch();
+    uint64_t sequence = 0, published = 0, drops = 0;
+    ApplicationHealth health("camera_provider");
+    while (!stop_requested)
+    {
+        if (capture.take(latest))
+        {
+            latest->id = {producer_epoch, ++sequence};
+            if (fresh(latest->capture_ns, now_ns(), 250'000'000) && camera_service.send([&](auto& frame) {
+                    frame = *latest;
+                }))
+            {
+                ++published;
+                log_frame("FRAME", latest->id);
+            }
+            else
+            {
+                ++drops;
+                log_frame("DROP", latest->id);
+            }
+        }
+        capture.report_stats(published, drops);
+        if (capture.healthy())
+            health.report_progress();
+        std::this_thread::sleep_for(4ms);
+    }
+}
+#endif
 }  // namespace
 
 int main(int argc, char** argv)
@@ -91,6 +130,19 @@ int main(int argc, char** argv)
         argc,
         argv,
         [&]() {
+            if (const auto* backend = std::getenv("VISION_CAMERA_BACKEND"))
+            {
+#ifdef VISION_MULTIMEDIA
+                if (std::string_view(backend) == "imx708" && argc == 2)
+                {
+                    physical_camera();
+                    return;
+                }
+#else
+                (void)backend;
+#endif
+                throw std::runtime_error("IMX708 requires a multimedia build and no recording arguments");
+            }
             std::unique_ptr<Recording> recording;
             if (argc == 5)
                 recording = std::make_unique<Recording>(argv[2], argv[3], argv[4]);

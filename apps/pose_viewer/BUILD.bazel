@@ -21,12 +21,38 @@ cc_test(
     ],
 )
 
+cc_library(
+    name = "screen_pixels",
+    hdrs = ["screen_pixels.h"],
+)
+
+cc_test(
+    name = "screen_pixels_test",
+    size = "small",
+    srcs = ["screen_pixels_test.cpp"],
+    deps = [":screen_pixels"],
+)
+
+_SRCS = [
+    "main.cpp",
+    "ppm_output.h",
+    "render.h",
+]
+
+_DEPS = [
+    ":matcher",
+    "//interfaces",
+    "//libs/application",
+    "//libs/application:frame_time",
+    "//libs/image",
+    "//libs/transport",
+    "@score_baselibs//score/mw/log",
+    "@score_logging//score/mw/log/backend:remote",
+]
+
 cc_binary(
     name = "pose_viewer",
-    srcs = [
-        "main.cpp",
-        "render.h",
-    ],
+    srcs = _SRCS,
     visibility = [
         "//:__pkg__",
         "//deploy/lifecycle:__pkg__",
@@ -34,14 +60,25 @@ cc_binary(
         "//tests/linux:__pkg__",
         "//tests/qnx:__pkg__",
     ],
-    deps = [
-        ":matcher",
-        "//interfaces",
-        "//libs/application",
-        "//libs/application:frame_time",
-        "//libs/image",
-        "//libs/transport",
-        "@score_baselibs//score/mw/log",
-        "@score_logging//score/mw/log/backend:remote",
+    deps = _DEPS,
+)
+
+cc_binary(
+    name = "pose_viewer_multimedia",
+    srcs = _SRCS + [
+        "screen_output.cpp",
+        "screen_output.h",
+    ],
+    local_defines = ["VISION_MULTIMEDIA"],
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:qnx",
+    ],
+    visibility = ["//deploy/lifecycle:__pkg__"],
+    deps = _DEPS + [
+        ":screen_pixels",
+        "//libs/application:multimedia_worker",
+        "@qnx_rpi5_multimedia//:screen",
     ],
 )

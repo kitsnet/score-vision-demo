@@ -177,7 +177,7 @@ _MULTIMEDIA_BUILD_FILES = [
 
 rpi5_ifs(
     name = "multimedia_image",
-    srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:autonomous_payload"],
+    srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:enforced_multimedia_payload"],
     out = "ifs-rpi5-multimedia.bin",
     build_file = ":firmware.build",
     extra_build_files = _MULTIMEDIA_BUILD_FILES,
@@ -189,7 +189,7 @@ rpi5_ifs(
 
 rpi5_ifs(
     name = "multimedia_uboot_image",
-    srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:autonomous_payload"],
+    srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:enforced_multimedia_payload"],
     out = "ifs-rpi5-multimedia.raw",
     build_file = ":uboot.build",
     extra_build_files = _MULTIMEDIA_BUILD_FILES,

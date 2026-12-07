@@ -3,13 +3,21 @@ load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("@score_lifecycle//:defs.bzl", "launch_manager_config")
 
-_BINARIES = [
-    "//apps/camera_provider",
+_SHARED_BINARIES = [
     "//apps/pose_estimator",
-    "//apps/pose_viewer",
     "//apps/vision_state_manager",
     "@score_lifecycle//score/launch_manager:launch_manager",
     "@score_logging//score/datarouter",
+]
+
+_BINARIES = _SHARED_BINARIES + [
+    "//apps/camera_provider",
+    "//apps/pose_viewer",
+]
+
+_MULTIMEDIA_BINARIES = _SHARED_BINARIES + [
+    "//apps/camera_provider:camera_provider_multimedia",
+    "//apps/pose_viewer:pose_viewer_multimedia",
 ]
 
 _LOGGING_ROLES = [
@@ -202,6 +210,24 @@ pkg_files(
     ],
 )
 
+pkg_files(
+    name = "qnx_multimedia_binaries",
+    srcs = _MULTIMEDIA_BINARIES,
+    attributes = pkg_attributes(mode = "0755"),
+    prefix = "/opt/score-vision/lifecycle/bin",
+    renames = {
+        "//apps/camera_provider:camera_provider_multimedia": "camera_provider",
+        "//apps/pose_viewer:pose_viewer_multimedia": "pose_viewer",
+    },
+    strip_prefix = strip_prefix.files_only(),
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:qnx",
+    ],
+    visibility = ["//deploy/qnx:__pkg__"],
+)
+
 genrule(
     name = "autonomous_platform_config",
     srcs = [
@@ -224,6 +250,36 @@ pkg_files(
     srcs = [
         "logging.json",
         ":autonomous_config_lm_bin",
+    ],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/opt/score-vision/lifecycle/etc",
+    strip_prefix = strip_prefix.files_only(),
+    target_compatible_with = ["@platforms//os:qnx"],
+    visibility = ["//deploy/qnx:__pkg__"],
+)
+
+genrule(
+    name = "multimedia_platform_config",
+    srcs = [
+        "identities.json",
+        "launch_manager_config.json",
+    ],
+    outs = ["multimedia/launch_manager_config.json"],
+    cmd = "$(execpath :generate_launch_config) $(location launch_manager_config.json) " +
+          "$(location identities.json) $@ qnx-secpol --multimedia",
+    tools = [":generate_launch_config"],
+)
+
+launch_manager_config(
+    name = "multimedia_config",
+    config = ":multimedia/launch_manager_config.json",
+)
+
+pkg_files(
+    name = "qnx_multimedia_config",
+    srcs = [
+        "logging.json",
+        ":multimedia_config_lm_bin",
     ],
     attributes = pkg_attributes(mode = "0444"),
     prefix = "/opt/score-vision/lifecycle/etc",
@@ -288,6 +344,7 @@ py_test(
         ":control_manifest_template",
         ":deployment_manifests",
         ":logging_config",
+        ":multimedia_platform_config",
         ":platform_config",
     ],
     deps = [

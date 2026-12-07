@@ -4,17 +4,11 @@
 #include "libs/image/nv12.h"
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
-#include <fstream>
-#include <stdexcept>
 #include <vector>
 
 namespace vision
 {
-inline void render(const VideoFrame& frame,
-                   const PoseFrame* pose,
-                   const std::filesystem::path& path,
-                   std::vector<uint8_t>& rgb)
+inline void render(const VideoFrame& frame, const PoseFrame* pose, std::vector<uint8_t>& rgb)
 {
     if (!valid(frame))
         return;
@@ -79,14 +73,5 @@ inline void render(const VideoFrame& frame,
                         for (int dx = -2; dx <= 2; ++dx)
                             draw_pixel(int(k.x * (frame.width - 1)) + dx, int(k.y * (frame.height - 1)) + dy);
         }
-    auto temp = path;
-    temp += ".tmp";
-    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-    out << "P6\n" << frame.width << " " << frame.height << "\n255\n";
-    out.write(reinterpret_cast<const char*>(rgb.data()), rgb.size());
-    out.close();
-    if (!out)
-        throw std::runtime_error("render write");
-    std::filesystem::rename(temp, path);
 }
 }  // namespace vision

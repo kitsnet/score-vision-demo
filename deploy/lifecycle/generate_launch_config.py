@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 
-def launch_config(config, identities, platform):
+def launch_config(config, identities, platform, multimedia=False):
     defaults = config["defaults"]["deployment_config"]
     alive_defaults = config["defaults"]["component_properties"]["application_profile"]["alive_supervision"]
     if platform == "linux":
@@ -33,6 +33,14 @@ def launch_config(config, identities, platform):
         }
         if platform == "qnx-secpol":
             sandbox["security_policy"] = identity["security_type"]
+    if multimedia:
+        if platform != "qnx-secpol":
+            raise ValueError("the Pi multimedia deployment requires QNX security types")
+        camera = config["components"]["camera_provider"]
+        viewer = config["components"]["pose_viewer"]
+        camera["deployment_config"]["environmental_variables"]["VISION_CAMERA_BACKEND"] = "imx708"
+        viewer["deployment_config"]["environmental_variables"]["VISION_VIEWER_BACKEND"] = "screen"
+        viewer["component_properties"]["process_arguments"] = ["etc/pose_viewer.json"]
     return config
 
 
@@ -42,8 +50,11 @@ def main():
     parser.add_argument("identities", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("platform", choices=("linux", "qnx", "qnx-secpol"))
+    parser.add_argument("--multimedia", action="store_true")
     args = parser.parse_args()
-    config = launch_config(json.loads(args.config.read_text()), json.loads(args.identities.read_text()), args.platform)
+    config = launch_config(
+        json.loads(args.config.read_text()), json.loads(args.identities.read_text()), args.platform, args.multimedia
+    )
     args.output.write_text(json.dumps(config, indent=2) + "\n")
 
 

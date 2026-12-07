@@ -1,5 +1,14 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 
+_DEPS = [
+    "//interfaces",
+    "//libs/application",
+    "//libs/application:frame_time",
+    "//libs/synthetic_scene",
+    "//libs/transport",
+    "@score_logging//score/mw/log/backend:remote",
+]
+
 cc_binary(
     name = "camera_provider",
     srcs = ["main.cpp"],
@@ -10,12 +19,27 @@ cc_binary(
         "//tests/linux:__pkg__",
         "//tests/qnx:__pkg__",
     ],
-    deps = [
-        "//interfaces",
-        "//libs/application",
-        "//libs/application:frame_time",
-        "//libs/synthetic_scene",
-        "//libs/transport",
-        "@score_logging//score/mw/log/backend:remote",
+    deps = _DEPS,
+)
+
+cc_binary(
+    name = "camera_provider_multimedia",
+    srcs = [
+        "imx708.cpp",
+        "imx708.h",
+        "main.cpp",
+    ],
+    local_defines = ["VISION_MULTIMEDIA"],
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:qnx",
+    ],
+    visibility = ["//deploy/lifecycle:__pkg__"],
+    deps = _DEPS + [
+        "//libs/application:multimedia_worker",
+        "//libs/image:nv12_downscale",
+        "@qnx_rpi5_multimedia//:camera",
+        "@score_baselibs//score/mw/log",
     ],
 )

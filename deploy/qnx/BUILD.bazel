@@ -116,8 +116,6 @@ pkg_filegroup(
     srcs = [
         ":runtime_identities",
         ":startup",
-        "//deploy/lifecycle:qnx_autonomous_config",
-        "//deploy/lifecycle:qnx_binaries",
         "//deploy/lifecycle:qnx_logging_config",
         "//deploy/lifecycle:qnx_manifests",
         "//deploy/qnx/security:image_policy",
@@ -128,15 +126,37 @@ pkg_filegroup(
     name = "autonomous_payload",
     srcs = [
         ":shared_payload",
+        "//deploy/lifecycle:qnx_autonomous_config",
+        "//deploy/lifecycle:qnx_binaries",
         "//deploy/qnx/security:enforced_startup",
     ],
     visibility = ["//deploy/qnx/rpi5:__pkg__"],
 )
 
 pkg_filegroup(
-    name = "policy_collection_payload",
+    name = "multimedia_payload",
     srcs = [
         ":shared_payload",
+        "//deploy/lifecycle:qnx_multimedia_binaries",
+        "//deploy/lifecycle:qnx_multimedia_config",
+    ],
+    tags = ["manual"],
+)
+
+pkg_filegroup(
+    name = "enforced_multimedia_payload",
+    srcs = [
+        ":multimedia_payload",
+        "//deploy/qnx/security:enforced_startup",
+    ],
+    tags = ["manual"],
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+)
+
+pkg_filegroup(
+    name = "policy_collection_payload",
+    srcs = [
+        ":multimedia_payload",
         "//deploy/qnx/security:collection_baseline",
         "//deploy/qnx/security:collection_startup",
     ],

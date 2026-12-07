@@ -164,6 +164,19 @@ class ManifestTest(unittest.TestCase):
                     self.assertEqual(sandbox["supplementary_group_ids"], [])
                     self.assertEqual(sandbox.get("security_policy"), identity["security_type"] if enforced else None)
 
+    def test_multimedia_config_changes_only_camera_and_viewer_backends(self):
+        default = json.loads((DIRECTORY / "autonomous" / "launch_manager_config.json").read_text())
+        multimedia = json.loads((DIRECTORY / "multimedia" / "launch_manager_config.json").read_text())
+        components = multimedia["components"]
+        camera = components["camera_provider"]["deployment_config"]["environmental_variables"]
+        viewer = components["pose_viewer"]
+        environment = viewer["deployment_config"]["environmental_variables"]
+        self.assertEqual(camera.pop("VISION_CAMERA_BACKEND"), "imx708")
+        self.assertEqual(environment.pop("VISION_VIEWER_BACKEND"), "screen")
+        self.assertEqual(viewer["component_properties"]["process_arguments"], ["etc/pose_viewer.json"])
+        viewer["component_properties"]["process_arguments"].append("render/latest.ppm")
+        self.assertEqual(multimedia, default)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,7 +26,9 @@ A Linux replay through genuine LoLa shared memory matched real two-person poses 
 
 ### Demonstration status HUD
 
-The HUD model, viewer, manifest and formatting tests passed. The separate Linux standalone restart test passed over LoLa shared memory. In managed Linux Docker runs over LoLa, the viewer reported RawVision with the correct recovery reason after estimator SIGKILL and SIGSTOP, then retained the reason, duration and request count after FullVision settled. The HUD-enabled Pi 5 MoveNet firmware image cross-built against QNX SDP 8.0.5 and passed the packed IFS audit. The physical HDMI observations with one estimator SIGKILL and one SIGSTOP are pending. The live presentation measurements below describe the original pipeline. [HUD acceptance procedure](../deploy/qnx/rpi5/README.md#demonstration-status-hud)
+The HUD model, viewer, manifest and formatting tests passed. The separate Linux standalone restart test passed over LoLa shared memory. In managed Linux Docker runs over LoLa, the viewer reported RawVision with the correct recovery reason after estimator SIGKILL and SIGSTOP, then retained the reason, duration and request count after FullVision settled. A focused standalone MoveNet replay showed `NO RECENT RESULTS` before the estimator started and `NO PEOPLE` with a nonzero pose result rate for an empty scene. The HUD-enabled Pi 5 MoveNet firmware image cross-built against QNX SDP 8.0.5 and passed the packed IFS audit. The physical HDMI observations with one estimator SIGKILL and one SIGSTOP are pending. The live presentation measurements below describe the original pipeline. [HUD acceptance procedure](../deploy/qnx/rpi5/README.md#demonstration-status-hud)
+
+The separate autonomous crash and authorization test and the supervision test passed locally under x86_64 QNX KVM with LoLa shared memory. Under the immutable policy, the new Status event was readable as the viewer and denied as the estimator before and after crash recovery. [Authorization model](security.md#integration-assumptions-and-enforcement)
 
 ### Low-latency live presentation
 

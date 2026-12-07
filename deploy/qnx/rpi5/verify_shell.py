@@ -267,9 +267,15 @@ def audit(root, entries, review, sdk_host, sdk_target, multimedia, policy_collec
             if tflite not in executables:
                 errors.append(f"{tflite}: expected an ELF library")
             else:
-                symbols = run(readelf, "--wide", "--dyn-syms", image_file(tflite))
+                # mkifs keeps the loader's dynamic segment and strips section headers.
+                symbols = run(readelf, "--wide", "--use-dynamic", "--syms", image_file(tflite))
+                exports = set()
+                for line in symbols.splitlines():
+                    fields = line.split()
+                    if len(fields) >= 8 and fields[3:6] == ["FUNC", "GLOBAL", "DEFAULT"] and fields[6] != "UND":
+                        exports.add(fields[7].partition("@")[0])
                 for symbol in ("TfLiteModelCreateFromFile", "TfLiteInterpreterCreate", "TfLiteInterpreterInvoke"):
-                    if not re.search(rf"\bFUNC\s+GLOBAL\s+DEFAULT\s+\d+\s+{symbol}\b", symbols):
+                    if symbol not in exports:
                         errors.append(f"{tflite}: expected exported {symbol}")
         elif tflite in entries or model in entries:
             errors.append("Unexpected MoveNet files in the dummy multimedia image")

@@ -14,6 +14,7 @@ bazel_dep(name = "rules_cc", version = "0.2.26")
 
 # Match the ITF and QNX image tooling used by the pinned communication release.
 bazel_dep(name = "platforms", version = "1.1.0", dev_dependency = True)
+bazel_dep(name = "bazel_skylib", version = "1.9.2", dev_dependency = True)
 bazel_dep(name = "rules_pkg", version = "1.2.0", dev_dependency = True)
 bazel_dep(name = "rules_python", version = "1.9.0", dev_dependency = True)
 bazel_dep(name = "rules_shell", version = "0.6.1", dev_dependency = True)
@@ -134,3 +135,6 @@ single_version_override(
     patch_strip = 1,
     patches = ["//deploy/lifecycle/patches:atomic_console_record.patch"],
 )
+
+inference = use_extension("//third_party/tflite:dependencies.bzl", "inference", dev_dependency = True)
+use_repo(inference, "movenet_license", "movenet_multipose", "tflite_abseil", "tflite_cpu")

@@ -20,6 +20,20 @@ using namespace std::chrono_literals;
 
 namespace
 {
+unsigned unsigned_setting(const char* name, unsigned fallback)
+{
+    const auto* setting = std::getenv(name);
+    if (!setting)
+        return fallback;
+    const std::string_view value(setting);
+    unsigned result{};
+    const auto end = value.data() + value.size();
+    const auto parsed = std::from_chars(value.data(), end, result);
+    if (parsed.ec != std::errc{} || parsed.ptr != end)
+        throw std::invalid_argument(std::string(name) + " must be an unsigned integer");
+    return result;
+}
+
 // Development fault injection. Only the owner of the managed working directory
 // can create this process-instance marker. The processing thread stops before inference.
 void stall_if_requested(const std::string& marker, FrameId frame)
@@ -39,6 +53,7 @@ void estimator(MoveNet* model)
     const auto estimator_epoch = new_epoch();
     auto latest = std::make_unique<VideoFrame>();
     FrameId last_processed{};
+    bool first_inference = true;
     const auto stall_marker = lifecycle_managed() ? ".fault-stall-estimator." + std::to_string(getpid()) + '.' +
                                                         std::to_string(estimator_epoch)
                                                   : std::string{};
@@ -60,29 +75,42 @@ void estimator(MoveNet* model)
                 break;
             last_processed = latest->id;
             PoseFrame pose{};
+            InferenceTiming timing{};
             if (model)
             {
                 pose.id = latest->id;
                 pose.capture_ns = latest->capture_ns;
                 pose.estimator_epoch = estimator_epoch;
                 pose.start_ns = now_ns();
-                model->estimate(*latest, pose);
+                timing = model->estimate(*latest, pose);
+                pose.end_ns = timing.finished_ns;
             }
             else
             {
                 pose = make_dummy_pose(*latest, estimator_epoch);
                 std::this_thread::sleep_for(65ms);
+                pose.end_ns = now_ns();
             }
-            pose.end_ns = now_ns();
-            if (pose_service.send([&](auto& sample) {
-                    sample = pose;
-                }))
-            {
+            const bool published = pose_service.send([&](auto& sample) {
+                sample = pose;
+            });
+            const auto published_ns = model && published ? now_ns() : 0;
+            if (published)
                 log_frame("POSE", pose.id, estimator_epoch);
-                if (model)
-                    score::mw::log::LogDebug("INFR")
-                        << "INFERENCE" << pose.id.epoch << pose.id.sequence << "people=" << pose.count
-                        << "capture_to_pose_ms=" << (pose.end_ns - pose.capture_ns) / 1'000'000.0;
+            if (model)
+            {
+                const auto preprocess = timing.preprocessed_ns - pose.start_ns;
+                const auto invoke = timing.inferred_ns - timing.preprocessed_ns;
+                const auto postprocess = timing.finished_ns - timing.inferred_ns;
+                if (first_inference)
+                {
+                    score::mw::log::LogInfo("INFR")
+                        << "MOVENET_FIRST_NS" << estimator_epoch << preprocess << invoke << postprocess;
+                    first_inference = false;
+                }
+                score::mw::log::LogDebug("INFR")
+                    << "MOVENET_FRAME_NS" << estimator_epoch << pose.id.epoch << pose.id.sequence << pose.count
+                    << pose.capture_ns << pose.start_ns << preprocess << invoke << postprocess << published_ns;
             }
         }
         health.report_progress();
@@ -101,17 +129,12 @@ int main(int argc, char** argv)
             if (argc == 3)
             {
                 const auto* library = std::getenv("VISION_TFLITE_LIBRARY");
-                auto long_edge = MoveNet::default_long_edge;
-                if (const auto* setting = std::getenv("VISION_MOVENET_LONG_EDGE"))
-                {
-                    const std::string_view value(setting);
-                    const auto end = value.data() + value.size();
-                    const auto parsed = std::from_chars(value.data(), end, long_edge);
-                    if (parsed.ec != std::errc{} || parsed.ptr != end)
-                        throw std::invalid_argument("VISION_MOVENET_LONG_EDGE must be an unsigned integer");
-                }
-                model.emplace(library ? library : "libtensorflowlite_c.so", argv[2], long_edge);
-                score::mw::log::LogInfo("INFR") << "MOVENET long_edge=" << long_edge;
+                const auto long_edge = unsigned_setting("VISION_MOVENET_LONG_EDGE", MoveNet::default_long_edge);
+                const auto threads = unsigned_setting("VISION_MOVENET_THREADS", MoveNet::default_threads);
+                const auto start = now_ns();
+                model.emplace(library ? library : "libtensorflowlite_c.so", argv[2], long_edge, threads);
+                score::mw::log::LogInfo("INFR")
+                    << "MOVENET_LOAD_NS" << getpid() << long_edge << threads << now_ns() - start;
             }
             estimator(model ? &*model : nullptr);
         },

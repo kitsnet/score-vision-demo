@@ -2,6 +2,7 @@ load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefi
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("@score_lifecycle//:defs.bzl", "launch_manager_config")
+load(":multimedia_config.bzl", "multimedia_config")
 
 _SHARED_BINARIES = [
     "//apps/pose_estimator",
@@ -258,16 +259,21 @@ pkg_files(
     visibility = ["//deploy/qnx:__pkg__"],
 )
 
-genrule(
+multimedia_config(
     name = "multimedia_platform_config",
-    srcs = [
-        "identities.json",
-        "launch_manager_config.json",
+    out = "multimedia/launch_manager_config.json",
+    config = "launch_manager_config.json",
+    generator = ":generate_launch_config",
+    identities = "identities.json",
+)
+
+config_setting(
+    name = "dummy_estimator",
+    define_values = {"vision_estimator": "dummy"},
+    visibility = [
+        "//deploy/qnx:__pkg__",
+        "//deploy/qnx/rpi5:__pkg__",
     ],
-    outs = ["multimedia/launch_manager_config.json"],
-    cmd = "$(execpath :generate_launch_config) $(location launch_manager_config.json) " +
-          "$(location identities.json) $@ qnx-secpol --multimedia",
-    tools = [":generate_launch_config"],
 )
 
 launch_manager_config(

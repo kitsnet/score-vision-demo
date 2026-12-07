@@ -1437,6 +1437,54 @@
         }
       }
     },
+    "//third_party/tflite:dependencies.bzl%inference": {
+      "general": {
+        "bzlTransitiveDigest": "2B+lCyv1gzO4YBsQxd3ErxJ4I5V+dPJ65nUolaS9e0o=",
+        "usagesDigest": "cxta0o0GKzW+8+ze4e9qji0r0AlpGM0PueWuX01ksoM=",
+        "recordedInputs": [
+          "REPO_MAPPING:,bazel_tools bazel_tools"
+        ],
+        "generatedRepoSpecs": {
+          "tflite_abseil": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "sha256": "0320586856674d16b0b7a4d4afb22151bdc798490bb7f295eddd8f6a62b46fea",
+              "strip_prefix": "abseil-cpp-fb3621f4f897824c0dbe0615fa94543df6192f30",
+              "type": "tar.gz",
+              "urls": [
+                "https://codeload.github.com/abseil/abseil-cpp/tar.gz/fb3621f4f897824c0dbe0615fa94543df6192f30"
+              ]
+            }
+          },
+          "tflite_cpu": {
+            "repoRuleId": "@@//third_party/tflite:dependencies.bzl%_runtime_repo",
+            "attributes": {
+              "build_file": "@@//third_party/tflite:runtime.BUILD",
+              "farmhash_patch": "@@//third_party/tflite:farmhash_byte_order.patch"
+            }
+          },
+          "movenet_multipose": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_file",
+            "attributes": {
+              "sha256": "d4489f89e6bd6777a8b9a1a16189832131f84ff90d82fae729e670b84d7948dd",
+              "urls": [
+                "https://www.kaggle.com/api/v1/models/google/movenet/tflite/multipose-lightning-tflite-float16/1/download/1.tflite",
+                "https://raw.githubusercontent.com/kleincode/Webcam-Pose-Estimation/fe226d846ff249ab3e6db96f6034278d4db405a2/assets/lite-model_movenet_multipose_lightning_tflite_float16_1.tflite"
+              ]
+            }
+          },
+          "movenet_license": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_file",
+            "attributes": {
+              "sha256": "f9946796a8a5bd5981565142fa42e3b0cc36aef6f80e86beaf5905b3c0fef1b5",
+              "urls": [
+                "https://raw.githubusercontent.com/kleincode/Webcam-Pose-Estimation/fe226d846ff249ab3e6db96f6034278d4db405a2/assets/lite-model_movenet_multipose_lightning_tflite_float16_1_tflite_LICENSE.txt"
+              ]
+            }
+          }
+        }
+      }
+    },
     "@@aspect_rules_esbuild+//esbuild:extensions.bzl%esbuild": {
       "general": {
         "bzlTransitiveDigest": "pgfeMgg7HAkpeZss9l526tGxTYhs/t85W2NYmH93mqI=",

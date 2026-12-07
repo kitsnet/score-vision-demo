@@ -175,12 +175,18 @@ _MULTIMEDIA_BUILD_FILES = [
     "//deploy/qnx/rpi5/multimedia:runtime.build",
 ]
 
+_MOVENET = select({
+    "//deploy/lifecycle:dummy_estimator": False,
+    "//conditions:default": True,
+})
+
 rpi5_ifs(
     name = "multimedia_image",
     srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:enforced_multimedia_payload"],
     out = "ifs-rpi5-multimedia.bin",
     build_file = ":firmware.build",
     extra_build_files = _MULTIMEDIA_BUILD_FILES,
+    movenet = _MOVENET,
     multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
     startup = ":startup-bcm2712-rpi5",
     tags = ["manual"],
@@ -193,6 +199,7 @@ rpi5_ifs(
     out = "ifs-rpi5-multimedia.raw",
     build_file = ":uboot.build",
     extra_build_files = _MULTIMEDIA_BUILD_FILES,
+    movenet = _MOVENET,
     multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
     startup = ":startup-bcm2712-rpi5",
     tags = ["manual"],
@@ -209,6 +216,7 @@ rpi5_ifs(
     out = "ifs-rpi5-multimedia-policy-collection.bin",
     build_file = ":firmware.build",
     extra_build_files = _POLICY_COLLECTION_BUILD_FILES,
+    movenet = _MOVENET,
     multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
     policy_collection = True,
     startup = ":startup-bcm2712-rpi5",
@@ -222,6 +230,7 @@ rpi5_ifs(
     out = "ifs-rpi5-multimedia-policy-collection.raw",
     build_file = ":uboot.build",
     extra_build_files = _POLICY_COLLECTION_BUILD_FILES,
+    movenet = _MOVENET,
     multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
     policy_collection = True,
     startup = ":startup-bcm2712-rpi5",

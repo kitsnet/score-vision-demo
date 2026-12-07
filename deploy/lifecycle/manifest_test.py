@@ -164,15 +164,26 @@ class ManifestTest(unittest.TestCase):
                     self.assertEqual(sandbox["supplementary_group_ids"], [])
                     self.assertEqual(sandbox.get("security_policy"), identity["security_type"] if enforced else None)
 
-    def test_multimedia_config_changes_only_camera_and_viewer_backends(self):
+    def test_multimedia_config_preserves_managed_lifecycle(self):
         default = json.loads((DIRECTORY / "autonomous" / "launch_manager_config.json").read_text())
         multimedia = json.loads((DIRECTORY / "multimedia" / "launch_manager_config.json").read_text())
         components = multimedia["components"]
         camera = components["camera_provider"]["deployment_config"]["environmental_variables"]
+        estimator = components["pose_estimator"]
         viewer = components["pose_viewer"]
         environment = viewer["deployment_config"]["environmental_variables"]
         self.assertEqual(camera.pop("VISION_CAMERA_BACKEND"), "imx708")
         self.assertEqual(environment.pop("VISION_VIEWER_BACKEND"), "screen")
+        # A diagnostic build may retain the original dummy estimator.
+        arguments = estimator["component_properties"]["process_arguments"]
+        if len(arguments) == 2:
+            path = "/opt/score-vision/lifecycle/etc/movenet-multipose.tflite"
+            self.assertEqual(arguments.pop(), path)
+            settings = estimator["deployment_config"]["environmental_variables"]
+            self.assertEqual(settings.pop("VISION_TFLITE_LIBRARY"), "/usr/lib/libtensorflowlite_c.so")
+            self.assertIn(int(settings.pop("VISION_MOVENET_LONG_EDGE")), range(32, 257, 32))
+            self.assertIn(int(settings.pop("VISION_MOVENET_THREADS")), range(1, 5))
+            self.assertEqual(environment.pop("VISION_VIEWER_LIVE_FALLBACK"), "1")
         self.assertEqual(viewer["component_properties"]["process_arguments"], ["etc/pose_viewer.json"])
         viewer["component_properties"]["process_arguments"].append("render/latest.ppm")
         self.assertEqual(multimedia, default)

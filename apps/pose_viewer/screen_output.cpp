@@ -21,6 +21,8 @@ struct Image
     std::vector<uint8_t> rgb;
     unsigned width{}, height{};
     uint64_t capture_ns{};
+    FrameId frame{};
+    uint64_t estimator_epoch{};
 };
 
 struct Display
@@ -163,7 +165,10 @@ struct ScreenOutput::Presentation
             screen_post_window(window, buffer, 0, nullptr, SCREEN_DONT_BLOCK) != 0)
             return false;
         visible_capture_ns = image.capture_ns;
+        const auto posted_ns = now_ns();
         ++posted;
+        score::mw::log::LogDebug("DIAG") << "SCREEN_POST_NS" << image.frame.epoch << image.frame.sequence
+                                         << image.estimator_epoch << image.capture_ns << posted_ns;
         return true;
     }
 
@@ -222,7 +227,7 @@ struct ScreenOutput::Presentation
 ScreenOutput::ScreenOutput() : presentation_(std::make_unique<Presentation>()) {}
 ScreenOutput::~ScreenOutput() = default;
 
-void ScreenOutput::submit(unsigned width, unsigned height, uint64_t capture_ns, std::vector<uint8_t>& rgb)
+void ScreenOutput::submit(const VideoFrame& frame, uint64_t estimator_epoch, std::vector<uint8_t>& rgb)
 {
     auto& p = *presentation_;
     const std::lock_guard<std::mutex> lock(p.mutex);
@@ -230,9 +235,11 @@ void ScreenOutput::submit(unsigned width, unsigned height, uint64_t capture_ns, 
     if (p.pending.capture_ns)
         ++p.replaced;
     p.pending.rgb.swap(rgb);
-    p.pending.width = width;
-    p.pending.height = height;
-    p.pending.capture_ns = capture_ns;
+    p.pending.width = frame.width;
+    p.pending.height = frame.height;
+    p.pending.capture_ns = frame.capture_ns;
+    p.pending.frame = frame.id;
+    p.pending.estimator_epoch = estimator_epoch;
 }
 
 void ScreenOutput::clear()

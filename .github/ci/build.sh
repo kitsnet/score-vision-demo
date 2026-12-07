@@ -39,6 +39,7 @@ case "$1" in
       --define=vision_logging=remote-diagnostic --distdir="${RUNNER_TEMP}/qnx-distdir" \
       //deploy/lifecycle:qnx_binaries //deploy/lifecycle:qnx_config //deploy/lifecycle:qnx_autonomous_config \
       //deploy/lifecycle:qnx_logging_config //deploy/qnx/security:policy //deploy/qnx/security:policy_exec //tests/logging \
+      @tflite_cpu//:libtensorflowlite_c.so \
       "${image_targets[@]}"
     if [[ ${#image_targets[@]} -gt 0 ]]; then
       images=(bazel-bin/deploy/qnx/rpi5/ifs-rpi5.{bin,raw})

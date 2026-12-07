@@ -52,19 +52,6 @@ _DEPENDENCIES = {
     ),
 }
 
-_XNNPACK_DEPENDENCIES = {
-    "cpuinfo": (
-        "https://codeload.github.com/pytorch/cpuinfo/tar.gz/ef634603954d88d2643d5809011288b890ac126e",
-        "c2280fbbc42094bfa39181231fdcf08b310e61a58159f5186b150ef58fc9b5e0",
-        "cpuinfo-ef634603954d88d2643d5809011288b890ac126e",
-    ),
-    "xnnpack": (
-        "https://codeload.github.com/google/XNNPACK/tar.gz/dcbfffb80fb4f6fcfcfb5b3723854ec8797fa546",
-        "91e60eff67bd47f4a3dae855f28f4da7cd95b50362aeebb3df6f0ee9a8042500",
-        "XNNPACK-dcbfffb80fb4f6fcfcfb5b3723854ec8797fa546",
-    ),
-}
-
 def _fetch(ctx, archive, output):
     url, digest, prefix = archive
     ctx.download_and_extract(url, output = output, sha256 = digest, stripPrefix = prefix, type = "tar.gz")
@@ -100,29 +87,13 @@ def _runtime_repo_impl(ctx):
         _fetch(ctx, archive, path)
         _clear_packages(ctx, path, recursive = True)
     ctx.patch(ctx.attr.farmhash_patch, strip = 1)
-    ctx.patch(ctx.attr.xnnpack_patch, strip = 1)
-    for name, archive in _XNNPACK_DEPENDENCIES.items():
-        path = "deps/" + name
-        _fetch(ctx, archive, path)
-        _clear_packages(ctx, path, recursive = True)
-    ctx.download_and_extract(
-        "https://codeload.github.com/Maratyszcza/FP16/zip/0a92994d729ff76a58f692d3028ca1b64b145d91",
-        output = "deps/fp16",
-        type = "zip",
-        sha256 = "e66e65515fa09927b348d3d584c68be4215cfe664100d01c9dbc7655a5716d70",
-        stripPrefix = "FP16-0a92994d729ff76a58f692d3028ca1b64b145d91",
-    )
-    _clear_packages(ctx, "deps/fp16", recursive = True)
-    ctx.symlink(ctx.attr.cpuinfo_qnx, "cpuinfo_qnx.c")
     ctx.symlink(ctx.attr.build_file, "BUILD.bazel")
 
 _runtime_repo = repository_rule(
     implementation = _runtime_repo_impl,
     attrs = {
         "build_file": attr.label(allow_single_file = True, mandatory = True),
-        "cpuinfo_qnx": attr.label(allow_single_file = True, mandatory = True),
         "farmhash_patch": attr.label(allow_single_file = True, mandatory = True),
-        "xnnpack_patch": attr.label(allow_single_file = True, mandatory = True),
     },
 )
 
@@ -137,9 +108,7 @@ def _inference_impl(ctx):
     _runtime_repo(
         name = "tflite_cpu",
         build_file = "//third_party/tflite:runtime.BUILD",
-        cpuinfo_qnx = "//third_party/tflite:cpuinfo_qnx.c",
         farmhash_patch = "//third_party/tflite:farmhash_byte_order.patch",
-        xnnpack_patch = "//third_party/tflite:xnnpack_runtime.patch",
     )
     http_file(
         name = "movenet_multipose",

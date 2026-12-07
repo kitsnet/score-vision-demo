@@ -1,18 +1,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
-load(":deps/xnnpack/microkernels.bzl", "AARCH64_ASM_MICROKERNEL_SRCS")
 
-config_setting(
-    name = "qnx_xnnpack",
-    constraint_values = [
-        "@platforms//cpu:aarch64",
-        "@platforms//os:qnx",
-    ],
-    define_values = {"vision_tflite": "xnnpack"},
-    visibility = ["//visibility:public"],
-)
-
-# CPU sources from the upstream 2.16.1 Lite build. NNAPI is a stub.
-# The built-in kernel resolver supplies all operators outside the delegate.
+# CPU sources from the upstream 2.16.1 Lite build. NNAPI is a stub and
+# accelerator delegates are disabled. The built-in kernel resolver is retained.
 _TFLITE_DIR = "tensorflow/lite/"
 
 _TFLITE_SOURCES = glob(
@@ -143,132 +132,19 @@ cc_library(
     ],
 )
 
-cc_library(
-    name = "cpuinfo_qnx",
-    srcs = [
-        "cpuinfo_qnx.c",
-        "deps/cpuinfo/src/api.c",
-        "deps/cpuinfo/src/arm/uarch.c",
-        "deps/cpuinfo/src/log.c",
-    ],
-    hdrs = ["deps/cpuinfo/include/cpuinfo.h"],
-    includes = [
-        "deps/cpuinfo/include",
-        "deps/cpuinfo/src",
-    ],
-    local_defines = ["CPUINFO_LOG_LEVEL=2"],
-    textual_hdrs = glob(["deps/cpuinfo/src/**/*.h"]),
-)
-
-_XNN = "deps/xnnpack/"
-
-_XNN_DEFINES = [
-    "XNN_ENABLE_ASSEMBLY=1",
-    "XNN_ENABLE_CPUINFO=1",
-    "XNN_ENABLE_JIT=0",
-    "XNN_ENABLE_ARM_FP16_SCALAR=0",
-    "XNN_ENABLE_ARM_FP16_VECTOR=1",
-    "XNN_ENABLE_ARM_DOTPROD=1",
-    "XNN_ENABLE_ARM_BF16=0",
-    "XNN_ENABLE_ARM_I8MM=0",
-    "XNN_ENABLE_MEMOPT=1",
-    "XNN_ENABLE_SPARSE=1",
-    "XNN_ENABLE_GEMM_M_SPECIALIZATION=1",
-    "XNN_ENABLE_DWCONV_MULTIPASS=1",
-    "XNN_LOG_LEVEL=1",
-]
-
-cc_library(
-    name = "xnnpack_headers",
-    hdrs = glob([
-        _XNN + "include/*.h",
-        _XNN + "src/xnnpack/*.h",
-        "deps/fp16/include/**/*.h",
-    ]),
-    defines = _XNN_DEFINES,
-    includes = [
-        _XNN + "include",
-        _XNN + "src",
-        "deps/fp16/include",
-    ],
-    deps = [":pthreadpool"],
-)
-
-# Use the production amalgamations and assembly list from pinned XNNPACK.
-# Compile optional ISA kernels separately from the baseline and dispatch code.
-cc_library(
-    name = "xnnpack_arm_extensions",
-    srcs = [_XNN + "src/amalgam/gen/" + name + ".c" for name in [
-        "neondot",
-        "neondot-aarch64",
-        "neondotfp16-aarch64",
-        "neondotfp16arith",
-        "neonfp16arith",
-        "neonfp16arith-aarch64",
-    ]],
-    copts = [
-        "-O3",
-        "-march=armv8.2-a+fp16+dotprod",
-    ],
-    deps = [":xnnpack_headers"],
-)
-
-cc_library(
-    name = "xnnpack_assembly",
-    srcs = [_XNN + path for path in AARCH64_ASM_MICROKERNEL_SRCS],
-    copts = ["-Wa,-march=armv8.2-a+fp16+dotprod"],
-    deps = [":xnnpack_headers"],
-)
-
-cc_library(
-    name = "xnnpack",
-    srcs = glob([_XNN + path for path in [
-        "src/*.c",
-        "src/configs/*.c",
-        "src/enums/*.c",
-        "src/operators/*.c",
-        "src/subgraph/*.c",
-        "src/tables/*.c",
-    ]]) + [_XNN + "src/amalgam/gen/" + name + ".c" for name in [
-        "neon",
-        "neon-aarch64",
-        "neonfma",
-        "neonfma-aarch64",
-        "neonfp16",
-        "neonv8",
-        "scalar",
-    ]],
-    copts = ["-O3"],
-    deps = [
-        ":cpuinfo_qnx",
-        ":xnnpack_arm_extensions",
-        ":xnnpack_assembly",
-        ":xnnpack_headers",
-    ],
-)
-
 cc_binary(
     name = "libtensorflowlite_c.so",
     srcs = _TFLITE_SOURCES + glob([
         "tensorflow/lite/**/*.h",
         "third_party/fft2d/*.h",
         "third_party/xla/third_party/tsl/tsl/**/*.h",
-    ]) + ["tensorflow/core/public/version.h"] + select({
-        ":qnx_xnnpack": [
-            "tensorflow/lite/delegates/xnnpack/quantization_util.cc",
-            "tensorflow/lite/delegates/xnnpack/xnnpack_delegate.cc",
-        ],
-        "//conditions:default": [],
-    }),
+    ]) + ["tensorflow/core/public/version.h"],
     additional_linker_inputs = ["tensorflow/lite/c/version_script.lds"],
     copts = [
         "-O3",
         "-fPIC",
     ],
-    defines = ["TF_LITE_DISABLE_X86_NEON"] + select({
-        ":qnx_xnnpack": ["TFLITE_BUILD_WITH_XNNPACK_DELEGATE"],
-        "//conditions:default": [],
-    }),
+    defines = ["TF_LITE_DISABLE_X86_NEON"],
     includes = [
         ".",
         "deps/gemmlowp",
@@ -292,17 +168,11 @@ cc_binary(
         "@tflite_abseil//absl/strings",
         "@tflite_abseil//absl/synchronization",
         "@tflite_abseil//absl/types:variant",
-    ] + select({
-        ":qnx_xnnpack": [":xnnpack"],
-        "//conditions:default": [],
-    }),
+    ],
 )
 
 exports_files([
     "LICENSE",
-    "deps/cpuinfo/LICENSE",
-    "deps/fp16/LICENSE",
-    "deps/xnnpack/LICENSE",
     "deps/eigen/COPYING.APACHE",
     "deps/eigen/COPYING.BSD",
     "deps/eigen/COPYING.MINPACK",

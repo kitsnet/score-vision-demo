@@ -1,10 +1,8 @@
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_filegroup", "pkg_files", "strip_prefix")
 
 exports_files([
-    "cpuinfo_qnx.c",
     "farmhash_byte_order.patch",
     "runtime.BUILD",
-    "xnnpack_runtime.patch",
 ])
 
 pkg_files(
@@ -45,24 +43,12 @@ _LICENSES = {
     "@tflite_cpu//:deps/ruy/LICENSE": "ruy-LICENSE.txt",
 }
 
-_XNNPACK_LICENSES = {
-    "@tflite_cpu//:deps/cpuinfo/LICENSE": "cpuinfo-LICENSE.txt",
-    "@tflite_cpu//:deps/fp16/LICENSE": "fp16-LICENSE.txt",
-    "@tflite_cpu//:deps/xnnpack/LICENSE": "xnnpack-LICENSE.txt",
-}
-
 pkg_files(
     name = "licenses",
-    srcs = _LICENSES.keys() + select({
-        "@tflite_cpu//:qnx_xnnpack": _XNNPACK_LICENSES.keys(),
-        "//conditions:default": [],
-    }),
+    srcs = _LICENSES.keys(),
     attributes = pkg_attributes(mode = "0444"),
     prefix = "/opt/score-vision/lifecycle/licenses",
-    renames = select({
-        "@tflite_cpu//:qnx_xnnpack": _LICENSES | _XNNPACK_LICENSES,
-        "//conditions:default": _LICENSES,
-    }),
+    renames = _LICENSES,
     strip_prefix = strip_prefix.files_only(),
     tags = ["manual"],
 )

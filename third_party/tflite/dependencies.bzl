@@ -100,7 +100,7 @@ def _runtime_repo_impl(ctx):
         _fetch(ctx, archive, path)
         _clear_packages(ctx, path, recursive = True)
     ctx.patch(ctx.attr.farmhash_patch, strip = 1)
-    ctx.patch(ctx.attr.xnnpack_diagnostics_patch, strip = 1)
+    ctx.patch(ctx.attr.xnnpack_patch, strip = 1)
     for name, archive in _XNNPACK_DEPENDENCIES.items():
         path = "deps/" + name
         _fetch(ctx, archive, path)
@@ -122,7 +122,7 @@ _runtime_repo = repository_rule(
         "build_file": attr.label(allow_single_file = True, mandatory = True),
         "cpuinfo_qnx": attr.label(allow_single_file = True, mandatory = True),
         "farmhash_patch": attr.label(allow_single_file = True, mandatory = True),
-        "xnnpack_diagnostics_patch": attr.label(allow_single_file = True, mandatory = True),
+        "xnnpack_patch": attr.label(allow_single_file = True, mandatory = True),
     },
 )
 
@@ -139,7 +139,7 @@ def _inference_impl(ctx):
         build_file = "//third_party/tflite:runtime.BUILD",
         cpuinfo_qnx = "//third_party/tflite:cpuinfo_qnx.c",
         farmhash_patch = "//third_party/tflite:farmhash_byte_order.patch",
-        xnnpack_diagnostics_patch = "//third_party/tflite:xnnpack_diagnostics.patch",
+        xnnpack_patch = "//third_party/tflite:xnnpack_runtime.patch",
     )
     http_file(
         name = "movenet_multipose",

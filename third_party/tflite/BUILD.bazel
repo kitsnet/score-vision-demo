@@ -4,7 +4,7 @@ exports_files([
     "cpuinfo_qnx.c",
     "farmhash_byte_order.patch",
     "runtime.BUILD",
-    "xnnpack_diagnostics.patch",
+    "xnnpack_runtime.patch",
 ])
 
 pkg_files(

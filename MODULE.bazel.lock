@@ -1439,7 +1439,7 @@
     },
     "//third_party/tflite:dependencies.bzl%inference": {
       "general": {
-        "bzlTransitiveDigest": "PIu4cRT7M4q4x0jCraluVkb7D4dHN1K9Qa4WXfFwiGk=",
+        "bzlTransitiveDigest": "6Wtvt7mzeRDKHN3HOHeTXvsds4UfkV+/6+DJgZY3tII=",
         "usagesDigest": "cxta0o0GKzW+8+ze4e9qji0r0AlpGM0PueWuX01ksoM=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -1462,7 +1462,7 @@
               "build_file": "@@//third_party/tflite:runtime.BUILD",
               "cpuinfo_qnx": "@@//third_party/tflite:cpuinfo_qnx.c",
               "farmhash_patch": "@@//third_party/tflite:farmhash_byte_order.patch",
-              "xnnpack_diagnostics_patch": "@@//third_party/tflite:xnnpack_diagnostics.patch"
+              "xnnpack_patch": "@@//third_party/tflite:xnnpack_runtime.patch"
             }
           },
           "movenet_multipose": {

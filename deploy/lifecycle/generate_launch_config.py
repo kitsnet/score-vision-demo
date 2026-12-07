@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 
-def launch_config(config, identities, platform, multimedia=False):
+def launch_config(config, identities, platform, multimedia=False, backend="movenet", long_edge=256, threads=2):
     defaults = config["defaults"]["deployment_config"]
     alive_defaults = config["defaults"]["component_properties"]["application_profile"]["alive_supervision"]
     if platform == "linux":
@@ -37,10 +37,22 @@ def launch_config(config, identities, platform, multimedia=False):
         if platform != "qnx-secpol":
             raise ValueError("the Pi multimedia deployment requires QNX security types")
         camera = config["components"]["camera_provider"]
+        estimator = config["components"]["pose_estimator"]
         viewer = config["components"]["pose_viewer"]
         camera["deployment_config"]["environmental_variables"]["VISION_CAMERA_BACKEND"] = "imx708"
         viewer["deployment_config"]["environmental_variables"]["VISION_VIEWER_BACKEND"] = "screen"
         viewer["component_properties"]["process_arguments"] = ["etc/pose_viewer.json"]
+        if backend == "movenet":
+            if long_edge not in range(32, 257, 32) or threads not in range(1, 5):
+                raise ValueError("MoveNet requires a multiple of 32 from 32 to 256 and 1 to 4 threads")
+            model = f"{config_root}/movenet-multipose.tflite"
+            estimator["component_properties"]["process_arguments"].append(model)
+            estimator["deployment_config"]["environmental_variables"].update(
+                VISION_TFLITE_LIBRARY="/usr/lib/libtensorflowlite_c.so",
+                VISION_MOVENET_LONG_EDGE=str(long_edge),
+                VISION_MOVENET_THREADS=str(threads),
+            )
+            viewer["deployment_config"]["environmental_variables"]["VISION_VIEWER_LIVE_FALLBACK"] = "1"
     return config
 
 
@@ -51,9 +63,18 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("platform", choices=("linux", "qnx", "qnx-secpol"))
     parser.add_argument("--multimedia", action="store_true")
+    parser.add_argument("--backend", choices=("movenet", "dummy"), default="movenet")
+    parser.add_argument("--long-edge", type=int, default=256)
+    parser.add_argument("--threads", type=int, default=2)
     args = parser.parse_args()
     config = launch_config(
-        json.loads(args.config.read_text()), json.loads(args.identities.read_text()), args.platform, args.multimedia
+        json.loads(args.config.read_text()),
+        json.loads(args.identities.read_text()),
+        args.platform,
+        args.multimedia,
+        args.backend,
+        args.long_edge,
+        args.threads,
     )
     args.output.write_text(json.dumps(config, indent=2) + "\n")
 

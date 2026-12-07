@@ -139,7 +139,10 @@ pkg_filegroup(
         ":shared_payload",
         "//deploy/lifecycle:qnx_multimedia_binaries",
         "//deploy/lifecycle:qnx_multimedia_config",
-    ],
+    ] + select({
+        "//deploy/lifecycle:dummy_estimator": [],
+        "//conditions:default": ["//third_party/tflite:inference_payload"],
+    }),
     tags = ["manual"],
 )
 

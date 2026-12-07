@@ -26,7 +26,7 @@ bazel build --lockfile_mode=error --distdir=/path/to/qnx-distdir \
   --config=qnx-aarch64 --define=vision_logging=remote-diagnostic //deploy/qnx/rpi5:image
 ```
 
-For live IMX708 video and dummy pose overlays on HDMI, build the [Pi 5 multimedia image](deploy/qnx/rpi5/README.md#managed-multimedia-image) with its separately staged QNX packages. The standard Pi image uses synthetic NV12, dummy inference and PPM output.
+For live IMX708 video and MoveNet MultiPose overlays on HDMI, build the [Pi 5 multimedia image](deploy/qnx/rpi5/README.md#managed-multimedia-image) with its separately staged QNX packages. The standard Pi image uses synthetic NV12, dummy inference and PPM output. The multimedia image also supports dummy inference for comparison.
 
 ## Run with Launch Manager on Linux
 
@@ -85,7 +85,9 @@ Follow the Linux build and manifest steps above. Download Google’s MoveNet Mul
 
 ```sh
 curl -fL 'https://www.kaggle.com/api/v1/models/google/movenet/tflite/multipose-lightning-tflite-float16/1/download/1.tflite' \
-  -o build/demo/movenet-multipose.tflite
+  -o build/demo/movenet-multipose.tflite ||
+  curl -fL 'https://raw.githubusercontent.com/kleincode/Webcam-Pose-Estimation/fe226d846ff249ab3e6db96f6034278d4db405a2/assets/lite-model_movenet_multipose_lightning_tflite_float16_1.tflite' \
+    -o build/demo/movenet-multipose.tflite
 sha256sum build/demo/movenet-multipose.tflite
 ffmpeg -i recording.mp4 -an \
   -vf 'fps=30,scale=640:360:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt601:out_range=tv,pad=640:360:(ow-iw)/2:(oh-ih)/2' \
@@ -108,11 +110,11 @@ Start these in separate terminals.
 | Estimator | `MW_LOG_CONFIG_FILE=bazel-bin/deploy/lifecycle/standalone_logging/pose_estimator.json VISION_TFLITE_LIBRARY="$PWD/build/tflite/libtensorflowlite_c.so" bazel-bin/apps/pose_estimator/pose_estimator build/demo/pose_estimator.json build/demo/movenet-multipose.tflite` |
 | Camera | `MW_LOG_CONFIG_FILE=bazel-bin/deploy/lifecycle/standalone_logging/camera_provider.json bazel-bin/apps/camera_provider/camera_provider build/demo/camera_provider.json build/demo/recording.nv12 640 360` |
 
-The estimator logs the number of people and capture-to-pose latency for each published result. To swap back to dummy inference, stop the estimator and relaunch it with the same manifest and no model argument. Leave the camera and viewer running.
+With diagnostic logging, the estimator records the number of people, inference stages and pose publication time for each processed frame. To swap back to dummy inference, stop the estimator and relaunch it with the same manifest and no model argument. Leave the camera and viewer running.
 
-Set `VISION_MOVENET_LONG_EDGE=192` when launching the estimator to try a smaller model input. The default is 256 pixels. Choose a multiple of 32 from 32 to 256. The estimator preserves aspect ratio, and the viewer draws the result on the original camera frame. Smaller inputs can lose people and keypoints, especially near the image edges.
+Set `VISION_MOVENET_LONG_EDGE=192` when launching the estimator to try a smaller model input. The default is 256 pixels. Choose a multiple of 32 from 32 to 256. Set `VISION_MOVENET_THREADS` to a value from 1 to 4, with a default of 2. The estimator preserves aspect ratio, and the viewer draws the result on the original camera frame. Smaller inputs can lose people and keypoints, especially near the image edges.
 
-On QNX, set `VISION_TFLITE_LIBRARY` to the target’s `libtensorflow-lite.so` and make its dependencies available to the guest’s dynamic loader. Supply the same model file. [QNX TensorFlow Lite port](https://github.com/qnx-ports/build-files/tree/main/ports/tensorflow)
+The Pi multimedia image sets `VISION_TFLITE_LIBRARY` to its Bazel-built `/usr/lib/libtensorflowlite_c.so` and supplies the same model. [Runtime and model pins](third_party/tflite/README.md)
 
 ## Check crash recovery
 

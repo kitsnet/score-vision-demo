@@ -33,7 +33,7 @@ def main():
         if managed:
             config["contextConfigs"] = [
                 {"name": "DIAG", "logLevel": "kDebug" if diagnostic or remote else "kInfo"},
-                {"name": "INFR", "logLevel": "kInfo"},
+                {"name": "INFR", "logLevel": "kDebug" if diagnostic or remote else "kInfo"},
             ]
             if remote:
                 config.update(

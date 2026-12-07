@@ -33,6 +33,17 @@ int main()
     auto restarted_pose = make_dummy_pose(*frame, 8);
     matcher.add_pose(restarted_pose);
     CHECK(matcher.match(now_ns()).second->estimator_epoch == 8);
+    CHECK(matcher.retention({2, 1}) == FrameRetention::Retained);
+    CHECK(matcher.retention({1, 1}) == FrameRetention::Unavailable);
+    for (uint64_t sequence = 2; sequence <= 25; ++sequence)
+    {
+        frame->id.sequence = sequence;
+        matcher.add_frame(*frame);
+    }
+    CHECK(matcher.retention({2, 1}) == FrameRetention::Evicted);
+    CHECK(matcher.retention({2, 2}) == FrameRetention::Retained);
+    CHECK(matcher.retention({2, 26}) == FrameRetention::Unavailable);
+    CHECK(matcher.match(now_ns()).second == nullptr);
     frame->size_bytes = 0;
     CHECK(!valid(*frame));
     return 0;

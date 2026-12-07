@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include "interfaces/types.h"
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -13,7 +14,7 @@ class ScreenOutput
     ScreenOutput();
     ~ScreenOutput();
 
-    void submit(unsigned width, unsigned height, uint64_t capture_ns, std::vector<uint8_t>& rgb);
+    void submit(const VideoFrame& frame, uint64_t estimator_epoch, std::vector<uint8_t>& rgb);
     void clear();
     bool healthy();
     void report_stats();

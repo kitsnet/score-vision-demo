@@ -20,6 +20,8 @@ A maintainer booted the 8.0.5 image on a physical Raspberry Pi 5 and observed DL
 
 ## Managed Raspberry Pi 5 multimedia pipeline
 
+The MoveNet integration cross-built the TensorFlow Lite 2.16.1 C library with the existing QNX SDP 8.0.5 AArch64 toolchain. The build linked against the image's existing QNX system libraries and produced native NEON code. The run-time validation starts from the PR #18 managed multimedia baseline described below. [Inference sources and acceleration](../third_party/tflite/README.md) · [Physical acceptance and measurement procedure](../deploy/qnx/rpi5/README.md#managed-pipeline-acceptance)
+
 PR #17's enforced-policy Camera API transcript confirms that the IMX708 advertises 1536 × 864 NV12 at 30 FPS. The managed provider requests that mode and downsamples to packed 768 × 432 NV12. The portable downscaling test covers tight and padded Y and UV strides, a gap between the planes, separate U and V filtering, and invalid input layouts. The multimedia viewer uses the existing RGB renderer and QNX Screen. Both roles use the identities and policy established in PR #17.
 
 The physical Pi 5 booted the managed firmware IFS from `b66d50a` with SHA-256 `b136b15ef95001cc742ed5b21298c10a36f6d8cb742fedc0e89166749cd2e210`. Immutable policy `2605651840` was active. Ethernet reported no carrier and HDMI was disconnected. All four roles reached ready under their configured credentials before IMX708 started. Camera unit 2 negotiated 1536 × 864 NV12 at 30 FPS with 1,536-byte Y and UV strides and UV offset 1,327,104. The viewer matched camera frames and dummy poses through genuine LoLa shared memory. Screen reported a 1024 × 600 logical display and accepted 768 × 432 buffers.

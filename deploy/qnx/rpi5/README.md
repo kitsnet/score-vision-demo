@@ -118,7 +118,7 @@ Previous synthetic-image bring-up verified autonomous rendering, writable QNX6, 
 
 ## Managed multimedia image
 
-The multimedia targets add the QNX Screen and DRM stack, two BSP camera I²C instances, RP1 CSI and PiSP support, and Sensor Framework with the IMX708 driver and IPA. Launch Manager starts the IMX708 provider, dummy estimator, Screen viewer and State Manager independently of multimedia services and Ethernet. The manual hosted AArch64 job builds the synthetic images with the SDK and PCI inputs. Build the multimedia images locally with the separately staged packages. [Multimedia package inventory](../../../docs/qnx-sdp.md#stage-the-raspberry-pi-multimedia-bundle)
+The multimedia targets add the QNX Screen and DRM stack, two BSP camera I²C instances, RP1 CSI and PiSP support, and Sensor Framework with the IMX708 driver and IPA. Launch Manager starts the IMX708 provider, MoveNet MultiPose estimator, Screen viewer and State Manager independently of multimedia services and Ethernet. Bazel builds the TensorFlow Lite C runtime with the pinned QNX 8.0.5 SDK and packages it with the unchanged MoveNet model. The manual hosted AArch64 job cross-builds the runtime and synthetic deployment. Build the multimedia images locally with the separately staged packages. [Multimedia package inventory](../../../docs/qnx-sdp.md#stage-the-raspberry-pi-multimedia-bundle) · [Inference sources and licenses](../../../third_party/tflite/README.md)
 
 Stage the shared SDK and PCI input as above, then add the separately packed multimedia bundle to the same distribution directory.
 
@@ -128,6 +128,8 @@ bazel build --lockfile_mode=error --config=qnx-aarch64 --define=vision_logging=r
   --distdir="$distdir" //deploy/qnx/rpi5:multimedia_image //deploy/qnx/rpi5:multimedia_uboot_image
 sha256sum bazel-bin/deploy/qnx/rpi5/ifs-rpi5-multimedia.{bin,raw}
 ```
+
+The provisional MoveNet configuration uses a 256-pixel long edge and two threads. Vary these with `--define=vision_movenet_long_edge=192` and `--define=vision_movenet_threads=1`. Build with `--define=vision_estimator=dummy` to reproduce the original managed multimedia pipeline. That image omits the model and C runtime. Give each measured image a distinct saved filename before building another configuration.
 
 For firmware boot, follow [the boot file instructions](#firmware-boot-files) and install the multimedia IFS under the filename in `config.txt`. For U-Boot, use `ifs-rpi5-multimedia.raw` with the same load address and command as the synthetic image.
 
@@ -139,14 +141,14 @@ cp bazel-bin/deploy/qnx/rpi5/ifs-rpi5-multimedia.bin "$boot_dir/ifs-rpi5.bin"
 
 With power disconnected, attach the Camera Module 3, a powered display on HDMI0 and the debug UART. Boot the enforced multimedia image with Ethernet unplugged. Capture serial from reset and record the commit, IFS SHA-256, boot method and active immutable policy ID.
 
-1. Confirm all four managed roles reach ready. Observe live moving video on HDMI with recognizable colors, correct proportions and dummy skeletons. The pose is deterministic, so it need only match a frame's identity.
+1. Confirm all four managed roles reach ready and the estimator records `MOVENET_LOAD_NS` and `MOVENET_FIRST_NS`. Observe live video on HDMI with recognizable colors and correct proportions. Move in front of the camera alone, then with at least one other person, then step out of frame. Verify that skeletons follow visible people and disappear in the empty scene. Check the corresponding people counts and camera frame IDs in the diagnostic records.
 2. In the Lifecycle log, check `IMX708_STARTED` for 1536 × 864 at 30 FPS, `IMX708_LAYOUT` for the actual strides and offset, and `SCREEN_READY` for the physical display dimensions and 768 × 432 buffers. Capture steady-state throughput and CPU from several five-second intervals.
-3. From serial, SIGKILL the estimator PID from its latest `READY` record. Confirm raw video advances through RawVision and dummy overlays resume with a replacement estimator. The camera epoch and both video PIDs should stay the same.
+3. From serial, SIGKILL the estimator PID from its latest `READY` record. Confirm that raw video advances through RawVision and real overlays resume with a replacement estimator. The camera epoch, camera PID and viewer PID should stay the same. On a fresh boot, SIGSTOP the estimator and repeat the observations. Require a native Alive expiry and manager-initiated termination before recovery. [Fault verification](../../../docs/health-supervision.md#recovery-scope-and-fault-injection)
 4. SIGKILL the camera PID. Leave the viewer running. Confirm the camera returns with a new PID and epoch, the original viewer resumes through its existing subscription, and the estimator returns in FullVision. For a sustained camera outage, stop Sensor Framework while the viewer runs and check that Screen hides the expired video. Restart Sensor Framework with its original settings and verify that capture and presentation resume. For a display outage, disconnect HDMI and confirm the application remains managed. After reconnect, check presentation where the pinned display service supports hotplug.
 5. Stop Launch Manager with SIGTERM and wait for status zero. Stop multimedia services in reverse dependency order, reboot the same image and confirm video, overlays and fresh producer epochs again. [Shutdown commands](#multimedia-shutdown-and-reboot)
 
 ```sh
-tail -n 150 /var/score-vision/lifecycle.log | grep -E 'READY|IMX708_|SCREEN_|CAMERA_OFFLINE|RAW|OVERLAY'
+tail -n 150 /var/score-vision/lifecycle.log | grep -E 'READY|MOVENET_|IMX708_|SCREEN_|CAMERA_OFFLINE|RAW|OVERLAY'
 ```
 
 Record `received`, `published`, `rendered` and `posted` divided by elapsed seconds. Record Camera API drops, inferred cadence gaps, invalid frames, latest-frame discards and publication drops separately. The Screen counters distinguish replaced frames, busy buffers and unavailable or stale submissions. Counts at different pipeline stages can describe the same frame. Divide `cpu_ms` by `elapsed_ms` and multiply by 100 for approximate camera or viewer utilization, expressed as a percentage of one core. Use `pidin times` snapshots for the estimator and platform services if measuring the whole deployment. `timestamp_fallback` counts camera timestamps that failed the monotonic-domain or ordering check.
@@ -154,6 +156,24 @@ Record `received`, `published`, `rendered` and `posted` divided by elapsed secon
 The multimedia binaries also support direct startup as their existing unprivileged roles. Set `VISION_CAMERA_BACKEND=imx708` with the camera manifest and `VISION_VIEWER_BACKEND=screen` with the viewer manifest. An optional viewer path such as `render/latest.ppm` enables atomic PPM alongside Screen. The generated multimedia configuration selects Screen alone. With the backend variables unset, the binaries retain the usual synthetic or replay input and PPM output.
 
 Future automated verification could capture the application window with `screen_read_window()` or use `screen_read_display()` from a separate privileged test observer to verify physical composition. The viewer uses an ordinary Screen application context. [QNX screenshot APIs](https://qnx.com/developers/docs/8.0/com.qnx.doc.screen/topic/manual/cscreen_screenshot.html)
+
+### Measure MoveNet on the board
+
+Use the enforced multimedia image, the same display mode and camera setup, and the same scene sequence for each build. Compare 192 and 256 long edges with 1, 2 and 3 threads. Include the dummy multimedia image as a baseline for camera and display load. At 768 × 432, the two real input sizes are 192 × 128 and 256 × 160 after padding.
+
+Collect a boot log for startup timing and a steady run of at least 60 seconds per setting. Copy the complete Lifecycle log off the board or export decoded DataRouter records. With `vision_logging=remote`, debug records are available in DLT and filtered from the Lifecycle console log. With `diagnostic` or `remote-diagnostic`, copy `lifecycle.log.1` before `lifecycle.log` if the ring rotated. The short run and one process epoch per capture keep the timing windows comparable. [DLT capture](../../../docs/deployment.md#logging-profiles-and-datarouter)
+
+```sh
+python3 deploy/qnx/rpi5/summarize_movenet.py run.log --warmup 10
+```
+
+`MOVENET_LOAD_NS` measures dynamic library loading, model mapping and interpreter creation. `MOVENET_FIRST_NS` measures the first frame's full processing time, including tensor allocation in preprocessing. Per-frame records time preprocessing, Invoke, postprocessing and successful LoLa publication separately. `SCREEN_POST_NS` uses the return from a successful Screen post as the presentation endpoint. The asynchronous post measures application-to-Screen latency and excludes HDMI scanout and panel response.
+
+Check the retained, evicted and unavailable counts in `VIEW_HISTORY`. At 30 FPS, 24 frames span about 0.77 seconds from oldest to newest. A pose can also miss because its input frame never reached the viewer. Compare the observed eviction count, capture-to-pose P95 and longest delays across the measurement runs. Check `SCREEN_STATS` for busy buffers and replaced submissions and compare the raw and overlaid capture-to-post distributions.
+
+From serial, record `pidin times` twice around a known wall-clock interval, `pidin mem` for the process mappings and `pidin info` for total and free memory. Aggregate CPU with the pinned SDK's `top -b -i 6 -D 10`, staged as a serial diagnostic if needed. Report per-process CPU as a percentage of one core and system utilization as a percentage of all four cores. Keep shared mapping sizes separate when interpreting process memory. [QNX pidin](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/p/pidin.html) · [QNX top](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/t/top.html)
+
+Repeat the chosen profile for at least 20 minutes and record ambient conditions and cooling. From the privileged serial console use the matching BSP's `mbox-bcm temperature`, `mbox-bcm clockratemeasured:3` and `mbox-bcm throttled` when the diagnostic is available. Sample at regular intervals alongside inference and camera rates. Preserve the immutable policy for acceptance. If a probe requires additional permissions, collect the evidence separately before considering a narrowly scoped grant. [QNX mailbox utility](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp_raspberrypi.bcm2712.rpi5_8.0/topic/mbox-bcm.html) · [Policy collection](../../../docs/security.md#policy-development-for-hardware-and-services)
 
 ### Standalone hardware diagnostics
 

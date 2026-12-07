@@ -10,6 +10,7 @@
 #include "libs/application/frame_time.h"
 #include "libs/transport/score_transport.h"
 #include "score/mw/log/logging.h"
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <optional>
@@ -23,7 +24,7 @@ using namespace std::chrono_literals;
 
 namespace
 {
-void viewer(const char* output, bool screen_enabled)
+void viewer(const char* output, bool screen_enabled, bool live_fallback)
 {
     Subscriber<Camera> camera_service;
     Subscriber<Pose> pose_service;
@@ -45,7 +46,11 @@ void viewer(const char* output, bool screen_enabled)
         if (fresh(frame.capture_ns, now_ns()))
             matcher.add_frame(frame);
     };
+    std::array<uint64_t, 3> history{};
+    auto history_report = now_ns() + 5'000'000'000;
     const auto receive_pose = [&](const PoseFrame& pose) {
+        if (live_fallback)
+            ++history[static_cast<std::size_t>(matcher.retention(pose.id))];
         matcher.add_pose(pose);
     };
     // Initiate discovery before reporting readiness. Missing services can be discovered on later polls.
@@ -54,12 +59,22 @@ void viewer(const char* output, bool screen_enabled)
     ApplicationHealth health("pose_viewer");
     FrameId last_rendered{};
     uint64_t last_estimator_epoch = 0;
+    FrameId last_overlay{};
+    uint64_t last_overlay_epoch = 0;
+    uint64_t overlay_until = 0;
     bool offline = false;
     while (!stop_requested)
     {
         camera_service.poll(receive_frame);
         pose_service.poll(receive_pose);
         const auto now = now_ns();
+        if (live_fallback && now >= history_report)
+        {
+            score::mw::log::LogInfo("DIAG")
+                << "VIEW_HISTORY retained evicted unavailable" << history[0] << history[1] << history[2];
+            history = {};
+            history_report = now + 5'000'000'000;
+        }
         auto latest = matcher.latest();
         if (!latest || !fresh(latest->capture_ns, now))
         {
@@ -77,11 +92,30 @@ void viewer(const char* output, bool screen_enabled)
             matcher.clear();
             last_rendered = {};
             last_estimator_epoch = 0;
+            last_overlay = {};
+            last_overlay_epoch = 0;
+            overlay_until = 0;
         }
         else
         {
             offline = false;
             auto [frame, pose] = matcher.match(now);
+            if (live_fallback && pose)
+            {
+                if (pose->id != last_overlay || pose->estimator_epoch != last_overlay_epoch)
+                {
+                    last_overlay = pose->id;
+                    last_overlay_epoch = pose->estimator_epoch;
+                    // Give each synchronized result a short display interval, then
+                    // let the raw feed advance until the next result arrives.
+                    overlay_until = now + 100'000'000;
+                }
+                if (pose->count == 0 || now >= overlay_until)
+                {
+                    frame = nullptr;
+                    pose = nullptr;
+                }
+            }
             if (!frame)
                 frame = latest;
             auto estimator_epoch = pose ? pose->estimator_epoch : 0;
@@ -92,7 +126,7 @@ void viewer(const char* output, bool screen_enabled)
                     ppm->present(frame->width, frame->height, rgb);
 #ifdef VISION_MULTIMEDIA
                 if (screen)
-                    screen->submit(frame->width, frame->height, frame->capture_ns, rgb);
+                    screen->submit(*frame, estimator_epoch, rgb);
 #endif
                 log_frame(pose ? "OVERLAY" : "RAW", frame->id, estimator_epoch);
                 last_rendered = frame->id;
@@ -120,7 +154,9 @@ int main(int argc, char** argv)
             const bool screen_enabled = backend && std::string_view(backend) == "screen";
             if (backend && !screen_enabled)
                 throw std::runtime_error("VISION_VIEWER_BACKEND must be screen when set");
-            viewer(argc > 2 ? argv[2] : (screen_enabled ? nullptr : "latest.ppm"), screen_enabled);
+            const auto* fallback = std::getenv("VISION_VIEWER_LIVE_FALLBACK");
+            const bool live_fallback = fallback && std::string_view(fallback) == "1";
+            viewer(argc > 2 ? argv[2] : (screen_enabled ? nullptr : "latest.ppm"), screen_enabled, live_fallback);
         },
         "[output.ppm]");
 }

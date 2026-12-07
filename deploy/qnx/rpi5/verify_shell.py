@@ -71,7 +71,7 @@ def check_bootstrap_signature(file):
     raise ValueError(f"{file}: missing bootstrap signature before the ELF entry point")
 
 
-def audit(root, entries, review, sdk_host, sdk_target, multimedia, policy_collection):
+def audit(root, entries, review, sdk_host, sdk_target, multimedia, policy_collection, movenet=False):
     errors = []
     report = []
 
@@ -253,6 +253,26 @@ def audit(root, entries, review, sdk_host, sdk_target, multimedia, policy_collec
             "/opt/score-vision/lifecycle/bin/pose_viewer": "libscreen.so.1",
         }
         runtime.update(managed_libraries)
+        tflite = "/usr/lib/libtensorflowlite_c.so"
+        model = "/opt/score-vision/lifecycle/etc/movenet-multipose.tflite"
+        if movenet:
+            runtime.update(
+                (
+                    tflite,
+                    model,
+                    "/opt/score-vision/lifecycle/licenses/tensorflow-LICENSE.txt",
+                    "/opt/score-vision/lifecycle/licenses/movenet-APACHE-2.0.txt",
+                )
+            )
+            if tflite not in executables:
+                errors.append(f"{tflite}: expected an ELF library")
+            else:
+                symbols = run(readelf, "--wide", "--dyn-syms", image_file(tflite))
+                for symbol in ("TfLiteModelCreateFromFile", "TfLiteInterpreterCreate", "TfLiteInterpreterInvoke"):
+                    if not re.search(rf"\bFUNC\s+GLOBAL\s+DEFAULT\s+\d+\s+{symbol}\b", symbols):
+                        errors.append(f"{tflite}: expected exported {symbol}")
+        elif tflite in entries or model in entries:
+            errors.append("Unexpected MoveNet files in the dummy multimedia image")
         report.append("Multimedia files and AArch64 ELF dependencies")
         for path in sorted(runtime):
             image_file(path)
@@ -281,6 +301,7 @@ def main():
     parser.add_argument("report", type=Path)
     parser.add_argument("--multimedia-inventory", type=Path)
     parser.add_argument("--policy-collection", action="store_true")
+    parser.add_argument("--movenet", action="store_true")
     args = parser.parse_args()
     sdk_host = Path(os.environ["QNX_HOST"])
     sdk_target = Path(os.environ["QNX_TARGET"])
@@ -302,6 +323,7 @@ def main():
                 sdk_target,
                 multimedia,
                 args.policy_collection,
+                args.movenet,
             )
         args.report.write_text(report)
         shutil.copy(args.image, args.output)

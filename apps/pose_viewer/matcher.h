@@ -3,6 +3,7 @@
 
 #include "interfaces/types.h"
 #include "libs/application/frame_time.h"
+#include <algorithm>
 #include <cstddef>
 #include <deque>
 #include <memory>
@@ -10,6 +11,13 @@
 
 namespace vision
 {
+enum class FrameRetention
+{
+    Retained,
+    Evicted,
+    Unavailable,
+};
+
 class Matcher
 {
     static constexpr std::size_t history_size = 24;
@@ -61,6 +69,17 @@ class Matcher
     const VideoFrame* latest() const
     {
         return frames_.empty() ? nullptr : frames_.back().get();
+    }
+    FrameRetention retention(FrameId id) const
+    {
+        if (frames_.empty() || id.epoch != epoch_)
+            return FrameRetention::Unavailable;
+        if (frames_.size() == history_size && id.sequence < frames_.front()->id.sequence)
+            return FrameRetention::Evicted;
+        const auto found = std::find_if(frames_.begin(), frames_.end(), [&](const auto& frame) {
+            return frame->id == id;
+        });
+        return found == frames_.end() ? FrameRetention::Unavailable : FrameRetention::Retained;
     }
 };
 }  // namespace vision

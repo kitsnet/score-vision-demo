@@ -1,0 +1,65 @@
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_filegroup", "pkg_files", "strip_prefix")
+
+exports_files([
+    "farmhash_byte_order.patch",
+    "runtime.BUILD",
+])
+
+pkg_files(
+    name = "library",
+    srcs = ["@tflite_cpu//:libtensorflowlite_c.so"],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/usr/lib",
+    strip_prefix = strip_prefix.files_only(),
+    tags = ["manual"],
+)
+
+pkg_files(
+    name = "model",
+    srcs = ["@movenet_multipose//file"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/opt/score-vision/lifecycle/etc",
+    renames = {"@movenet_multipose//file": "movenet-multipose.tflite"},
+    strip_prefix = strip_prefix.files_only(),
+    tags = ["manual"],
+)
+
+_LICENSES = {
+    "@movenet_license//file": "movenet-APACHE-2.0.txt",
+    "@tflite_abseil//:LICENSE": "abseil-LICENSE.txt",
+    "@tflite_cpu//:LICENSE": "tensorflow-LICENSE.txt",
+    "@tflite_cpu//:deps/eigen/COPYING.APACHE": "eigen-APACHE.txt",
+    "@tflite_cpu//:deps/eigen/COPYING.BSD": "eigen-BSD.txt",
+    "@tflite_cpu//:deps/eigen/COPYING.MINPACK": "eigen-MINPACK.txt",
+    "@tflite_cpu//:deps/eigen/COPYING.MPL2": "eigen-MPL2.txt",
+    "@tflite_cpu//:deps/eigen/COPYING.README": "eigen-README.txt",
+    "@tflite_cpu//:deps/farmhash/COPYING": "farmhash-COPYING.txt",
+    "@tflite_cpu//:deps/fft2d/readme.txt": "ooura-README.txt",
+    "@tflite_cpu//:deps/fft2d/readme2d.txt": "ooura-README2D.txt",
+    "@tflite_cpu//:deps/flatbuffers/LICENSE": "flatbuffers-LICENSE.txt",
+    "@tflite_cpu//:deps/fxdiv/LICENSE": "fxdiv-LICENSE.txt",
+    "@tflite_cpu//:deps/gemmlowp/LICENSE": "gemmlowp-LICENSE.txt",
+    "@tflite_cpu//:deps/pthreadpool/LICENSE": "pthreadpool-LICENSE.txt",
+    "@tflite_cpu//:deps/ruy/LICENSE": "ruy-LICENSE.txt",
+}
+
+pkg_files(
+    name = "licenses",
+    srcs = _LICENSES.keys(),
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/opt/score-vision/lifecycle/licenses",
+    renames = _LICENSES,
+    strip_prefix = strip_prefix.files_only(),
+    tags = ["manual"],
+)
+
+pkg_filegroup(
+    name = "inference_payload",
+    srcs = [
+        ":library",
+        ":licenses",
+        ":model",
+    ],
+    tags = ["manual"],
+    visibility = ["//deploy/qnx:__pkg__"],
+)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "apps/pose_estimator/movenet.h"
+#include "libs/application/frame_time.h"
 #include "libs/image/nv12.h"
 #include <dlfcn.h>
 #include <algorithm>
@@ -137,7 +138,7 @@ struct MoveNet::Interpreter
     std::array<int, 4> shape{};
     TfLiteType input_type{};
 
-    Interpreter(const char* library, const char* path, unsigned input_long_edge)
+    Interpreter(const char* library, const char* path, unsigned input_long_edge, unsigned threads)
         : api(library),
           model(api.TfLiteModelCreateFromFile(path), api.TfLiteModelDelete),
           handle(nullptr, api.TfLiteInterpreterDelete),
@@ -149,7 +150,7 @@ struct MoveNet::Interpreter
             api.TfLiteInterpreterOptionsCreate(), api.TfLiteInterpreterOptionsDelete);
         if (!options)
             throw std::runtime_error("cannot configure TensorFlow Lite interpreter");
-        api.TfLiteInterpreterOptionsSetNumThreads(options.get(), 2);
+        api.TfLiteInterpreterOptionsSetNumThreads(options.get(), static_cast<int32_t>(threads));
         handle.reset(api.TfLiteInterpreterCreate(model.get(), options.get()));
         if (!handle || api.TfLiteInterpreterGetInputTensorCount(handle.get()) != 1 ||
             api.TfLiteInterpreterGetOutputTensorCount(handle.get()) != 1)
@@ -161,7 +162,7 @@ struct MoveNet::Interpreter
             throw std::runtime_error("expected a MoveNet MultiPose integer RGB input tensor");
     }
 
-    void estimate(const VideoFrame& frame, PoseFrame& pose)
+    InferenceTiming estimate(const VideoFrame& frame, PoseFrame& pose)
     {
         const auto longest = std::max(frame.width, frame.height);
         const int width = std::max(1u, frame.width * long_edge / longest);
@@ -182,8 +183,10 @@ struct MoveNet::Interpreter
         else
             write_rgb(frame, width, height, shape[2], shape[1], static_cast<uint8_t*>(rgb));
 
+        const auto preprocessed = now_ns();
         if (api.TfLiteInterpreterInvoke(handle.get()) != kTfLiteOk)
             throw std::runtime_error("MoveNet inference failed");
+        const auto inferred = now_ns();
         const auto* output = api.TfLiteInterpreterGetOutputTensor(handle.get(), 0);
         if (api.TfLiteTensorType(output) != kTfLiteFloat32 || api.TfLiteTensorNumDims(output) != 3 ||
             api.TfLiteTensorDim(output, 0) != 1 || api.TfLiteTensorDim(output, 1) != max_detections ||
@@ -214,19 +217,22 @@ struct MoveNet::Interpreter
                     normalized(x) && normalized(y) && normalized(confidence) ? Keypoint{x, y, confidence} : Keypoint{};
             }
         }
+        return {preprocessed, inferred, now_ns()};
     }
 };
 
-MoveNet::MoveNet(const char* library, const char* model, unsigned long_edge)
+MoveNet::MoveNet(const char* library, const char* model, unsigned long_edge, unsigned threads)
 {
     if (long_edge == 0 || long_edge > default_long_edge || long_edge % image_alignment != 0)
         throw std::invalid_argument("VISION_MOVENET_LONG_EDGE must be a multiple of 32 between 32 and 256");
-    interpreter_ = std::make_unique<Interpreter>(library, model, long_edge);
+    if (threads < 1 || threads > 4)
+        throw std::invalid_argument("VISION_MOVENET_THREADS must be between 1 and 4");
+    interpreter_ = std::make_unique<Interpreter>(library, model, long_edge, threads);
 }
 MoveNet::~MoveNet() = default;
 
-void MoveNet::estimate(const VideoFrame& frame, PoseFrame& pose)
+InferenceTiming MoveNet::estimate(const VideoFrame& frame, PoseFrame& pose)
 {
-    interpreter_->estimate(frame, pose);
+    return interpreter_->estimate(frame, pose);
 }
 }  // namespace vision

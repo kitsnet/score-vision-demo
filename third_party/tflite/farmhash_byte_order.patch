@@ -1,0 +1,21 @@
+--- a/deps/farmhash/src/farmhash.h
++++ b/deps/farmhash/src/farmhash.h
+@@ -298,10 +298,14 @@
+     #define FARMHASH_BIG_ENDIAN
+   #endif
+ #elif defined(__LITTLE_ENDIAN__)
+-  // nothing for little-endian
+-#elif defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && (__BYTE_ORDER == __ORDER_LITTLE_ENDIAN__)
+-  // nothing for little-endian
+-#elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && (__BYTE_ORDER == __ORDER_BIG_ENDIAN__)
++  #if !defined(FARMHASH_LITTLE_ENDIAN)
++    #define FARMHASH_LITTLE_ENDIAN
++  #endif
++#elif defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
++  #if !defined(FARMHASH_LITTLE_ENDIAN)
++    #define FARMHASH_LITTLE_ENDIAN
++  #endif
++#elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+   #if !defined(FARMHASH_BIG_ENDIAN)
+     #define FARMHASH_BIG_ENDIAN
+   #endif

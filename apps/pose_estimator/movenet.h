@@ -6,15 +6,26 @@
 
 namespace vision
 {
+struct InferenceTiming
+{
+    uint64_t preprocessed_ns;
+    uint64_t inferred_ns;
+    uint64_t finished_ns;
+};
+
 class MoveNet
 {
   public:
     static constexpr unsigned default_long_edge = 256;
+    static constexpr unsigned default_threads = 2;
 
-    MoveNet(const char* library, const char* model, unsigned long_edge = default_long_edge);
+    MoveNet(const char* library,
+            const char* model,
+            unsigned long_edge = default_long_edge,
+            unsigned threads = default_threads);
     ~MoveNet();
 
-    void estimate(const VideoFrame& frame, PoseFrame& pose);
+    InferenceTiming estimate(const VideoFrame& frame, PoseFrame& pose);
 
   private:
     struct Interpreter;

@@ -240,6 +240,8 @@ int main(int argc, char** argv)
         const std::string_view service(argv[5]);
         if (service == "Camera")
             return probe_vision<vision::Camera>(operation);
+        if (service == "Status")
+            return probe_vision<vision::Status>(operation);
         require(service == "Pose", "invalid service");
         return probe_vision<vision::Pose>(operation);
     }

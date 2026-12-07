@@ -16,6 +16,7 @@ def launch_config(
     backend="movenet",
     long_edge=DEFAULT_MULTIMEDIA_LONG_EDGE,
     threads=DEFAULT_MULTIMEDIA_THREADS,
+    hud=False,
 ):
     defaults = config["defaults"]["deployment_config"]
     alive_defaults = config["defaults"]["component_properties"]["application_profile"]["alive_supervision"]
@@ -44,6 +45,8 @@ def launch_config(
         }
         if platform == "qnx-secpol":
             sandbox["security_policy"] = identity["security_type"]
+    if hud:
+        config["components"]["pose_viewer"]["deployment_config"]["environmental_variables"]["VISION_VIEWER_HUD"] = "1"
     if multimedia:
         if platform != "qnx-secpol":
             raise ValueError("the Pi multimedia deployment requires QNX security types")
@@ -78,6 +81,7 @@ def main():
     parser.add_argument("--backend", choices=("movenet", "dummy"), default="movenet")
     parser.add_argument("--long-edge", type=int, default=DEFAULT_MULTIMEDIA_LONG_EDGE)
     parser.add_argument("--threads", type=int, default=DEFAULT_MULTIMEDIA_THREADS)
+    parser.add_argument("--hud", choices=("0", "1"), default="0")
     args = parser.parse_args()
     config = launch_config(
         json.loads(args.config.read_text()),
@@ -87,6 +91,7 @@ def main():
         args.backend,
         args.long_edge,
         args.threads,
+        args.hud == "1",
     )
     args.output.write_text(json.dumps(config, indent=2) + "\n")
 

@@ -1,0 +1,179 @@
+Preserve the reason for an unexpected ready-process termination in the
+existing Run Target activation source. Record a supervision stop only
+after the native force-stop succeeds for that process instance.
+
+diff --git a/score/launch_manager/src/lm_control/src/run_target_activation_source.hpp b/score/launch_manager/src/lm_control/src/run_target_activation_source.hpp
+--- a/score/launch_manager/src/lm_control/src/run_target_activation_source.hpp
++++ b/score/launch_manager/src/lm_control/src/run_target_activation_source.hpp
+@@ -39,7 +39,13 @@
+
+     /// @brief Activation happened automatically as part of a recovery action,
+     ///        without an explicit State Manager request.
+-    kRecoveryAction = 2
++    kRecoveryAction = 2,
++
++    /// @brief Recovery after an unexpected exit of a ready process.
++    kRecoveryAfterUnexpectedExit = 3,
++
++    /// @brief Recovery after Launch Manager force-stopped a ready process for Alive Supervision failure.
++    kRecoveryAfterAliveFailure = 4
+ };
+
+ /// @brief Stream insertion operator for RunTargetActivationSource.
+@@ -61,6 +67,12 @@
+         case RunTargetActivationSource::kRecoveryAction:
+             os << "kRecoveryAction";
+             return os;
++        case RunTargetActivationSource::kRecoveryAfterUnexpectedExit:
++            os << "kRecoveryAfterUnexpectedExit";
++            return os;
++        case RunTargetActivationSource::kRecoveryAfterAliveFailure:
++            os << "kRecoveryAfterAliveFailure";
++            return os;
+     }
+     os << static_cast<std::uint32_t>(source);
+     return os;
+diff --git a/score/launch_manager/src/daemon/src/process_group_manager/details/icomponent.hpp b/score/launch_manager/src/daemon/src/process_group_manager/details/icomponent.hpp
+--- a/score/launch_manager/src/daemon/src/process_group_manager/details/icomponent.hpp
++++ b/score/launch_manager/src/daemon/src/process_group_manager/details/icomponent.hpp
+@@ -51,7 +51,10 @@
+         kIgnore,
+
+         /// @brief The component failed.
+-        kFailure
++        kFailure,
++
++        /// @brief The component was force-stopped after an Alive Supervision failure.
++        kAliveFailure
+     };
+
+     /// @brief Begin activation of the component.
+diff --git a/score/launch_manager/src/daemon/src/process_group_manager/details/component.hpp b/score/launch_manager/src/daemon/src/process_group_manager/details/component.hpp
+--- a/score/launch_manager/src/daemon/src/process_group_manager/details/component.hpp
++++ b/score/launch_manager/src/daemon/src/process_group_manager/details/component.hpp
+@@ -166,6 +166,7 @@
+         /// @brief Monotonic time at which supervision was activated, 0 if unsupervised or if the
+         ///        resource had already terminated when it became ready.
+         std::chrono::nanoseconds supervision_start_;
++        bool stopped_after_supervision_failure_{false};
+     };
+
+     /// @brief The resource was asked to stop, stopAndWait() waits for its termination.
+diff --git a/score/launch_manager/src/daemon/src/process_group_manager/details/component.cpp b/score/launch_manager/src/daemon/src/process_group_manager/details/component.cpp
+--- a/score/launch_manager/src/daemon/src/process_group_manager/details/component.cpp
++++ b/score/launch_manager/src/daemon/src/process_group_manager/details/component.cpp
+@@ -481,8 +481,9 @@
+         return TerminationResult::kIgnore;
+     }
+
++    const bool alive_failure = std::get<ReadyState>(state_).stopped_after_supervision_failure_;
+     state_ = TerminatedState{};
+-    return TerminationResult::kFailure;
++    return alive_failure ? TerminationResult::kAliveFailure : TerminationResult::kFailure;
+ }
+
+ bool Component::isExpectedTermination(int32_t status) const
+@@ -497,7 +498,7 @@
+     SCORE_LANGUAGE_FUTURECPP_ASSERT_DBG_MESSAGE(
+         supervision_handle_ != nullptr, "Non supervised component received a supervision failure event");
+
+-    const ReadyState* const ready = std::get_if<ReadyState>(&state_);
++    ReadyState* const ready = std::get_if<ReadyState>(&state_);
+     if (ready == nullptr)
+     {
+         // The component is not ready, it may be deactivated or currently activating or deactivating.
+@@ -524,6 +525,10 @@
+         LM_LOG_WARN() << ComponentId{config_->name, &ready->handle_}
+                       << "failed to stop the resource forcefully after the supervision failure";
+     }
++    else
++    {
++        ready->stopped_after_supervision_failure_ = true;
++    }
+ }
+
+ Handle* Component::currentHandle()
+diff --git a/score/launch_manager/src/daemon/src/process_group_manager/details/component_event.hpp b/score/launch_manager/src/daemon/src/process_group_manager/details/component_event.hpp
+--- a/score/launch_manager/src/daemon/src/process_group_manager/details/component_event.hpp
++++ b/score/launch_manager/src/daemon/src/process_group_manager/details/component_event.hpp
+@@ -59,6 +59,7 @@
+ {
+     /// @brief The identifier of the node that terminated.
+     IdentifierHash node_identifier;
++    bool stopped_after_supervision_failure{false};
+ };
+
+ /// @brief A job was queued but cancelled by the time it was processed
+diff --git a/score/launch_manager/src/daemon/src/process_group_manager/details/process_monitor.cpp b/score/launch_manager/src/daemon/src/process_group_manager/details/process_monitor.cpp
+--- a/score/launch_manager/src/daemon/src/process_group_manager/details/process_monitor.cpp
++++ b/score/launch_manager/src/daemon/src/process_group_manager/details/process_monitor.cpp
+@@ -122,6 +122,9 @@
+         case IComponent::TerminationResult::kFailure:
+             push_res = event_queue_.push(UnexpectedTermination{component.getIdentifier()});
+             break;
++        case IComponent::TerminationResult::kAliveFailure:
++            push_res = event_queue_.push(UnexpectedTermination{component.getIdentifier(), true});
++            break;
+         case IComponent::TerminationResult::kIgnore:
+             break;
+     }
+diff --git a/score/launch_manager/src/daemon/src/process_group_manager/details/graph.hpp b/score/launch_manager/src/daemon/src/process_group_manager/details/graph.hpp
+--- a/score/launch_manager/src/daemon/src/process_group_manager/details/graph.hpp
++++ b/score/launch_manager/src/daemon/src/process_group_manager/details/graph.hpp
+@@ -252,6 +252,11 @@
+     /// @brief Register a callback to be fired when the active Run Target changes.
+     void registerActiveRunTargetCallback(ActivationCallbackT callback) noexcept;
+
++    RunTargetActivationSource recoverySource() const noexcept
++    {
++        return recovery_source_;
++    }
++
+   private:
+     /// @brief Reports that a node has finished executing, enqueuing successors or updating the graph state if a
+     /// transition has finished.
+@@ -338,6 +343,7 @@
+     std::chrono::milliseconds off_state_transition_timeout_{0};
+
+     std::optional<ActivationCallbackT> active_run_target_callback_;
++    RunTargetActivationSource recovery_source_{RunTargetActivationSource::kRecoveryAction};
+ };
+
+ }  // namespace score::mw::lifecycle::internal
+diff --git a/score/launch_manager/src/daemon/src/process_group_manager/details/graph.cpp b/score/launch_manager/src/daemon/src/process_group_manager/details/graph.cpp
+--- a/score/launch_manager/src/daemon/src/process_group_manager/details/graph.cpp
++++ b/score/launch_manager/src/daemon/src/process_group_manager/details/graph.cpp
+@@ -309,6 +309,7 @@
+         std::lock_guard<std::mutex> lock(requested_state_mutex_);
+         // Set before the transition can finish synchronously below, which reports the activation source.
+         transition_source_ = source;
++        recovery_source_ = RunTargetActivationSource::kRecoveryAction;
+         old_state_name = requested_state_;
+         requested_state_ = pg_state;
+     }
+@@ -389,6 +390,12 @@
+                     nodes_.find(data.node_identifier) != nodes_.end(),
+                     "Invalid component identifier in UnexpectedTermination event");
+
++                if (recovery_source_ == RunTargetActivationSource::kRecoveryAction)
++                {
++                    recovery_source_ = data.stopped_after_supervision_failure
++                                           ? RunTargetActivationSource::kRecoveryAfterAliveFailure
++                                           : RunTargetActivationSource::kRecoveryAfterUnexpectedExit;
++                }
+                 setState(GraphState::kAborting);
+
+                 if (jobs_in_progress_ == 0)
+diff --git a/score/launch_manager/src/daemon/src/process_group_manager/process_group_manager.cpp b/score/launch_manager/src/daemon/src/process_group_manager/process_group_manager.cpp
+--- a/score/launch_manager/src/daemon/src/process_group_manager/process_group_manager.cpp
++++ b/score/launch_manager/src/daemon/src/process_group_manager/process_group_manager.cpp
+@@ -442,8 +442,7 @@
+             // nobody requested this transition, so there is nowhere to communicate an error
+             // if we failed and there is no external request, we will try again next time
+             pg.setRequestStartTime();
+-            const bool started = pg.startTransition(
+-                IdentifierHash{Graph::recovery_state_name}, RunTargetActivationSource::kRecoveryAction);
++            const bool started = pg.startTransition(IdentifierHash{Graph::recovery_state_name}, pg.recoverySource());
+             SCORE_LANGUAGE_FUTURECPP_ASSERT_MESSAGE(started, "fallback Run Target node missing");
+         }
+     }

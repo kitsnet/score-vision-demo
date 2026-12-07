@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "interfaces/types.h"
 #include "libs/application/application.h"
+#include "libs/application/frame_time.h"
+#include "libs/transport/score_transport.h"
 #include "score/mw/lifecycle/ilm_control.hpp"
 #include "score/mw/log/logging.h"
 #include <charconv>
@@ -50,11 +53,28 @@ const char* source_name(RunTargetActivationSource source)
         case RunTargetActivationSource::kInitialActivation:
             return "initial";
         case RunTargetActivationSource::kRecoveryAction:
+        case RunTargetActivationSource::kRecoveryAfterUnexpectedExit:
+        case RunTargetActivationSource::kRecoveryAfterAliveFailure:
             return "recovery";
         case RunTargetActivationSource::kStateManagerRequest:
             return "request";
         default:
             return "unknown";
+    }
+}
+
+vision::RecoveryReason recovery_reason(RunTargetActivationSource source)
+{
+    switch (source)
+    {
+        case RunTargetActivationSource::kRecoveryAfterUnexpectedExit:
+            return vision::RecoveryReason::unexpected_exit;
+        case RunTargetActivationSource::kRecoveryAfterAliveFailure:
+            return vision::RecoveryReason::alive_failure;
+        case RunTargetActivationSource::kRecoveryAction:
+            return vision::RecoveryReason::unknown;
+        default:
+            return vision::RecoveryReason::none;
     }
 }
 
@@ -103,7 +123,20 @@ void run(const char* requested_target)
 
     vision::ApplicationHealth health("vision_state_manager");
 
-    unsigned attempts = 0;
+    std::optional<vision::Publisher<vision::Status>> publisher;
+    try
+    {
+        publisher.emplace();
+    }
+    catch (const std::exception& error)
+    {
+        score::mw::log::LogWarn("DIAG") << "STATUS_UNAVAILABLE" << std::string_view(error.what());
+    }
+    vision::VisionStatus status{};
+    using vision::RecoveryPhase;
+    using vision::VisionTarget;
+    auto publish_at = Clock::time_point{};
+    std::optional<Clock::time_point> recovery_started;
     bool restore_full_vision = true;
     std::optional<Clock::time_point> recover_at;
     while (!vision::stop_requested)
@@ -116,18 +149,48 @@ void run(const char* requested_target)
         if (pending)
         {
             const auto target = pending->target.as_string_view();
+            const auto now = Clock::now();
             score::mw::log::LogInfo("DIAG")
                 << "RUN_TARGET" << std::string_view(target) << std::string_view(source_name(pending->source));
             recover_at.reset();
+            status.target = target == full_vision                           ? VisionTarget::full
+                            : (target == fallback || target == "RawVision") ? VisionTarget::raw
+                                                                            : VisionTarget::unknown;
+            status.phase = RecoveryPhase::idle;
+            publish_at = now;
             if (pending->source == RunTargetActivationSource::kStateManagerRequest)
                 restore_full_vision = target == full_vision;
-            if (pending->source == RunTargetActivationSource::kRecoveryAction && target == fallback &&
-                restore_full_vision)
+            if (target == full_vision && recovery_started)
+                status.recovery_ms =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(now - *recovery_started).count();
+            if (target != fallback)
+                recovery_started.reset();
+            const auto reason = recovery_reason(pending->source);
+            if (target == fallback)
             {
-                if (attempts < max_recovery_attempts)
-                    recover_at = Clock::now() + delay;
-                else
-                    score::mw::log::LogWarn("DIAG") << "RECOVERY_EXHAUSTED";
+                status.phase = RecoveryPhase::fallback;
+                if (reason != vision::RecoveryReason::none)
+                {
+                    if (!recovery_started)
+                    {
+                        recovery_started = now;
+                        status.last_reason = reason;
+                        status.recovery_ms = 0;
+                    }
+                    if (restore_full_vision)
+                    {
+                        if (status.recovery_requests < max_recovery_attempts)
+                        {
+                            recover_at = now + delay;
+                            status.phase = RecoveryPhase::waiting;
+                        }
+                        else
+                        {
+                            status.phase = RecoveryPhase::exhausted;
+                            score::mw::log::LogWarn("DIAG") << "RECOVERY_EXHAUSTED";
+                        }
+                    }
+                }
             }
         }
 
@@ -141,16 +204,27 @@ void run(const char* requested_target)
                 recover_at = Clock::now() + delay;
             else if (current.value().as_string_view() == fallback)
             {
-                ++attempts;
-                score::mw::log::LogInfo("DIAG") << "RECOVERY_REQUEST FullVision" << attempts;
-                if (!control->activate_run_target(RunTargetName{full_vision}, true).has_value())
+                ++status.recovery_requests;
+                score::mw::log::LogInfo("DIAG") << "RECOVERY_REQUEST FullVision" << status.recovery_requests;
+                if (control->activate_run_target(RunTargetName{full_vision}, true).has_value())
+                    status.phase = RecoveryPhase::restoring;
+                else if (status.recovery_requests < max_recovery_attempts)
+                    recover_at = Clock::now() + delay;
+                else
                 {
-                    if (attempts < max_recovery_attempts)
-                        recover_at = Clock::now() + delay;
-                    else
-                        score::mw::log::LogWarn("DIAG") << "RECOVERY_EXHAUSTED";
+                    status.phase = RecoveryPhase::exhausted;
+                    score::mw::log::LogWarn("DIAG") << "RECOVERY_EXHAUSTED";
                 }
+                publish_at = Clock::now();
             }
+        }
+        if (publisher && Clock::now() >= publish_at)
+        {
+            status.published_ns = vision::now_ns();
+            (void)publisher->send([&](auto& sample) {
+                sample = status;
+            });
+            publish_at = Clock::now() + 250ms;
         }
         health.report_progress();
         std::this_thread::sleep_for(25ms);

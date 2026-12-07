@@ -20,6 +20,7 @@ The autonomous QNX image uses security policy to limit interference from acciden
 | --- | --- | --- |
 | Vision/Camera | Camera provider | Pose estimator, pose viewer |
 | Vision/Pose | Pose estimator | Pose viewer |
+| Vision/Status (managed only) | Vision State Manager | Pose viewer |
 | Lifecycle Control | Launch Manager | Vision State Manager, diagnostic Lifecycle control |
 
 The IFS receives deterministic service IDs. The managed Linux bundle and manual QNX integration generate randomized IDs with the same authorization matrix. Direct Linux development and standalone restart tests use randomized IDs and the shell user's UID. LoLa application IDs remain stable across both modes and independent of Unix credentials. Role manifests include only the instances each role needs. A process can supply its own manifest, so service authorization depends on the IPC objects and provider identity checks.
@@ -125,6 +126,7 @@ DataRouter uses ordinary Unix read access to client shared-memory files. The pol
 | --- | --- | --- |
 | Write access to runtime records and viewer output | QNX6 owner and mode bits. Root-owned IFS provides read-only executables and configuration. | Configured, with positive viewer writes and negative probes as other roles. |
 | Access to Camera, Pose and Control SHM | QNX ACLs installed by LoLa from the strict role manifests. | Configured and verified from pinned code. Probes check that a foreign consumer cannot open the objects. |
+| Access to Status SHM | The managed manifests grant the State Manager provider ownership and grant viewer-only consumption. | Manifest tests check the grants. On QNX x86_64 under KVM, the estimator UID was denied and the viewer received Status over LoLa before and after crash recovery. |
 | Authentic provider | The proxy checks the SHM owner against its manifest. | Configured and verified from pinned code. The foreign isolated offer succeeds and the proxy rejects it. |
 | LoLa endpoint registration and access | secpol confines path attachment and labels channels. The AoU requires all code to use those endpoints only through LoLa APIs. | Configured and backed by the pinned namespace and dispatch implementation. Tests use actual LoLa as the positive case and probe an unrelated attachment and channel. |
 | Security-type transitions | secpol restricts the configured Launch Manager transitions and leaves the application roles without a transition grant. | Configured. The test probes a transition from Camera to the development type and checks roles again after recovery. |

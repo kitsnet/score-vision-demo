@@ -26,7 +26,8 @@ The manifest test checks the actual build-time JSON outputs, service and applica
 
 ```sh
 bazel test --lockfile_mode=error //apps/pose_viewer:matcher_test //apps/pose_viewer:live_presentation_test \
-  //apps/pose_viewer:screen_pixels_test //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test
+  //apps/pose_viewer:screen_pixels_test //apps/pose_viewer:hud_model_test \
+  //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test
 ```
 
 ## Standalone LoLa recovery

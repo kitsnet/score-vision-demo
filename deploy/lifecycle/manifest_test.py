@@ -7,13 +7,14 @@ import unittest
 from unittest.mock import patch
 
 from deploy.lifecycle.prepare import IDENTITIES, lifecycle_manifests, linux_lola_service_ids
-from generate_manifests import SERVICE_TEMPLATE
+from generate_manifests import SERVICE_TEMPLATE, role_manifests
 
 DIRECTORY = Path(__file__).parent
 CONTROL_TEMPLATE = DIRECTORY / "templates/lifecycle_control.json"
 ROLES = ("camera_provider", "pose_estimator", "pose_viewer", "mw_com_config", "vision_state_manager", "vision_control")
 CAMERA = "Vision/Camera"
 POSE = "Vision/Pose"
+STATUS = "Vision/Status"
 OFFER_CONTROL = "LaunchManager/StateManager/Instance"
 USE_CONTROL = "StateManager/LaunchManager/Instance"
 
@@ -22,21 +23,22 @@ class ManifestTest(unittest.TestCase):
     def setUp(self):
         self.identities = json.loads(IDENTITIES.read_text())
 
-    def check_manifests(self, manifests, camera_id, control_id):
+    def check_manifests(self, manifests, camera_id, control_id, status_id=None):
         self.assertEqual(set(manifests), set(ROLES))
         uids = {role: identity["uid"] for role, identity in self.identities.items()}
         expected_access = {
             CAMERA: ([uids["camera_provider"]], [uids["pose_estimator"], uids["pose_viewer"]]),
             POSE: ([uids["pose_estimator"]], [uids["pose_viewer"]]),
+            STATUS: ([uids["vision_state_manager"]], [uids["pose_viewer"]]),
             OFFER_CONTROL: ([0], [uids["vision_state_manager"], uids["vision_control"]]),
             USE_CONTROL: ([0], [uids["vision_state_manager"], uids["vision_control"]]),
         }
         expected_instances = [
             (CAMERA,),
             (CAMERA, POSE),
-            (CAMERA, POSE),
+            (CAMERA, POSE, STATUS),
             (OFFER_CONTROL,),
-            (USE_CONTROL,),
+            (STATUS, USE_CONTROL),
             (USE_CONTROL,),
         ]
         for role, application_id, instances in zip(ROLES, range(11001, 11007), expected_instances):
@@ -46,10 +48,14 @@ class ManifestTest(unittest.TestCase):
                 types = {
                     entry["serviceTypeName"]: entry["bindings"][0]["serviceId"] for entry in manifest["serviceTypes"]
                 }
-                if role in ROLES[:3]:
-                    self.assertEqual(types, {"/Vision/Camera": camera_id, "/Vision/Pose": camera_id + 1})
-                else:
-                    self.assertEqual(types, {"/score/mw/lifecycle/LmControlService": control_id})
+                expected_types = (
+                    {"/Vision/Camera": camera_id, "/Vision/Pose": camera_id + 1}
+                    if role in ROLES[:3]
+                    else {"/score/mw/lifecycle/LmControlService": control_id}
+                )
+                if STATUS in instances:
+                    expected_types["/Vision/Status"] = status_id if status_id is not None else camera_id + 2
+                self.assertEqual(types, expected_types)
                 entries = {entry["instanceSpecifier"]: entry for entry in manifest["serviceInstances"]}
                 self.assertEqual(tuple(entries), instances)
                 for specifier, entry in entries.items():
@@ -65,7 +71,7 @@ class ManifestTest(unittest.TestCase):
             manifests = dict(
                 lifecycle_manifests(SERVICE_TEMPLATE, CONTROL_TEMPLATE, self.identities, deterministic=True)
             )
-        self.check_manifests(manifests, 50001, 50003)
+        self.check_manifests(manifests, 50001, 50003, 50006)
         for role, content in manifests.items():
             self.assertEqual((DIRECTORY / "manifests" / f"{role}.json").read_text(), content)
 
@@ -73,6 +79,12 @@ class ManifestTest(unittest.TestCase):
         with patch("secrets.randbelow", side_effect=[13, 57]):
             manifests = dict(lifecycle_manifests(SERVICE_TEMPLATE, CONTROL_TEMPLATE, self.identities))
         self.check_manifests(manifests, 60013, 51057)
+
+    def test_standalone_omits_managed_status(self):
+        manifests = dict(role_manifests(SERVICE_TEMPLATE, 1000))
+        self.assertEqual(set(manifests), set(ROLES[:3]))
+        for manifest in manifests.values():
+            self.assertNotIn(STATUS, manifest)
 
     def test_linux_managed_mode_avoids_retained_lola_ids(self):
         with TemporaryDirectory() as work:

@@ -11,7 +11,7 @@ import secrets
 
 from generate_manifests import authorize, role_manifests
 
-DEPLOYMENT_VISION_IDS = {"/Vision/Camera": 50001, "/Vision/Pose": 50002}
+DEPLOYMENT_VISION_IDS = {"/Vision/Camera": 50001, "/Vision/Pose": 50002, "/Vision/Status": 50006}
 DEPLOYMENT_CONTROL_ID = 50003
 IDENTITIES = Path(__file__).with_name("identities.json")
 LOLA_RESOURCE = re.compile(r"(?:existence|usage|lola-ctl|lola-data|lola-methods)-([0-9]{16})-")
@@ -31,9 +31,17 @@ def lifecycle_manifests(vision_template, control_template, identities, *, determ
     """Use one service ID per service and a fixed application ID per participant."""
     uids = {role: credentials["uid"] for role, credentials in identities.items()}
     service_ids = DEPLOYMENT_VISION_IDS if deterministic else None
-    yield from role_manifests(
-        vision_template, service_ids=service_ids, role_uids=uids, occupied_service_ids=occupied_service_ids
+    vision_roles = dict(
+        role_manifests(
+            vision_template,
+            service_ids=service_ids,
+            role_uids=uids,
+            occupied_service_ids=occupied_service_ids,
+            managed=True,
+        )
     )
+    state_manager = json.loads(vision_roles.pop("vision_state_manager"))
+    yield from vision_roles.items()
     deployment = json.loads(control_template.read_text())
     control_id = DEPLOYMENT_CONTROL_ID if deterministic else 51000 + secrets.randbelow(8000)
     deployment["serviceTypes"][0]["bindings"][0]["serviceId"] = control_id
@@ -43,12 +51,14 @@ def lifecycle_manifests(vision_template, control_template, identities, *, determ
     provider["instances"][0]["events"][0]["maxSubscribers"] = 2
     for role, application_id, instance in (
         ("mw_com_config", 11004, provider),
-        ("vision_state_manager", 11005, consumer),
         ("vision_control", 11006, consumer),
     ):
         deployment["serviceInstances"] = [instance]
         deployment["global"] = {"asil-level": "QM", "applicationID": application_id}
         yield role, json.dumps(deployment, indent=2) + "\n"
+    state_manager["serviceTypes"].extend(deployment["serviceTypes"])
+    state_manager["serviceInstances"].append(consumer)
+    yield "vision_state_manager", json.dumps(state_manager, indent=2) + "\n"
 
 
 def main():

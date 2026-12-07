@@ -56,13 +56,35 @@ cc_test(
     deps = [":screen_pixels"],
 )
 
+cc_library(
+    name = "hud_model",
+    hdrs = ["hud_model.h"],
+    deps = [
+        "//interfaces",
+        "//libs/application:frame_time",
+    ],
+)
+
+cc_test(
+    name = "hud_model_test",
+    size = "small",
+    srcs = ["hud_model_test.cpp"],
+    deps = [
+        ":hud_model",
+        "//interfaces",
+    ],
+)
+
 _SRCS = [
     "main.cpp",
     "ppm_output.h",
     "render.h",
+    "status_hud.cpp",
+    "status_hud.h",
 ]
 
 _DEPS = [
+    ":hud_model",
     ":live_presentation",
     ":matcher",
     "//interfaces",

@@ -8,10 +8,12 @@
 
 namespace vision
 {
+class StatusHud;
+
 class ScreenOutput
 {
   public:
-    explicit ScreenOutput(uint64_t pose_age_ns);
+    ScreenOutput(uint64_t pose_age_ns, StatusHud* hud);
     ~ScreenOutput();
 
     void submit(const VideoFrame& frame, const PoseFrame* pose, std::vector<uint8_t>& rgb);

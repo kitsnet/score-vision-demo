@@ -142,7 +142,11 @@ class Authorization:
         self.run("vision_control", "control", manifest, "read", evidence=("CONTROL_ACTIVE FullVision",))
 
     def consumer(self):
-        for service, role in (("Camera", "vision_state_manager"), ("Pose", "camera_provider")):
+        for service, role in (
+            ("Camera", "vision_state_manager"),
+            ("Pose", "camera_provider"),
+            ("Status", "pose_estimator"),
+        ):
             self.run(
                 role,
                 "receive",
@@ -151,6 +155,7 @@ class Authorization:
                 status=3,
                 evidence=(f"DISCOVERED {service}", CANNOT_OPEN_SHM, f"PROXY_REJECTED {service}"),
             )
+        self.run("pose_viewer", "receive", ETC / "pose_viewer.json", "Status", evidence=("RECEIVED Status",))
 
     @contextmanager
     def running_probe(self, argv, credentials, log, ready):

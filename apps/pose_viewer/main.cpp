@@ -3,6 +3,7 @@
 #include "apps/pose_viewer/matcher.h"
 #include "apps/pose_viewer/ppm_output.h"
 #include "apps/pose_viewer/render.h"
+#include "apps/pose_viewer/status_hud.h"
 #ifdef VISION_MULTIMEDIA
 #include "apps/pose_viewer/screen_output.h"
 #endif
@@ -40,7 +41,7 @@ uint64_t live_pose_age()
     return uint64_t(age_ms) * 1'000'000;
 }
 
-void viewer(const char* output, bool screen_enabled, bool live)
+void viewer(const char* output, bool screen_enabled, bool live, bool hud_enabled)
 {
     Subscriber<Camera> camera_service;
     Subscriber<Pose> pose_service;
@@ -54,11 +55,15 @@ void viewer(const char* output, bool screen_enabled, bool live)
     std::optional<PpmOutput> ppm;
     if (output)
         ppm.emplace(output);
+    std::optional<StatusHud> hud;
+    if (hud_enabled)
+        hud.emplace(lifecycle_managed());
+    auto* overlay = hud ? &*hud : nullptr;
 #ifdef VISION_MULTIMEDIA
     std::optional<ScreenOutput> screen;
     std::vector<uint8_t> ppm_rgb;
     if (screen_enabled)
-        screen.emplace(pose_age_ns);
+        screen.emplace(pose_age_ns, overlay);
 #else
     if (screen_enabled)
         throw std::runtime_error("Screen requires a multimedia build");
@@ -72,8 +77,11 @@ void viewer(const char* output, bool screen_enabled, bool live)
     };
     FrameId last_rendered{};
     const auto receive_pose = [&](const PoseFrame& pose) {
+        const auto now = (presentation || overlay) ? now_ns() : 0;
+        if (overlay)
+            overlay->observe_pose(pose, now);
         if (presentation)
-            presentation->add_pose(pose, now_ns());
+            presentation->add_pose(pose, now);
         else
             matcher.add_pose(pose);
     };
@@ -138,7 +146,11 @@ void viewer(const char* output, bool screen_enabled, bool live)
                 {
                     if (pose && (!presentation || fresh(pose->capture_ns, now_ns(), pose_age_ns)))
                         render_pose(frame->width, frame->height, *pose, *ppm_pixels);
+                    if (overlay)
+                        overlay->draw(frame->width, frame->height, *ppm_pixels);
                     ppm->present(frame->width, frame->height, *ppm_pixels);
+                    if (overlay && !screen_enabled)
+                        overlay->presented();
                 }
                 log_frame(pose ? "OVERLAY" : "RAW", frame->id, estimator_epoch);
                 last_rendered = frame->id;
@@ -173,7 +185,14 @@ int main(int argc, char** argv)
             const std::string_view selection = mode ? mode : (screen_enabled ? "live" : "exact");
             if (selection != "live" && selection != "exact")
                 throw std::runtime_error("VISION_VIEWER_MODE must be live or exact");
-            viewer(argc > 2 ? argv[2] : (screen_enabled ? nullptr : "latest.ppm"), screen_enabled, selection == "live");
+            const auto* hud = std::getenv("VISION_VIEWER_HUD");
+            const bool hud_enabled = hud && std::string_view(hud) == "1";
+            if (hud && !hud_enabled && std::string_view(hud) != "0")
+                throw std::runtime_error("VISION_VIEWER_HUD must be 0 or 1");
+            viewer(argc > 2 ? argv[2] : (screen_enabled ? nullptr : "latest.ppm"),
+                   screen_enabled,
+                   selection == "live",
+                   hud_enabled);
         },
         "[output.ppm]");
 }

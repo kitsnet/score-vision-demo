@@ -35,6 +35,24 @@
           ]
         }
       ]
+    },
+    {
+      "serviceTypeName": "/Vision/Status",
+      "version": {
+        "major": 1,
+        "minor": 0
+      },
+      "bindings": [
+        {
+          "binding": "SHM",
+          "events": [
+            {
+              "eventName": "sample",
+              "eventId": 1
+            }
+          ]
+        }
+      ]
     }
   ],
   "serviceInstances": [
@@ -63,6 +81,28 @@
     {
       "instanceSpecifier": "Vision/Pose",
       "serviceTypeName": "/Vision/Pose",
+      "version": {
+        "major": 1,
+        "minor": 0
+      },
+      "instances": [
+        {
+          "instanceId": 1,
+          "asil-level": "QM",
+          "binding": "SHM",
+          "events": [
+            {
+              "eventName": "sample",
+              "numberOfSampleSlots": 8,
+              "maxSubscribers": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "instanceSpecifier": "Vision/Status",
+      "serviceTypeName": "/Vision/Status",
       "version": {
         "major": 1,
         "minor": 0

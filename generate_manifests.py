@@ -18,6 +18,7 @@ APPLICATION_IDS = {
 VISION_ACCESS = {
     "Vision/Camera": ("camera_provider", ("pose_estimator", "pose_viewer")),
     "Vision/Pose": ("pose_estimator", ("pose_viewer",)),
+    "Vision/Status": ("vision_state_manager", ("pose_viewer",)),
 }
 
 
@@ -27,10 +28,13 @@ def authorize(instance, provider, consumers):
     instance["allowedConsumer"] = {"QM": sorted(set(consumers))}
 
 
-def role_manifests(template, uid=None, *, service_ids=None, role_uids=None, occupied_service_ids=()):
+def role_manifests(template, uid=None, *, service_ids=None, role_uids=None, occupied_service_ids=(), managed=False):
     """Yield (role, JSON) pairs sharing service IDs and using distinct application IDs."""
     deployment = json.loads(template.read_text())
-    services = deployment["serviceTypes"]
+    status_type = "/Vision/Status"
+    services = [
+        service for service in deployment["serviceTypes"] if managed or service["serviceTypeName"] != status_type
+    ]
     if service_ids is None:
         bases = range(60000, 65001 - len(services))
         if occupied_service_ids:
@@ -50,14 +54,24 @@ def role_manifests(template, uid=None, *, service_ids=None, role_uids=None, occu
     if role_uids is None:
         role_uids = dict.fromkeys(APPLICATION_IDS, uid)
     instances = deployment.pop("serviceInstances")
-    role_instances = {role: [] for role in APPLICATION_IDS}
+    application_ids = {**APPLICATION_IDS, "vision_state_manager": 11005} if managed else APPLICATION_IDS
+    role_instances = {role: [] for role in application_ids}
     for service in instances:
+        if not managed and service["serviceTypeName"] == status_type:
+            continue
         provider, consumers = VISION_ACCESS[service["instanceSpecifier"]]
         for instance in service["instances"]:
             authorize(instance, role_uids[provider], (role_uids[role] for role in consumers))
         for role in (provider, *consumers):
             role_instances[role].append(service)
-    for role, application_id in APPLICATION_IDS.items():
+    for role, application_id in application_ids.items():
+        if role == "vision_state_manager":
+            allowed_types = {status_type}
+        elif role == "pose_viewer" and managed:
+            allowed_types = {"/Vision/Camera", "/Vision/Pose", status_type}
+        else:
+            allowed_types = {"/Vision/Camera", "/Vision/Pose"}
+        deployment["serviceTypes"] = [service for service in services if service["serviceTypeName"] in allowed_types]
         deployment["serviceInstances"] = role_instances[role]
         deployment["global"] = {"asil-level": "QM", "applicationID": application_id}
         yield role, json.dumps(deployment, indent=2) + "\n"

@@ -8,13 +8,14 @@ case "$1" in
     ;;
   linux-lifecycle)
     time bazel build --lockfile_mode=error --config=host --define=vision_logging=remote-diagnostic \
+      --define=vision_viewer_hud=1 \
       //deploy/lifecycle:bundle
     ;;
   linux-cache)
     bash "$0" linux-applications
     bash "$0" linux-lifecycle
     time bazel build --lockfile_mode=error --config=host //tests:native_restart
-    time bazel build --lockfile_mode=error //apps/pose_viewer:matcher_test //apps/pose_viewer:screen_pixels_test //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test //:format.check
+    time bazel build --lockfile_mode=error //apps/pose_viewer:matcher_test //apps/pose_viewer:screen_pixels_test //apps/pose_viewer:hud_model_test //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test //:format.check
     ;;
   qnx-x86_64|qnx-x86_64-runtime)
     verb=build

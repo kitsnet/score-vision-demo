@@ -68,4 +68,45 @@ struct Pose
     using Sample = PoseFrame;
     static constexpr const char* name = "Pose";
 };
+
+enum class VisionTarget : uint8_t
+{
+    unknown,
+    full,
+    raw,
+};
+
+enum class RecoveryPhase : uint8_t
+{
+    idle,
+    fallback,
+    waiting,
+    restoring,
+    exhausted,
+};
+
+enum class RecoveryReason : uint8_t
+{
+    none,
+    unknown,
+    unexpected_exit,
+    alive_failure,
+};
+
+struct VisionStatus
+{
+    uint64_t published_ns{};
+    uint32_t recovery_requests{};
+    uint32_t recovery_ms{};  // Fallback settled to FullVision settled. Zero until completion.
+    VisionTarget target{};
+    RecoveryPhase phase{};
+    RecoveryReason last_reason{};
+};
+static_assert(std::is_trivially_copyable_v<VisionStatus>);
+
+struct Status
+{
+    using Sample = VisionStatus;
+    static constexpr const char* name = "Status";
+};
 }  // namespace vision

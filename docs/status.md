@@ -24,6 +24,10 @@ The MoveNet integration cross-built the TensorFlow Lite 2.16.1 C library with th
 
 A Linux replay through genuine LoLa shared memory matched real two-person poses at long edges of 256 and 192 pixels. Killing the estimator between those runs let raw video advance and preserved the camera epoch when the real estimator returned. The fixture used the existing Linux TensorFlow Lite C library. The portable tests and the separate native standalone LoLa restart test also passed. Physical performance and recovery measurements use the PR #18 managed multimedia baseline described below.
 
+### Demonstration status HUD
+
+The HUD model, viewer, manifest and formatting tests passed. The separate Linux standalone restart test passed over LoLa shared memory. In managed Linux Docker runs over LoLa, the viewer reported RawVision with the correct recovery reason after estimator SIGKILL and SIGSTOP, then retained the reason, duration and request count after FullVision settled. The HUD-enabled Pi 5 MoveNet firmware image cross-built against QNX SDP 8.0.5 and passed the packed IFS audit. The physical HDMI observations with one estimator SIGKILL and one SIGSTOP are pending. The live presentation measurements below describe the original pipeline. [HUD acceptance procedure](../deploy/qnx/rpi5/README.md#demonstration-status-hud)
+
 ### Low-latency live presentation
 
 The managed Pi viewer uses live mode. A portable policy test and a Linux PPM replay with MoveNet at 192 pixels and one thread passed. The replay used genuine LoLa shared memory and rendered 79 of 79 camera publications in the sampled moving scene and 61 of 61 in the empty scene. After overlay expiry during estimator SIGKILL, the viewer rendered 27 of 29 camera publications in the sampled interruption. Overlays returned with a new estimator epoch. The camera epoch and both video process IDs were stable, and the viewer rendered zero repeated or regressing frame IDs. The exact matcher, separate standalone LoLa restart test, and Pi 5 firmware image build and audit passed.

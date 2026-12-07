@@ -114,6 +114,11 @@ genrule(
     visibility = ["//tests/qnx:__pkg__"],
 )
 
+config_setting(
+    name = "viewer_hud_enabled",
+    define_values = {"vision_viewer_hud": "1"},
+)
+
 genrule(
     name = "platform_config",
     srcs = [
@@ -125,6 +130,9 @@ genrule(
           "$(location identities.json) $@ " + select({
         "@platforms//os:qnx": "qnx",
         "//conditions:default": "linux",
+    }) + select({
+        ":viewer_hud_enabled": " --hud 1",
+        "//conditions:default": "",
     }),
     tools = [":generate_launch_config"],
     visibility = ["//tests/qnx:__pkg__"],

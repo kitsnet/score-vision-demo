@@ -2,6 +2,7 @@
 #include "apps/pose_viewer/screen_output.h"
 #include "apps/pose_viewer/render.h"
 #include "apps/pose_viewer/screen_pixels.h"
+#include "apps/pose_viewer/status_hud.h"
 #include "interfaces/types.h"
 #include "libs/application/multimedia_worker.h"
 #include <screen/screen.h>
@@ -100,6 +101,7 @@ struct ScreenOutput::Presentation
     uint64_t visible_capture_ns{}, next_attempt{}, next_display_check{};
     uint64_t rendered = 0, replaced = 0;
     const uint64_t pose_age_ns;
+    StatusHud* const hud;
     bool output_failed = false;
     std::atomic<uint64_t> posted{0}, busy{0}, unavailable{0};
     MultimediaStats stats;
@@ -110,7 +112,7 @@ struct ScreenOutput::Presentation
                                 close();
                             }};
 
-    explicit Presentation(uint64_t age_ns) : pose_age_ns(age_ns) {}
+    Presentation(uint64_t age_ns, StatusHud* status_hud) : pose_age_ns(age_ns), hud(status_hud) {}
 
     void close()
     {
@@ -164,6 +166,8 @@ struct ScreenOutput::Presentation
                 : nullptr;
         if (pose)
             render_pose(image.width, image.height, *pose, image.rgb);
+        if (hud)
+            hud->draw(image.width, image.height, image.rgb);
         if (!paint(buffer, image))
             return false;
         if (!fresh(image.capture_ns, now_ns()))
@@ -178,6 +182,8 @@ struct ScreenOutput::Presentation
         visible_capture_ns = image.capture_ns;
         const auto posted_ns = now_ns();
         ++posted;
+        if (hud)
+            hud->presented();
         score::mw::log::LogDebug("DIAG") << "SCREEN_POST_NS" << image.frame.epoch << image.frame.sequence
                                          << (pose ? pose->estimator_epoch : 0) << image.capture_ns << posted_ns
                                          << (pose ? pose->capture_ns : 0);
@@ -236,7 +242,10 @@ struct ScreenOutput::Presentation
     }
 };
 
-ScreenOutput::ScreenOutput(uint64_t pose_age_ns) : presentation_(std::make_unique<Presentation>(pose_age_ns)) {}
+ScreenOutput::ScreenOutput(uint64_t pose_age_ns, StatusHud* hud)
+    : presentation_(std::make_unique<Presentation>(pose_age_ns, hud))
+{
+}
 ScreenOutput::~ScreenOutput() = default;
 
 void ScreenOutput::submit(const VideoFrame& frame, const PoseFrame* pose, std::vector<uint8_t>& rgb)

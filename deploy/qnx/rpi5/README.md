@@ -131,6 +131,14 @@ sha256sum bazel-bin/deploy/qnx/rpi5/ifs-rpi5-multimedia.{bin,raw}
 
 The MoveNet configuration uses a 192-pixel long edge and one thread. Vary these with `--define=vision_movenet_long_edge=256` and `--define=vision_movenet_threads=2`. Build with `--define=vision_estimator=dummy` to reproduce the original managed multimedia pipeline. That image omits the model and C runtime. Give each measured image a distinct saved filename before building another configuration. [Physical measurements](../../../docs/status.md#pi-5-movenet-configuration-sweep)
 
+### Demonstration status HUD
+
+Add `--define=vision_viewer_hud=1` to the multimedia image build to enable the lower-left status panel. For a direct launch, set `VISION_VIEWER_HUD=1` in the viewer's environment. With Screen, video FPS counts successful posts. With PPM alone it counts completed image writes. Pose FPS counts received results, including zero-person results. The managed target label reports the latest settled Run Target. The recovery counter reports automatic FullVision requests from the State Manager. Duration spans settled fallback to settled FullVision and appears when that recovery completes.
+
+On HDMI, confirm that a fresh empty scene shows **NO PEOPLE** and a nonzero pose rate. Use the existing serial console to find the current estimator PID. Send `kill -KILL PID` once and check that RawVision and continuing video are followed by FullVision with **UNEXPECTED PROCESS EXIT** still displayed. Use the replacement PID for one `kill -STOP PID`. Check that the panel reports missing results while awaiting Lifecycle, then reports **ALIVE SUPERVISION FAILURE** through fallback and after recovery. Compare the panel with the native Lifecycle records and the viewer's `HUD_STATUS` records in `/var/score-vision/lifecycle.log`. [Fault injection procedure](../../../docs/health-supervision.md#recovery-scope-and-fault-injection)
+
+### Boot the multimedia image
+
 For firmware boot, follow [the boot file instructions](#firmware-boot-files) and install the multimedia IFS under the filename in `config.txt`. For U-Boot, use `ifs-rpi5-multimedia.raw` with the same load address and command as the synthetic image.
 
 ```sh

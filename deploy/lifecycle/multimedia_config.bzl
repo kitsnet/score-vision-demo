@@ -7,6 +7,7 @@ def _multimedia_config_impl(ctx):
         ("--backend", "vision_estimator"),
         ("--long-edge", "vision_movenet_long_edge"),
         ("--threads", "vision_movenet_threads"),
+        ("--hud", "vision_viewer_hud"),
     ]:
         if setting in ctx.var:
             args.add(option, ctx.var[setting])

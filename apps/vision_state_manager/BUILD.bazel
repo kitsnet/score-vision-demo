@@ -5,7 +5,10 @@ cc_binary(
     srcs = ["main.cpp"],
     visibility = ["//deploy/lifecycle:__pkg__"],
     deps = [
+        "//interfaces",
         "//libs/application",
+        "//libs/application:frame_time",
+        "//libs/transport",
         "@score_baselibs//score/mw/log",
         "@score_lifecycle//score/launch_manager:control_cc",
         "@score_logging//score/mw/log/backend:remote",

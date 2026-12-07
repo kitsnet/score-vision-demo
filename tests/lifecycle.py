@@ -64,6 +64,7 @@ class LifecycleScenario:
         self.frames = {}
         self.manager = None
         self.remote = None
+        self.verify_hud = False
         self.snapshot_count = 0
         self.snapshot_seconds = 0.0
 
@@ -298,6 +299,26 @@ class LifecycleScenario:
         self.verify_credentials()
         if role == ESTIMATOR:
             assert saw_raw, "the viewer must render advancing raw video during estimator downtime"
+            if self.verify_hud:
+                reason = "UNEXPECTED PROCESS EXIT" if fault == "SIGKILL" else "ALIVE SUPERVISION FAILURE"
+
+                def records():
+                    return [line for line in self.lines[after:] if " HUD_STATUS " in line]
+
+                self.wait(
+                    lambda: any(
+                        re.search(
+                            rf" FULLVISION ESTIMATOR: .* LAST: {reason} [0-9]+\.[0-9]+ S   RECOVERY REQUESTS [1-4] ",
+                            line,
+                        )
+                        for line in records()
+                    ),
+                    f"the HUD retains the {reason} reason, duration and request counter in FullVision",
+                    timeout=5,
+                )
+                assert any(
+                    f"RAWVISION / RECOVERY WAIT ESTIMATOR: UNAVAILABLE LAST: {reason}" in line for line in records()
+                )
         events = ("stall", "raw", "detection", "termination", "exit", "startup", "readiness", "overlay")
         timings = " ".join(
             f"{event}={(observed[event] - started_at) * 1000:.0f}ms" for event in events if event in observed
@@ -456,9 +477,11 @@ def verify_lifecycle(
     initialization_failure=False,
     supervision=False,
     remote=None,
+    verify_hud=False,
 ):
     scenario = LifecycleScenario(target, directory, platform, identities)
     scenario.remote = remote
+    scenario.verify_hud = verify_hud
     scenario.start(binaries / "launch_manager", config)
     with observed_lifecycle(scenario):
         if initialization_failure:
@@ -602,6 +625,9 @@ def main():
                 manifest = directory / "etc/pose_estimator.json"
                 manifest.write_text(without_pose_service(manifest.read_text()))
             target = LocalLifecycleTarget()
+            generated_config = directory / "etc/launch_manager_config.json"
+            viewer = json.loads(generated_config.read_text())["components"]["pose_viewer"]
+            environment = viewer["deployment_config"]["environmental_variables"]
             try:
                 with observe_linux_remote(directory, target, identities, not (failure or args.supervision)) as remote:
                     verify_lifecycle(
@@ -611,10 +637,11 @@ def main():
                         directory / "etc/launch_manager_config.bin",
                         args.platform,
                         identities,
-                        recovery_delay=configured_recovery_delay(directory / "etc/launch_manager_config.json"),
+                        recovery_delay=configured_recovery_delay(generated_config),
                         initialization_failure=failure,
                         supervision=args.supervision,
                         remote=remote,
+                        verify_hud=environment.get("VISION_VIEWER_HUD") == "1",
                     )
             finally:
                 lifecycle_log = directory / "lifecycle.log"

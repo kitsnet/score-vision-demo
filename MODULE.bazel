@@ -125,6 +125,7 @@ single_version_override(
     patches = [
         "//deploy/lifecycle/patches:alive_connection_errors.patch",
         "//deploy/lifecycle/patches:cxx17_console_log.patch",
+        "//deploy/lifecycle/patches:recovery_activation_source.patch",
         "//deploy/lifecycle/patches:unexpected_termination_status.patch",
     ],
 )

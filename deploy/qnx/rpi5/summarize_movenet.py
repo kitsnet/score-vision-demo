@@ -13,7 +13,7 @@ RECORDS = {
     "MOVENET_FIRST_NS": 4,
     "MOVENET_FRAME_NS": 10,
     "SCREEN_POST_NS": 5,
-    "VIEW_HISTORY": 3,
+    "VIEW_HISTORY": 4,
     "IMX708_STATS": 10,
     "SCREEN_STATS": 7,
 }
@@ -67,6 +67,9 @@ def summarize(lines, warmup):
     first_start = frames[0][5]
     last_end = frames[-1][5] + sum(frames[-1][6:9])
     posts = [row for row in records["SCREEN_POST_NS"] if first_start <= row[-1] <= last_end]
+    sequence_regressions = sum(
+        previous[0] == current[0] and previous[1] >= current[1] for previous, current in zip(posts, posts[1:])
+    )
     loads = [
         {"pid": pid, "long_edge": edge, "threads": threads, "ms": duration / 1e6}
         for pid, edge, threads, duration in records["MOVENET_LOAD_NS"]
@@ -89,7 +92,9 @@ def summarize(lines, warmup):
         "capture_to_screen_post": latency_ms(row[4] - row[3] for row in posts),
         "capture_to_raw_post": latency_ms(row[4] - row[3] for row in posts if row[2] == 0),
         "capture_to_overlay_post": latency_ms(row[4] - row[3] for row in posts if row[2] != 0),
-        "viewer_history": dict(zip(("retained", "evicted", "unavailable"), map(sum, zip(*history)))) or None,
+        "screen_sequence_regressions": sequence_regressions,
+        "viewer_history": dict(zip(("retained", "evicted", "unavailable", "past_playhead"), map(sum, zip(*history))))
+        or None,
         "camera": rates(records["IMX708_STATS"], {"received_fps": 2, "published_fps": 8}),
         "viewer": rates(records["SCREEN_STATS"], {"rendered_fps": 2, "posted_fps": 3}),
     }

@@ -26,7 +26,19 @@ class Matcher
     std::deque<PoseFrame> poses_;
     uint64_t epoch_{};
 
+    const PoseFrame* pose_for(FrameId id, uint64_t now, bool require_people = false) const
+    {
+        for (auto pose = poses_.rbegin(); pose != poses_.rend(); ++pose)
+            if (id == pose->id && (!require_people || pose->count > 0) && fresh(pose->capture_ns, now) &&
+                fresh(pose->end_ns, now, max_pose_age_ns))
+                return &*pose;
+        return nullptr;
+    }
+
   public:
+    static constexpr uint64_t playback_delay_ns = 250'000'000;
+    static constexpr uint64_t overlay_hold_ns = 160'000'000;
+
     void clear()
     {
         frames_.clear();
@@ -60,11 +72,25 @@ class Matcher
     std::pair<const VideoFrame*, const PoseFrame*> match(uint64_t now) const
     {
         for (auto frame = frames_.rbegin(); frame != frames_.rend(); ++frame)
-            for (auto pose = poses_.rbegin(); pose != poses_.rend(); ++pose)
-                if ((*frame)->id == pose->id && fresh(pose->capture_ns, now) &&
-                    fresh(pose->end_ns, now, max_pose_age_ns))
-                    return {frame->get(), &*pose};
+            if (const auto* pose = pose_for((*frame)->id, now))
+                return {frame->get(), pose};
         return {nullptr, nullptr};
+    }
+    std::pair<const VideoFrame*, const PoseFrame*> playback(uint64_t now, FrameId last, bool holding_overlay) const
+    {
+        const VideoFrame* raw = nullptr;
+        for (auto frame = frames_.rbegin(); frame != frames_.rend(); ++frame)
+        {
+            const auto& candidate = **frame;
+            if ((candidate.id.epoch == last.epoch && candidate.id.sequence <= last.sequence) ||
+                !fresh(candidate.capture_ns, now) || now - candidate.capture_ns < playback_delay_ns)
+                continue;
+            if (const auto* pose = pose_for(candidate.id, now, true))
+                return {&candidate, pose};
+            if (!raw)
+                raw = &candidate;
+        }
+        return {holding_overlay ? nullptr : raw, nullptr};
     }
     const VideoFrame* latest() const
     {

@@ -46,21 +46,24 @@ void viewer(const char* output, bool screen_enabled, bool live_fallback)
         if (fresh(frame.capture_ns, now_ns()))
             matcher.add_frame(frame);
     };
+    FrameId last_rendered{};
     std::array<uint64_t, 3> history{};
+    uint64_t past_playhead = 0;
     auto history_report = now_ns() + 5'000'000'000;
     const auto receive_pose = [&](const PoseFrame& pose) {
         if (live_fallback)
+        {
             ++history[static_cast<std::size_t>(matcher.retention(pose.id))];
+            if (pose.count && pose.id.epoch == last_rendered.epoch && pose.id.sequence <= last_rendered.sequence)
+                ++past_playhead;
+        }
         matcher.add_pose(pose);
     };
     // Initiate discovery before reporting readiness. Missing services can be discovered on later polls.
     camera_service.poll(receive_frame);
     pose_service.poll(receive_pose);
     ApplicationHealth health("pose_viewer");
-    FrameId last_rendered{};
     uint64_t last_estimator_epoch = 0;
-    FrameId last_overlay{};
-    uint64_t last_overlay_epoch = 0;
     uint64_t overlay_until = 0;
     bool offline = false;
     while (!stop_requested)
@@ -70,9 +73,10 @@ void viewer(const char* output, bool screen_enabled, bool live_fallback)
         const auto now = now_ns();
         if (live_fallback && now >= history_report)
         {
-            score::mw::log::LogInfo("DIAG")
-                << "VIEW_HISTORY retained evicted unavailable" << history[0] << history[1] << history[2];
+            score::mw::log::LogInfo("DIAG") << "VIEW_HISTORY retained evicted unavailable past_playhead" << history[0]
+                                            << history[1] << history[2] << past_playhead;
             history = {};
+            past_playhead = 0;
             history_report = now + 5'000'000'000;
         }
         auto latest = matcher.latest();
@@ -92,34 +96,18 @@ void viewer(const char* output, bool screen_enabled, bool live_fallback)
             matcher.clear();
             last_rendered = {};
             last_estimator_epoch = 0;
-            last_overlay = {};
-            last_overlay_epoch = 0;
             overlay_until = 0;
         }
         else
         {
             offline = false;
-            auto [frame, pose] = matcher.match(now);
-            if (live_fallback && pose)
-            {
-                if (pose->id != last_overlay || pose->estimator_epoch != last_overlay_epoch)
-                {
-                    last_overlay = pose->id;
-                    last_overlay_epoch = pose->estimator_epoch;
-                    // Give each synchronized result a short display interval, then
-                    // let the raw feed advance until the next result arrives.
-                    overlay_until = now + 100'000'000;
-                }
-                if (pose->count == 0 || now >= overlay_until)
-                {
-                    frame = nullptr;
-                    pose = nullptr;
-                }
-            }
-            if (!frame)
+            const bool holding_overlay = latest->id.epoch == last_rendered.epoch && now < overlay_until;
+            auto [frame, pose] =
+                live_fallback ? matcher.playback(now, last_rendered, holding_overlay) : matcher.match(now);
+            if (!frame && !live_fallback)
                 frame = latest;
-            auto estimator_epoch = pose ? pose->estimator_epoch : 0;
-            if (frame->id != last_rendered || estimator_epoch != last_estimator_epoch)
+            const auto estimator_epoch = pose ? pose->estimator_epoch : 0;
+            if (frame && (frame->id != last_rendered || estimator_epoch != last_estimator_epoch))
             {
                 render(*frame, pose, rgb);
                 if (ppm)
@@ -131,6 +119,7 @@ void viewer(const char* output, bool screen_enabled, bool live_fallback)
                 log_frame(pose ? "OVERLAY" : "RAW", frame->id, estimator_epoch);
                 last_rendered = frame->id;
                 last_estimator_epoch = estimator_epoch;
+                overlay_until = live_fallback && pose ? now + Matcher::overlay_hold_ns : 0;
             }
         }
 #ifdef VISION_MULTIMEDIA

@@ -3,9 +3,13 @@
 def _multimedia_config_impl(ctx):
     args = ctx.actions.args()
     args.add_all([ctx.file.config, ctx.file.identities, ctx.outputs.out, "qnx-secpol", "--multimedia"])
-    args.add("--backend", ctx.var.get("vision_estimator", "movenet"))
-    args.add("--long-edge", ctx.var.get("vision_movenet_long_edge", "256"))
-    args.add("--threads", ctx.var.get("vision_movenet_threads", "2"))
+    for option, setting in [
+        ("--backend", "vision_estimator"),
+        ("--long-edge", "vision_movenet_long_edge"),
+        ("--threads", "vision_movenet_threads"),
+    ]:
+        if setting in ctx.var:
+            args.add(option, ctx.var[setting])
     ctx.actions.run(
         executable = ctx.attr.generator[DefaultInfo].files_to_run,
         inputs = [ctx.file.config, ctx.file.identities],

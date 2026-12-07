@@ -129,7 +129,7 @@ bazel build --lockfile_mode=error --config=qnx-aarch64 --define=vision_logging=r
 sha256sum bazel-bin/deploy/qnx/rpi5/ifs-rpi5-multimedia.{bin,raw}
 ```
 
-The provisional MoveNet configuration uses a 256-pixel long edge and two threads. Vary these with `--define=vision_movenet_long_edge=192` and `--define=vision_movenet_threads=1`. Build with `--define=vision_estimator=dummy` to reproduce the original managed multimedia pipeline. That image omits the model and C runtime. Give each measured image a distinct saved filename before building another configuration.
+The MoveNet configuration uses a 192-pixel long edge and one thread. Vary these with `--define=vision_movenet_long_edge=256` and `--define=vision_movenet_threads=2`. Build with `--define=vision_estimator=dummy` to reproduce the original managed multimedia pipeline. That image omits the model and C runtime. Give each measured image a distinct saved filename before building another configuration. [Physical measurements](../../../docs/status.md#pi-5-movenet-configuration-sweep)
 
 For firmware boot, follow [the boot file instructions](#firmware-boot-files) and install the multimedia IFS under the filename in `config.txt`. For U-Boot, use `ifs-rpi5-multimedia.raw` with the same load address and command as the synthetic image.
 
@@ -161,6 +161,8 @@ Future automated verification could capture the application window with `screen_
 
 Use the enforced multimedia image, the same display mode and camera setup, and the same scene sequence for each build. Compare 192 and 256 long edges with 1, 2 and 3 threads. Include the dummy multimedia image as a baseline for camera and display load. At 768 × 432, the two real input sizes are 192 × 128 and 256 × 160 after padding.
 
+For a sweep on one boot, build `//deploy/lifecycle:multimedia_config_lm_bin` with each set of values and stage the compiled configurations in a root-owned writable directory. Stop the active Launch Manager and wait for status zero. From `/var/score-vision`, start the packaged manager through `bin/policy_exec` in the `vision_launch_manager_t` type, using the existing manager logging configuration and the selected compiled file. Stop each instance cleanly before starting the next. Reboot the enforced image to return to its autonomous configuration.
+
 Collect a boot log for startup timing and a steady run of at least 60 seconds per setting. Copy the complete Lifecycle log off the board or export decoded DataRouter records. With `vision_logging=remote`, debug records are available in DLT and filtered from the Lifecycle console log. With `diagnostic` or `remote-diagnostic`, copy `lifecycle.log.1` before `lifecycle.log` if the ring rotated. The short run and one process epoch per capture keep the timing windows comparable. [DLT capture](../../../docs/deployment.md#logging-profiles-and-datarouter)
 
 ```sh
@@ -169,7 +171,7 @@ python3 deploy/qnx/rpi5/summarize_movenet.py run.log --warmup 10
 
 `MOVENET_LOAD_NS` measures dynamic library loading, model mapping and interpreter creation. `MOVENET_FIRST_NS` measures the first frame's full processing time, including tensor allocation in preprocessing. Per-frame records time preprocessing, Invoke, postprocessing and successful LoLa publication separately. `SCREEN_POST_NS` uses the return from a successful Screen post as the presentation endpoint. The asynchronous post measures application-to-Screen latency and excludes HDMI scanout and panel response.
 
-Check the retained, evicted and unavailable counts in `VIEW_HISTORY`. At 30 FPS, 24 frames span about 0.77 seconds from oldest to newest. A pose can also miss because its input frame never reached the viewer. Compare the observed eviction count, capture-to-pose P95 and longest delays across the measurement runs. Check `SCREEN_STATS` for busy buffers and replaced submissions and compare the raw and overlaid capture-to-post distributions.
+Check the retained, evicted, unavailable and past-playhead counts in `VIEW_HISTORY`. At 30 FPS, 24 frames span about 0.77 seconds from oldest to newest. An unavailable source can also mean the input frame never reached the viewer. Compare the observed eviction count, capture-to-pose P95 and longest delays across runs. Check `SCREEN_STATS` for busy buffers and replaced submissions. Compare raw and overlaid capture-to-post distributions and check that Screen sequences advance within each camera epoch.
 
 From serial, record `pidin times` twice around a known wall-clock interval, `pidin mem` for the process mappings and `pidin info` for total and free memory. Aggregate CPU with the pinned SDK's `top -b -i 6 -D 10`, staged as a serial diagnostic if needed. Report per-process CPU as a percentage of one core and system utilization as a percentage of all four cores. Keep shared mapping sizes separate when interpreting process memory. [QNX pidin](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/p/pidin.html) · [QNX top](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/t/top.html)
 

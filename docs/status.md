@@ -24,6 +24,55 @@ The MoveNet integration cross-built the TensorFlow Lite 2.16.1 C library with th
 
 A Linux replay through genuine LoLa shared memory matched real two-person poses at long edges of 256 and 192 pixels. Killing the estimator between those runs let raw video advance and preserved the camera epoch when the real estimator returned. The fixture used the existing Linux TensorFlow Lite C library. The portable tests and the separate native standalone LoLa restart test also passed. Physical performance and recovery measurements use the PR #18 managed multimedia baseline described below.
 
+### Physical MoveNet and chronological playback
+
+The paced firmware image with SHA-256 `af74e1e9f38146153a6559adbac9c30986107a77434763d5744665d6024ab8e1` booted from SD on the 16 GB Pi 5, revision `e04171`, with immutable policy `2605651840`. It reached FullVision before IMX708 and Screen were ready. The camera negotiated the existing 1536 × 864 NV12 mode, published 768 × 432 frames through genuine LoLa shared memory, and the viewer posted them to a 1920 × 1080 HDMI display.
+
+The maintainer observed real skeletons following two people. The first implementation returned to older frames when a pose arrived during raw playback. The physical log captured 317 backward transitions in 7,883 Screen posts. The paced implementation uses a 250 ms playback delay and advances the camera sequence within each epoch. On the repeated HDMI check, the maintainer reported that the backward jumps were gone and saw the lower frame rate during continuous overlays. A mixed scene sample contained zero-, one- and two-person results and 329 exact overlay posts. No sequence moved backward in the 1,043 sampled Screen posts.
+
+With the 256-pixel long edge and two threads, the interpreter loaded in 4.35 ms and completed its first frame in 339.34 ms. A later mixed scene sample sustained 7.89 inferences/s, 30.04 camera publications/s and 16.87 successful Screen posts/s. The 24-frame history recorded 512 retained pose arrivals, with zero evictions, unavailable frames or positive results behind playback. The Screen endpoint is successful application submission before HDMI scanout and panel response.
+
+| Mixed scene timing | Median | P95 |
+| --- | ---: | ---: |
+| Preprocessing | 1.66 ms | 1.79 ms |
+| TFLite Invoke | 110.31 ms | 125.56 ms |
+| Postprocessing | 1.54 µs | 3.32 µs |
+| Capture to LoLa pose publication | 146.26 ms | 169.64 ms |
+| Capture to successful Screen post | 267.57 ms | 275.93 ms |
+
+Two separate faults on the paced firmware kept the original camera and viewer PIDs and camera epoch. SIGSTOP caused four failed Alive windows and a manager-initiated termination. There were 368 successive raw Screen posts before the first exact overlay from the replacement, about 12.5 seconds after the last pre-fault post. SIGKILL caused an immediate unexpected exit and fallback, with 107 raw Screen posts before the next replacement's first exact overlay about 3.7 seconds after the last pre-fault post. Both restored overlays matched positive detections in independent estimator records and no Screen post moved backward in either recovery window. The same image's Launch Manager then shut down with status zero.
+
+### Pi 5 MoveNet configuration sweep
+
+Each profile used the same enforced Pi image, 30 FPS camera and HDMI display, and a fresh managed launch. The real profiles used native TensorFlow Lite kernels. The measurement window was 60 seconds after a 12-second warm-up. The physical scene varied between profiles. With a continuously detected person the viewer tends to post at the pose cadence. In an empty scene the viewer posts raw video at the camera cadence. The camera published at 29.97–30.04 FPS throughout the sweep.
+
+| Long edge | Threads | Inferences/s | Capture to pose median / P95 | Screen posts/s | System CPU | Estimator CPU | Used RAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **192** | **1** | **12.85** | **96.83 / 111.53 ms** | 18.09 | **30.5%** | 84.2% | 852 MiB |
+| 192 | 2 | 12.97 | 96.84 / 112.12 ms | 12.98 | 51.2% | 154.7% | 870 MiB |
+| 192 | 3 | 11.86 | 104.46 / 118.40 ms | 29.96 | 62.3% | 179.7% | 871 MiB |
+| 256 | 1 | 7.66 | 150.84 / 164.21 ms | 30.04 | 36.0% | 89.8% | 856 MiB |
+| 256 | 2 | 8.30 | 140.51 / 150.34 ms | 8.29 | 52.5% | 157.4% | 875 MiB |
+| 256 | 3 | 7.30 | 154.45 / 178.45 ms | 19.64 | 66.2% | 192.7% | 876 MiB |
+| Dummy | — | — | — | 12.81 | 5.7% | 1.9% | 828 MiB |
+
+System CPU is a percentage of all four cores sampled by QNX `top`. Process CPU uses one core as 100% over the measurement window. At the selected 192-pixel long edge with one thread, camera used 8.0%, viewer 11.3%, DRM 5.7%, Screen 2.6%, Sensor Framework 4.6%, and Launch Manager and State Manager each 0.1%. `pidin mem` reported 35 MiB of data mappings for camera, 41 MiB for estimator, and 56 MiB for viewer. Those figures include shared mappings. Estimator data mappings at 192 pixels with two threads were 59 MiB and at 256 pixels with two threads were 63 MiB.
+
+| Selected profile | Median | P95 |
+| --- | ---: | ---: |
+| Preprocessing | 0.94 ms | 1.02 ms |
+| TFLite Invoke | 64.48 ms | 68.61 ms |
+| Postprocessing | 1.56 µs | 3.22 µs |
+| Capture to LoLa pose publication | 96.83 ms | 111.53 ms |
+| Capture to successful Screen post | 265.34 ms | 273.23 ms |
+| Capture to exact overlay Screen post | 265.55 ms | 273.75 ms |
+
+Model loading took 4.31 ms and the first processed frame took 153.87 ms. The sweep recorded 3,660 retained pose arrivals, zero evicted or unavailable source frames, zero positive poses behind playback, and zero regressing Screen posts. The 24-frame bound was sufficient for those runs. With a 192-pixel long edge, one thread delivered 99% of the two-thread throughput and used 20.7 percentage points less system CPU. The standalone defaults remain independent of the multimedia configuration.
+
+The paired Linux replay used the same 34 frames from the existing multiperson clip. There were 16 frames with a detection at either size. The 192-pixel profile detected a person on 16 of those frames and at least two people on 8. The 256-pixel profile detected a person on 15 and at least two on 9. Median keypoints scoring at least 0.3 across those 16 frames were 15.5 and 18.5 respectively. This small, unlabelled sample measures agreement and keypoint scores. It provides limited evidence about detection quality in other scenes.
+
+### PR #18 dummy-inference baseline
+
 PR #17's enforced-policy Camera API transcript confirms that the IMX708 advertises 1536 × 864 NV12 at 30 FPS. The managed provider requests that mode and downsamples to packed 768 × 432 NV12. The portable downscaling test covers tight and padded Y and UV strides, a gap between the planes, separate U and V filtering, and invalid input layouts. The multimedia viewer uses the existing RGB renderer and QNX Screen. Both roles use the identities and policy established in PR #17.
 
 The physical Pi 5 booted the managed firmware IFS from `b66d50a` with SHA-256 `b136b15ef95001cc742ed5b21298c10a36f6d8cb742fedc0e89166749cd2e210`. Immutable policy `2605651840` was active. Ethernet reported no carrier and HDMI was disconnected. All four roles reached ready under their configured credentials before IMX708 started. Camera unit 2 negotiated 1536 × 864 NV12 at 30 FPS with 1,536-byte Y and UV strides and UV offset 1,327,104. The viewer matched camera frames and dummy poses through genuine LoLa shared memory. Screen reported a 1024 × 600 logical display and accepted 768 × 432 buffers.
@@ -425,7 +474,7 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 ## Open work
 
 - **Raspberry Pi 5 synthetic deployment.** Complete the physical checks for SSH, effective authorization, recovery, supervision and shutdown. [Board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification)
-- **Inference.** Verify the full pipeline on the Pi. Measure latency, memory, and detection quality on footage from the intended camera position. Default integration tests continue to use dummy inference.
+- **Inference.** Broaden detection-quality measurements with labelled footage from the intended camera position. Default integration tests continue to use dummy inference.
 - **Crash behavior under load.** Exercise longer runs, repeated forced exits and a consumer killed while holding a middleware sample. Resource cleanup and throughput under those conditions still need measurement.
 - **CI.** Verify reviewed fork dispatch and merge enforcement after the workflows reach `main` and the repository plan supports branch protection.
 

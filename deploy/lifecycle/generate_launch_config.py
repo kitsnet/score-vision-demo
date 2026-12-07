@@ -4,8 +4,19 @@ import argparse
 import json
 from pathlib import Path
 
+DEFAULT_MULTIMEDIA_LONG_EDGE = 192
+DEFAULT_MULTIMEDIA_THREADS = 1
 
-def launch_config(config, identities, platform, multimedia=False, backend="movenet", long_edge=256, threads=2):
+
+def launch_config(
+    config,
+    identities,
+    platform,
+    multimedia=False,
+    backend="movenet",
+    long_edge=DEFAULT_MULTIMEDIA_LONG_EDGE,
+    threads=DEFAULT_MULTIMEDIA_THREADS,
+):
     defaults = config["defaults"]["deployment_config"]
     alive_defaults = config["defaults"]["component_properties"]["application_profile"]["alive_supervision"]
     if platform == "linux":
@@ -64,8 +75,8 @@ def main():
     parser.add_argument("platform", choices=("linux", "qnx", "qnx-secpol"))
     parser.add_argument("--multimedia", action="store_true")
     parser.add_argument("--backend", choices=("movenet", "dummy"), default="movenet")
-    parser.add_argument("--long-edge", type=int, default=256)
-    parser.add_argument("--threads", type=int, default=2)
+    parser.add_argument("--long-edge", type=int, default=DEFAULT_MULTIMEDIA_LONG_EDGE)
+    parser.add_argument("--threads", type=int, default=DEFAULT_MULTIMEDIA_THREADS)
     args = parser.parse_args()
     config = launch_config(
         json.loads(args.config.read_text()),

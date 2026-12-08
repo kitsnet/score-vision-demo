@@ -44,6 +44,8 @@ Use `VISION_VIEWER_MODE=live` for low-latency visualization. This is the default
 
 The MoveNet backend loads a native TensorFlow Lite C library at startup. It converts the owned NV12 frame into RGB, resizes it to the configured long edge while preserving aspect ratio, and pads the right and bottom edges to dimensions divisible by 32. The estimator reads `VISION_MOVENET_LONG_EDGE` at startup and defaults to 256 pixels. It maps the model’s output back to the original frame and publishes zero to six people in the existing Pose event. [MoveNet backend](../apps/pose_estimator/movenet.cpp)
 
+The Pi multimedia image uses TensorFlow Lite's native AArch64 NEON kernels. MoveNet's pose-selection graph contains dynamic tensors that the pinned 2.16.1 XNNPACK delegate rejects before partitioning. [Runtime and experiment results](../third_party/tflite/README.md#xnnpack-experiment-deferred)
+
 A replacement estimator uses the same Camera and Pose service contracts and estimator-role manifest. It echoes the source frame ID and capture timestamp, and creates a new estimator epoch when it starts. Relaunch one estimator at a time. The viewer’s existing subscriptions and matches apply to either backend.
 
 ## Discovery and restart

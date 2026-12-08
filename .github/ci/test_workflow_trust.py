@@ -19,8 +19,7 @@ def workflow(name):
 
 
 def job(name, job_id):
-    return re.search(rf"^  {job_id}:\n(.*?)(?=^  [\w-]+:|\Z)", workflow(name),
-                     re.MULTILINE | re.DOTALL)[1]
+    return re.search(rf"^  {job_id}:\n(.*?)(?=^  [\w-]+:|\Z)", workflow(name), re.MULTILINE | re.DOTALL)[1]
 
 
 def script(name, step):
@@ -44,14 +43,19 @@ class WorkflowPermissionsTest(unittest.TestCase):
                 guard = re.search(r"^    if: >-\n((?:^      .*\n)+)", job(workflow_name, job_id), re.MULTILINE)[1]
                 self.assertIn("github.repository == 'kitsnet/score-vision-demo' &&", guard)
                 self.assertIn("github.ref == 'refs/heads/main' &&", guard)
-                self.assertIn("vars.QNX_LICENSED_CI == (github.event.repository.private && 'private' || 'public')",
-                              guard)
+                self.assertIn(
+                    "vars.QNX_LICENSED_CI == (github.event.repository.private && 'private' || 'public')", guard
+                )
 
     def test_external_trigger_and_cache_permissions(self):
         self.assertIn("github.event_name == 'workflow_dispatch'", job("qnx", "qnx-validation-external"))
         self.assertIn("needs.resolve.outputs.mode == 'validate'", job("qnx", "provision"))
-        for name, run in (("qnx", "qnx-validation"), ("qnx-aarch64", "build"),
-                          ("linux", "application-build"), ("linux", "matcher-and-format")):
+        for name, run in (
+            ("qnx", "qnx-validation"),
+            ("qnx-aarch64", "build"),
+            ("linux", "application-build"),
+            ("linux", "matcher-and-format"),
+        ):
             self.assertIn("cache-mode: read", job(name, run))
             self.assertIn("cache-mode: none", job(name, run + "-external"))
         for name in ("qnx", "qnx-aarch64"):
@@ -67,8 +71,9 @@ class WorkflowPermissionsTest(unittest.TestCase):
         self.assertIn("packages: write", publisher)
         self.assertIn("ref: ${{ github.workflow_sha }}", publisher)
         self.assertIn("contents/MODULE.bazel.lock", publisher)
-        self.assertIn("github.event.pull_request.head.repo.id == github.event.repository.id",
-                      job("qnx-sdp", "discover"))
+        self.assertIn(
+            "github.event.pull_request.head.repo.id == github.event.repository.id", job("qnx-sdp", "discover")
+        )
         seed = job("qnx-sdk-seed", "seed")
         self.assertIn("github.event_name == 'workflow_dispatch'", seed)
         self.assertIn("ref: ${{ github.workflow_sha }}", seed)
@@ -90,7 +95,8 @@ class CandidateResolutionTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name)
         mock = self.path / "gh"
-        mock.write_text(textwrap.dedent("""\
+        mock.write_text(
+            textwrap.dedent("""\
             #!/usr/bin/env python3
             import json, os, sys
             from pathlib import Path
@@ -103,16 +109,20 @@ class CandidateResolutionTest(unittest.TestCase):
                 print(data if isinstance(data, str) else json.dumps(data))
             else:
                 sys.exit(1)
-            """))
+            """)
+        )
         mock.chmod(0o755)
         sleep = self.path / "sleep"
         sleep.write_text("#!/bin/sh\nexit 0\n")
         sleep.chmod(0o755)
         self.data = {
             "repos/test/repo/pulls/42": {
-                "state": "open", "base": {"ref": "main", "repo": {"id": 1}},
-                "head": {"sha": HEAD, "repo": {"id": 2}}, "draft": False,
-                "mergeable": True, "merge_commit_sha": MERGE,
+                "state": "open",
+                "base": {"ref": "main", "repo": {"id": 1}},
+                "head": {"sha": HEAD, "repo": {"id": 2}},
+                "draft": False,
+                "mergeable": True,
+                "merge_commit_sha": MERGE,
             },
             "repos/test/repo/git/ref/heads/main": BASE,
             "repos/test/repo/git/ref/pull/42/merge": MERGE,
@@ -122,18 +132,33 @@ class CandidateResolutionTest(unittest.TestCase):
         self.env = {
             **os.environ,
             "PATH": f"{self.path}:{os.environ['PATH']}",
-            "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main",
-            "GITHUB_REPOSITORY": "test/repo", "GITHUB_REPOSITORY_ID": "1",
-            "GITHUB_SERVER_URL": "https://example.test", "GITHUB_RUN_ID": "99", "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_REPOSITORY": "test/repo",
+            "GITHUB_REPOSITORY_ID": "1",
+            "GITHUB_SERVER_URL": "https://example.test",
+            "GITHUB_RUN_ID": "99",
+            "GITHUB_RUN_ATTEMPT": "1",
             "GITHUB_OUTPUT": str(self.path / "output"),
-            "PR_NUMBER": "42", "HEAD_SHA": HEAD, "BASE_SHA": BASE, "MERGE_SHA": MERGE,
-            "ALLOW_INTERNAL_DISPATCH": "true", "ALLOW_BRANCH_REGRESSION": "false",
-            "DOCS_ONLY": "false", "VALIDATION_RESULT": "success", "POSTED": str(self.path / "posted"),
+            "PR_NUMBER": "42",
+            "HEAD_SHA": HEAD,
+            "BASE_SHA": BASE,
+            "MERGE_SHA": MERGE,
+            "ALLOW_INTERNAL_DISPATCH": "true",
+            "ALLOW_BRANCH_REGRESSION": "false",
+            "DOCS_ONLY": "false",
+            "VALIDATION_RESULT": "success",
+            "POSTED": str(self.path / "posted"),
         }
 
     def run_step(self, name, step, **env):
-        return subprocess.run(["bash", "-c", script(name, step)], capture_output=True, text=True,
-                              env={**self.env, **env, "MOCK_API": json.dumps(self.data)}, timeout=10)
+        return subprocess.run(
+            ["bash", "-c", script(name, step)],
+            capture_output=True,
+            text=True,
+            env={**self.env, **env, "MOCK_API": json.dumps(self.data)},
+            timeout=10,
+        )
 
     def resolve(self, **env):
         return self.run_step("qnx-target", "Verify the PR and pin its test merge commit", **env)
@@ -166,9 +191,7 @@ class CandidateResolutionTest(unittest.TestCase):
 
     def test_status_writer_rejects_a_superseded_head_base_merge_or_attempt(self):
         step = "Publish the result for the current merge candidate"
-        for env in (
-            {"HEAD_SHA": NEW}, {"BASE_SHA": NEW}, {"GITHUB_RUN_ATTEMPT": "2"}
-        ):
+        for env in ({"HEAD_SHA": NEW}, {"BASE_SHA": NEW}, {"GITHUB_RUN_ATTEMPT": "2"}):
             with self.subTest(env=env):
                 result = self.run_step("qnx", step, **env)
                 self.assertNotEqual(result.returncode, 0)

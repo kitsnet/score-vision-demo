@@ -21,10 +21,10 @@ jobs:
     if: >-
       github.repository == 'kitsnet/score-vision-demo' &&
       github.ref == 'refs/heads/main' &&
+      vars.QNX_LICENSED_CI == (github.event.repository.private && 'private' || 'public') &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'pull_request_target' &&
-        github.event.pull_request.head.repo.id == github.event.repository.id)) &&
-      (vars.QNX_GHCR_USE_REPOSITORY_TOKEN == 'false' || github.event.repository.private)
+        github.event.pull_request.head.repo.id == github.event.repository.id))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -66,7 +66,7 @@ jobs:
     if: needs.discover.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
-    environment: ${{ vars.QNX_SDK_PUBLISH_ENV || 'ci' }}
+    environment: sdk-publish
     permissions:
       contents: read
       packages: write
@@ -95,8 +95,8 @@ jobs:
             -H 'Accept: application/vnd.github.raw+json' -f ref="$CANDIDATE" > "$RUNNER_TEMP/candidate.lock"
       - name: Check the registry again and publish a missing archive
         env:
-          GHCR_USERNAME: ${{ vars.QNX_GHCR_USE_REPOSITORY_TOKEN == 'false' && vars.QNX_GHCR_USERNAME || github.actor }}
-          GHCR_TOKEN: ${{ vars.QNX_GHCR_USE_REPOSITORY_TOKEN == 'false' && secrets.QNX_GHCR_TOKEN || vars.QNX_GHCR_USE_REPOSITORY_TOKEN != 'false' && github.token || '' }}
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
           SCORE_QNX_USER: ${{ secrets.SCORE_QNX_USER }}
           SCORE_QNX_PASSWORD: ${{ secrets.SCORE_QNX_PASSWORD }}
           QNX_ARCH: ${{ inputs.architecture }}

@@ -13,7 +13,7 @@
 | Push to a branch without an open PR | — | — |
 | Open, reopen, or update a draft PR against `main` | CI policy unit tests | Deferred |
 | Open, reopen, mark ready, or update a ready same-repository PR | Automatic | Automatic |
-| Open, reopen, mark ready, or update a ready fork PR | Automatic, subject to GitHub's fork workflow approval policy | Pending maintainer review and dispatch |
+| Open, reopen, mark ready, or update a ready fork PR | After maintainer approval of the reviewed revision | Pending maintainer review and dispatch |
 | Merge into `main` | — | — |
 | Manual regression | Available on a selected branch with both PR inputs blank | Available on `main`, with both PR inputs blank |
 
@@ -57,27 +57,15 @@ The **Record the build commit** step prints the exact checked-out SHA. Use that 
 
 ## Credentials and trust
 
-Write access to the repository is part of the CI trust boundary. Internal Linux workflow definitions come from the PR merge commit. Internal QNX validation uses the base-branch workflow and executes the pinned candidate only in the build job. Restrict write access to people trusted with the QNX credentials and status gate. Keep fork PR workflows read-only and keep secret forwarding to fork PR workflows disabled in the repository and organization Actions settings.
+Keep repository write access with maintainers trusted to run code with licensed resources. Select **Require approval for all external contributors** for public forks. Before approving a workflow run, review the entire candidate including workflows, local actions, tests, build scripts, Bazel extensions, dependency changes and other executable inputs. Approval may give even a Linux workflow access to eligible base caches and private GHCR packages. Review new revisions before approving their runs. Explicit QNX dispatch from `main` remains a separate decision for an external PR. [CI trust model and evidence](docs/ci-trust-model.md)
 
-To run Linux CI for fork PRs while the repository is private, enable **Run workflows from fork pull requests** in **Settings → Actions → General** where supported. Leave **Send write tokens to workflows from pull requests** and **Send secrets and variables to workflows from pull requests** disabled. For public forks, GitHub may require an initial Actions approval depending on the repository policy. [GitHub fork workflow settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#enabling-workflows-for-forks-of-private-repositories)
+The native Linux PR workflow comes from the merge candidate. Keep ordinary tokens read-only and fork write-token or secret forwarding disabled. The Linux applications have unprivileged identities. The managed integration test harness uses sudo on disposable GitHub-hosted runners to verify the credential transitions and recovery. [GitHub Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)
 
-Dispatching a fork PR for QNX means the maintainer trusts the exact revision to run with licensed resources and download credentials. Review the full change. Bazel repository and build rules, test scripts, compiler wrappers, and dependencies can all run commands or read the execution environment. Reviewing workflow YAML alone is insufficient. Environment approval controls when a job receives secrets and provides no runtime isolation.
-
-Keep the compiler license and myQNX download credentials in the `ci` Actions environment. For the manually dispatched Software Center seed, also configure all three values in the main-restricted `sdk-publish` environment. [Seed setup](docs/ci-caching.md#seed-the-shared-qnx-sdp-805-archive)
-
-| Secret | Value |
-| --- | --- |
-| `SCORE_QNX_LICENSE` | Base64-encoded QNX client license file contents |
-| `SCORE_QNX_USER` | myQNX SDK download account |
-| `SCORE_QNX_PASSWORD` | myQNX SDK download password |
-
-The mandatory x86_64 build and test job and the manual AArch64 build job use that environment. The pinned setup action provisions the license and authentication immediately before the licensed Bazel work. Both jobs use the same credential helper for the pinned SDK download. The shared resolver uses a read-only token and runs without a checkout. The AArch64 workflow is dispatched from main, so its workflow definition and resolver come from the maintainer-controlled dispatch commit. Keep license files and credentials out of the registry, logs, artifacts and caches. The private GHCR package holds checksum-addressed SDK archives. Only trusted main maintenance publishes Bazel snapshots. [SDK provisioning and cache policy](docs/ci-caching.md)
-
-For a public repository, consider selected deployment refs `main` and `refs/pull/*/merge` for `ci` where supported. The latter is needed for automatic internal PR runs and also matches fork merge refs, so GitHub's fork secret restriction remains essential. Required environment reviewers can add a checkpoint, but they would also hold internal QNX runs for approval. Keep reviewers optional while internal validation must run automatically, and keep the maintainer review before a manual fork dispatch. [GitHub environment rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags)
+Licensed jobs require the approved repository and its matching `QNX_LICENSED_CI` visibility mode. Keep `SCORE_QNX_LICENSE`, `SCORE_QNX_USER` and `SCORE_QNX_PASSWORD` in the main-restricted `ci` environment for validation and `sdk-publish` for trusted publishing and seeding. The license secret contains the base64-encoded activated QNX client license. Publisher, status and candidate build jobs have distinct permissions. The build downloads and stages the verified SDK with trusted code before checking out the candidate. The compiler license and SDK remain available during candidate execution. [SDK provisioning and cache policy](docs/ci-caching.md) · [Owner publication checklist](docs/publication.md)
 
 ## Owner setup for branch protection
 
-In **Settings → Branches**, add a protection rule for `main` when the repository plan supports enforcement. A ruleset with the equivalent requirements is also suitable.
+In **Settings → Branches**, add a protection rule for `main` when the repository plan supports enforcement. This project’s private GitHub Free plan did not expose enforcement. Apply and verify protection as soon as the repository is public, before allowing merges. A ruleset with the equivalent requirements is also suitable.
 
 - Enable **Require a pull request before merging** with zero required approving reviews while the project has one human maintainer.
 - Enable **Require status checks to pass before merging** and **Require branches to be up to date before merging**. Select **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, **Lifecycle managed recovery**, and **qnx/validation**. Select GitHub Actions as the expected source where GitHub offers it. Use the commit status `qnx/validation` as the QNX gate and leave the AArch64 workflow optional.

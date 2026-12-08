@@ -12,7 +12,7 @@ inputs:
     default: update
   qnx-enabled:
     description: Allow persistent caches containing QNX content
-    default: 'true'
+    default: 'false'
 outputs:
   save:
     description: Whether this job is authorized to publish caches
@@ -39,7 +39,7 @@ runs:
       uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # v0.15.0
       with:
         # Keep Bazelisk separate. This pinned action does not have a restore-only mode.
-        bazelisk-cache: ${{ inputs.access == 'maintenance' }}
+        bazelisk-cache: ${{ inputs.access == 'maintenance' && (inputs.configuration == 'linux-x86_64' || inputs.qnx-enabled == 'true') }}
         repository-cache: false
         disk-cache: false
     - name: Configure dedicated cache directories
@@ -52,14 +52,15 @@ runs:
         QNX_ENABLED: ${{ inputs.qnx-enabled }}
       run: |
         set -euo pipefail
-        python3 .github/ci/cache_policy.py "$ACCESS" "$OPERATION" "$QNX_ENABLED" >> "$GITHUB_OUTPUT"
+        plan=$(python3 .github/ci/cache_policy.py "$ACCESS" "$OPERATION" "$CONFIGURATION" "$QNX_ENABLED")
+        printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
         bazel_version=$(<.bazelversion)
         printf 'prefix=vision-bazel-v1-ubuntu24-%s-%s-%s\n' \
           "$RUNNER_ARCH" "$CONFIGURATION" "$bazel_version" >> "$GITHUB_OUTPUT"
 
         mkdir -p "$HOME/.cache/bazel/repository_cache"
         printf 'common --repository_cache=%s/.cache/bazel/repository_cache\n' "$HOME" >> "$HOME/.bazelrc"
-        if [[ "$ACCESS" != none && "$QNX_ENABLED" != false ]]; then
+        if [[ "$ACCESS" != none && ( "$CONFIGURATION" == linux-x86_64 || "$QNX_ENABLED" == true ) ]]; then
           mkdir -p "$HOME/.cache/bazel/disk_cache"
           {
             printf 'build --disk_cache=%s/.cache/bazel/disk_cache\n' "$HOME"

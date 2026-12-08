@@ -18,25 +18,29 @@ on:
         type: string
         default: update
 
+# Callers cap the token at package read for validation and Actions write for main maintenance.
 jobs:
   build:
+    if: >-
+      github.repository == 'kitsnet/score-vision-demo' &&
+      github.ref == 'refs/heads/main' &&
+      vars.QNX_LICENSED_CI == (github.event.repository.private && 'private' || 'public') &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'pull_request_target' &&
+        github.event.pull_request.head.repo.id == github.event.repository.id)) &&
+      (inputs.cache_access != 'maintenance' ||
+       (github.event_name == 'workflow_dispatch' && inputs.commit == github.sha &&
+        vars.QNX_PERSISTENT_CACHE == 'true'))
     name: QNX ${{ inputs.architecture }} build${{ inputs.runtime && ' and runtime validation' || '' }}
     runs-on: ubuntu-24.04
     environment: ci
     timeout-minutes: 180
     steps:
-      - name: Check out the pinned source
+      - name: Check out trusted CI setup
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ inputs.commit }}
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Record the build commit
-        env:
-          BUILD_SHA: ${{ inputs.commit }}
-        run: |
-          commit=$(git rev-parse HEAD)
-          test "$commit" = "$BUILD_SHA"
-          printf 'QNX build commit: %s\n' "$commit"
       - name: Set up Bazel and restore eligible caches
         id: cache
         uses: ./.github/actions/bazel-setup
@@ -44,7 +48,7 @@ jobs:
           configuration: qnx-${{ inputs.architecture }}
           access: ${{ inputs.cache_access }}
           operation: ${{ inputs.operation }}
-          qnx-enabled: ${{ vars.QNX_PERSISTENT_CACHE != 'false' && github.event.repository.private }}
+          qnx-enabled: ${{ vars.QNX_PERSISTENT_CACHE == 'true' }}
       - name: Install QEMU and networking utilities
         if: inputs.runtime
         run: |
@@ -84,15 +88,15 @@ jobs:
         run: >-
           bazel test --lockfile_mode=error --strategy=TestRunner=linux-sandbox
           --nocache_test_results --test_output=all //tests/qnx:kvm_preflight
-      - name: Set up QNX client license and download authentication
-        uses: eclipse-score/cicd-actions/setup-qnx-sdp@92604d910af1122f9df441d94138759c8255ffaf # reviewed commit on main, 2026-12-01
-        with:
-          qnx-license: ${{ secrets.SCORE_QNX_LICENSE }}
-          qnx-license-dir: /opt/score_qnx/license
-          qnx-user: ${{ secrets.SCORE_QNX_USER }}
-          qnx-password: ${{ secrets.SCORE_QNX_PASSWORD }}
-          qnx-credential-helper: third_party/qnx_credential_helper.py
-          # QNX Everywhere client licenses do not use a floating license server.
+      - name: Read the pinned candidate lockfile as data
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+          gh api --method GET "repos/$GITHUB_REPOSITORY/contents/MODULE.bazel.lock" \
+            -H 'Accept: application/vnd.github.raw+json' -f ref="$CANDIDATE" > "$RUNNER_TEMP/candidate.lock"
       - name: Stage the QNX SDK
         env:
           SCORE_QNX_USER: ${{ secrets.SCORE_QNX_USER }}
@@ -100,8 +104,32 @@ jobs:
         uses: ./.github/actions/qnx-sdk
         with:
           architecture: ${{ inputs.architecture }}
-          registry-username: ${{ vars.QNX_GHCR_USE_REPOSITORY_TOKEN == 'false' && vars.QNX_GHCR_USERNAME || github.actor }}
-          registry-token: ${{ vars.QNX_GHCR_USE_REPOSITORY_TOKEN == 'false' && secrets.QNX_GHCR_TOKEN || vars.QNX_GHCR_USE_REPOSITORY_TOKEN != 'false' && github.event.repository.private && github.token || '' }}
+          lockfile: ${{ runner.temp }}/candidate.lock
+          registry-username: ${{ github.actor }}
+          registry-token: ${{ github.token }}
+      - name: Stage the compiler license
+        env:
+          SCORE_QNX_LICENSE: ${{ secrets.SCORE_QNX_LICENSE }}
+        run: |
+          set -euo pipefail
+          license=$(mktemp)
+          trap 'rm -f -- "$license"' EXIT
+          printf '%s' "$SCORE_QNX_LICENSE" | base64 --decode > "$license"
+          test -s "$license"
+          sudo install -d /opt/score_qnx/license
+          sudo install -m 0644 "$license" /opt/score_qnx/license/licenses
+      - name: Check out the pinned source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Record the build commit
+        env:
+          BUILD_SHA: ${{ inputs.commit }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          test "$commit" = "$BUILD_SHA"
+          printf 'QNX build commit: %s\n' "$commit"
       - name: Build Logging and the QNX deployment, and run any required runtime tests
         env:
           BUILD_MODE: qnx-${{ inputs.architecture }}${{ inputs.runtime && '-runtime' || '' }}
@@ -114,10 +142,13 @@ jobs:
           stat -Lc 'Autonomous QNX IFS: %s bytes (%n)' "$image"
           sha256sum "$image"
       - name: Publish shared Bazel caches
-        if: steps.cache.outputs.save == 'true'
+        if: inputs.cache_access == 'maintenance' && steps.cache.outputs.save == 'true'
         uses: ./.github/actions/bazel-cache-save
         continue-on-error: true
         with:
           configuration: qnx-${{ inputs.architecture }}
           prefix: ${{ steps.cache.outputs.prefix }}
           token: ${{ github.token }}
+      - name: Remove the runner-local compiler license
+        if: always()
+        run: sudo rm -f /opt/score_qnx/license/licenses

@@ -18,11 +18,15 @@ on:
         default: false
 
 permissions: {}
+cache-mode: none
 
 jobs:
   resolve:
     if: >-
-      github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
+      github.repository == 'kitsnet/score-vision-demo' &&
+      github.ref == 'refs/heads/main' &&
+      vars.QNX_LICENSED_CI == (github.event.repository.private && 'private' || 'public') &&
+      (github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft)
     uses: ./.github/workflows/qnx-target.yml
     permissions:
       contents: read
@@ -75,7 +79,6 @@ jobs:
       (needs.resolve.outputs.mode == 'regression' ||
        (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
     uses: ./.github/workflows/qnx-sdp.yml
-    secrets: inherit
     permissions:
       contents: read
       packages: write
@@ -92,7 +95,6 @@ jobs:
       (needs.resolve.outputs.mode == 'regression' ||
        (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
     uses: ./.github/workflows/qnx-build.yml
-    secrets: inherit
     permissions:
       contents: read
       packages: read
@@ -112,11 +114,10 @@ jobs:
     needs: [resolve, pending, provision]
     if: >-
       !cancelled() && needs.resolve.result == 'success' &&
-      needs.resolve.outputs.external == 'true' && needs.resolve.outputs.docs_only != 'true' &&
-      (needs.resolve.outputs.mode == 'regression' ||
-       (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
+      github.event_name == 'workflow_dispatch' && needs.resolve.outputs.external == 'true' &&
+      needs.resolve.outputs.docs_only != 'true' && needs.resolve.outputs.mode == 'validate' &&
+      needs.pending.result == 'success'
     uses: ./.github/workflows/qnx-build.yml
-    secrets: inherit
     permissions:
       contents: read
       packages: read

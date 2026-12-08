@@ -11,9 +11,14 @@ on:
         type: string
 
 permissions: {}
+cache-mode: none
 
 jobs:
   resolve:
+    if: >-
+      github.repository == 'kitsnet/score-vision-demo' &&
+      github.ref == 'refs/heads/main' &&
+      vars.QNX_LICENSED_CI == (github.event.repository.private && 'private' || 'public')
     uses: ./.github/workflows/qnx-target.yml
     permissions:
       contents: read
@@ -27,7 +32,6 @@ jobs:
     needs: resolve
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/qnx-sdp.yml
-    secrets: inherit
     permissions:
       contents: read
       packages: write
@@ -43,7 +47,6 @@ jobs:
       needs.resolve.outputs.external != 'true' &&
       github.ref == 'refs/heads/main'
     uses: ./.github/workflows/qnx-build.yml
-    secrets: inherit
     permissions:
       contents: read
       packages: read
@@ -61,7 +64,6 @@ jobs:
       needs.resolve.outputs.external == 'true' &&
       github.ref == 'refs/heads/main'
     uses: ./.github/workflows/qnx-build.yml
-    secrets: inherit
     permissions:
       contents: read
       packages: read

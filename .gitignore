@@ -4,3 +4,46 @@
 *.tmp
 __pycache__/
 score-vision-demo.code-workspace
+
+# Local SDK, multimedia, firmware and build staging
+/distdir/
+/qnx-distdir/
+.qnx/
+qnx_sdp_*/
+*.tar
+*.tar.gz
+*.tar.xz
+*.tar.zst
+*.tgz
+*.zip
+*.qpkg
+*.apk
+*.ifs
+*.img
+*.raw
+*.bin
+*.dtb
+*.dtbo
+
+# Model downloads, camera recordings and generated captures
+*.tflite
+*.nv12
+*.yuv
+*.mp4
+*.mkv
+*.mov
+*.avi
+
+# Credentials, activated licenses and local environment
+.netrc
+.env
+.env.*
+!.env.example
+*.lic
+/license/licenses
+**/license/licenses
+*.pem
+*.key
+*.p12
+id_rsa*
+id_ed25519*

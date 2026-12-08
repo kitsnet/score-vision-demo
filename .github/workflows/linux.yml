@@ -55,12 +55,16 @@ jobs:
     # Keep a required check red if resolution fails. GitHub accepts skipped jobs.
     name: >-
       ${{ github.event.pull_request.draft && 'Matcher and formatting (draft)' ||
-          (needs.resolve.outputs.external == 'true' ||
+          (github.event_name == 'pull_request' &&
+           github.event.pull_request.head.repo.id != github.event.repository.id ||
+           needs.resolve.outputs.external == 'true' ||
            github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') &&
           'Matcher and formatting (cache-enabled path)' || 'Matcher and formatting' }}
     needs: resolve
     if: >-
       always() && !cancelled() && !github.event.pull_request.draft &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.id == github.event.repository.id) &&
       needs.resolve.outputs.external != 'true' &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
@@ -85,7 +89,10 @@ jobs:
         uses: ./.github/actions/bazel-setup
         with:
           configuration: linux-x86_64
-          access: ${{ needs.resolve.outputs.external != 'true' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') && 'read' || 'none' }}
+          access: >-
+            ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == github.event.repository.id) &&
+            needs.resolve.outputs.external != 'true' &&
+            (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') && 'read' || 'none' }}
       - name: Run matcher, manifest and formatting tests
         if: needs.resolve.outputs.docs_only != 'true'
         run: >-
@@ -97,13 +104,17 @@ jobs:
   matcher-and-format-external:
     name: >-
       ${{ github.event.pull_request.draft && 'Matcher and formatting (draft, cache-disabled path)' ||
-          (needs.resolve.outputs.external == 'true' ||
+          (github.event_name == 'pull_request' &&
+           github.event.pull_request.head.repo.id != github.event.repository.id ||
+           needs.resolve.outputs.external == 'true' ||
            github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') &&
           'Matcher and formatting' || 'Matcher and formatting (cache-disabled path)' }}
     needs: resolve
     if: >-
       always() && !cancelled() && !github.event.pull_request.draft &&
-      (needs.resolve.outputs.external == 'true' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.id != github.event.repository.id ||
+       needs.resolve.outputs.external == 'true' ||
        github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
     runs-on: ubuntu-24.04
     cache-mode: none
@@ -112,12 +123,16 @@ jobs:
   application-build:
     name: >-
       ${{ github.event.pull_request.draft && 'Build all applications (draft)' ||
-          (needs.resolve.outputs.external == 'true' ||
+          (github.event_name == 'pull_request' &&
+           github.event.pull_request.head.repo.id != github.event.repository.id ||
+           needs.resolve.outputs.external == 'true' ||
            github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') &&
           'Build all applications (cache-enabled path)' || 'Build all applications' }}
     needs: resolve
     if: >-
       needs.resolve.outputs.docs_only != 'true' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.id == github.event.repository.id) &&
       needs.resolve.outputs.external != 'true' &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
@@ -127,6 +142,10 @@ jobs:
       managed_crash: ${{ steps.managed_crash.outcome }}
       managed_supervision: ${{ steps.managed_supervision.outcome }}
     steps: &application_steps
+      - name: Require a resolved candidate
+        env:
+          CANDIDATE: ${{ needs.resolve.outputs.commit }}
+        run: '[[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]'
       - name: Check out the pinned source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -137,7 +156,10 @@ jobs:
         uses: ./.github/actions/bazel-setup
         with:
           configuration: linux-x86_64
-          access: ${{ needs.resolve.outputs.external != 'true' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') && 'read' || 'none' }}
+          access: >-
+            ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == github.event.repository.id) &&
+            needs.resolve.outputs.external != 'true' &&
+            (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') && 'read' || 'none' }}
       - name: Build the vision apps and Logging verification targets
         run: bash .github/ci/build.sh linux-applications
       - name: Run provider SIGKILL and LoLa reconnection test
@@ -170,13 +192,17 @@ jobs:
   application-build-external:
     name: >-
       ${{ github.event.pull_request.draft && 'Build all applications (draft, cache-disabled path)' ||
-          (needs.resolve.outputs.external == 'true' ||
+          (github.event_name == 'pull_request' &&
+           github.event.pull_request.head.repo.id != github.event.repository.id ||
+           needs.resolve.outputs.external == 'true' ||
            github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') &&
           'Build all applications' || 'Build all applications (cache-disabled path)' }}
     needs: resolve
     if: >-
       needs.resolve.outputs.docs_only != 'true' &&
-      (needs.resolve.outputs.external == 'true' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.id != github.event.repository.id ||
+       needs.resolve.outputs.external == 'true' ||
        github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
     runs-on: ubuntu-24.04
     cache-mode: none

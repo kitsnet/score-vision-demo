@@ -4,6 +4,10 @@ inputs:
   architecture:
     required: true
     description: QNX architecture selected for the build
+  lockfile:
+    required: false
+    default: MODULE.bazel.lock
+    description: Path to the pinned candidate lockfile
   registry-username:
     required: false
     description: Package-scoped GHCR username
@@ -19,10 +23,11 @@ runs:
     - name: Make the SDK available through Bazel distdir
       shell: bash
       env:
+        LOCKFILE: ${{ inputs.lockfile }}
         QNX_ARCH: ${{ inputs.architecture }}
         GHCR_USERNAME: ${{ inputs.registry-username }}
         GHCR_TOKEN: ${{ inputs.registry-token }}
       run: |
         mkdir -p "$RUNNER_TEMP/qnx-distdir"
-        python3 .github/ci/qnx_sdk.py stage MODULE.bazel.lock --architecture "$QNX_ARCH" \
+        python3 .github/ci/qnx_sdk.py stage "$LOCKFILE" --architecture "$QNX_ARCH" \
           --repository-cache "$HOME/.cache/bazel/repository_cache" --distdir "$RUNNER_TEMP/qnx-distdir"

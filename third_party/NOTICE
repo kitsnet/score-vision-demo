@@ -1,9 +1,100 @@
-The QNX credential helper is from Eclipse Safe Open Vehicle Core.
-Project home: https://projects.eclipse.org/projects/automotive.score
-Source: https://github.com/eclipse-score/communication/blob/2b964fd93436b59839c017822fefbc9138083298/third_party/qnx_credential_helper.py
-License: Apache License, Version 2.0 (see ../LICENSE).
+# Third-party notices and provenance
 
-The QNX x86_64 deployment IFS adapts the S-CORE Communication QEMU build
-file. The generated build file retains the upstream copyright and license.
-Source: https://github.com/eclipse-score/communication/blob/2b964fd93436b59839c017822fefbc9138083298/quality/integration_testing/environments/qnx8_qemu/init_x86_64.build
-License: Apache License, Version 2.0 (see ../LICENSE).
+The repository distributes project source and the upstream excerpts listed
+below. Apache-2.0 material uses the license in ../LICENSE. Other terms and
+notices are identified with the relevant component.
+
+## Eclipse Safe Open Vehicle Core
+
+Copyright (c) Contributors to the Eclipse Foundation. These upstream projects
+are licensed under Apache-2.0. Their relevant upstream notices are preserved
+in notices/eclipse-score.txt and notices/eclipse-score-baselibs.txt.
+
+- Communication at 2b964fd93436b59839c017822fefbc9138083298 supplied the unchanged
+  third_party/qnx_credential_helper.py. Its x86_64 QEMU init_x86_64.build is
+  identical at the active pin 5fb9ce19b40dd745232ebbf379f766f0b9d4ed20.
+  deploy/qnx/x86_64/adapt_init.py modifies that build file for autonomous
+  startup and retains its upstream header. tests/qnx/communication_qemu_environment.patch
+  adapts the upstream guest environment for the project tests.
+  https://github.com/eclipse-score/communication/tree/5fb9ce19b40dd745232ebbf379f766f0b9d4ed20
+- Baselibs v0.2.21 supplies the context in
+  deploy/lifecycle/patches/atomic_console_record.patch. The local patch
+  changes construction and delivery of console records.
+  https://github.com/eclipse-score/baselibs/tree/v0.2.21
+- Lifecycle v0.11.0 supplies the context for alive_connection_errors.patch,
+  cxx17_console_log.patch, recovery_activation_source.patch and
+  unexpected_termination_status.patch in deploy/lifecycle/patches/.
+  The local changes preserve Alive connection errors, adapt C++17 logging,
+  carry the recovery cause to the status display and report unexpected exits.
+  History also retains qnx_running_handshake_timeout.patch, an earlier
+  local change to the startup handshake timing.
+  https://github.com/eclipse-score/lifecycle/tree/v0.11.0
+- Integration Test Framework (ITF) v0.7.0 supplies the QEMU driver context in
+  tests/qnx/itf_qemu_acceleration.patch. The patch selects the accelerator
+  explicitly for the test guest.
+  https://github.com/eclipse-score/itf/tree/v0.7.0
+
+## QNX BCM2712 BSP and Custom Target Image (CTI)
+
+Copyright (c) 2024, BlackBerry Limited, for the BSP MSI-X source. Apache-2.0.
+The local deploy/qnx/rpi5/msix-ready.patch includes context from the
+QNX Raspberry Pi 5 BSP and Darcy Phipps's CTI MSI-X rework. It adds
+initialization error propagation and a readiness marker to the reworked
+driver. The BSP calls its source experimental. The locked public BSP and
+CTI source license texts are Apache-2.0.
+https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/blob/573dda1a1ca387551e5413eeb84db5a4721e5ce3/src/hardware/support/bcm2712/msix-rp1/main.c
+https://gitlab.com/qnx/custom-target-image-builds/repo/-/blob/68c32f6909a14ea79b2593bf0ec016f13641362e/targets/rpi5/msix-rp1-rework.patch
+https://gitlab.com/qnx/custom-target-image-builds/repo/-/blob/68c32f6909a14ea79b2593bf0ec016f13641362e/LICENSE
+
+deploy/qnx/rpi5/multimedia/sensor-rpi5.conf adapts QNX's Apache-2.0 CTI sensor
+configuration. It retains the global settings and the two IMX708 entries,
+renumbers them and drops the other cameras.
+https://gitlab.com/qnx/custom-target-image-builds/repo/-/blob/68c32f6909a14ea79b2593bf0ec016f13641362e/system/etc/config/rpi5/sensor/sensor_rpi5.conf
+
+## Raspberry Pi firmware inputs
+
+The boot instructions fetch device trees, an overlay and COPYING.linux
+from raspberrypi/firmware 1.20250915 at
+676efed1194de38975889a34276091da1f5aadd3. Keep the upstream Linux notice
+with those separately fetched files. The same pinned boot tree contains
+LICENCE.broadcom for the Broadcom/Raspberry Pi firmware binaries. Its
+copyright, redistribution conditions and disclaimer are preserved in
+notices/raspberry-pi-firmware.txt. Preserve the applicable terms if packaging
+vendor files separately. The public source release carries no firmware binaries.
+https://github.com/raspberrypi/firmware/blob/676efed1194de38975889a34276091da1f5aadd3/boot/COPYING.linux
+https://github.com/raspberrypi/firmware/blob/676efed1194de38975889a34276091da1f5aadd3/boot/LICENCE.broadcom
+
+## FarmHash, TensorFlow Lite and MoveNet
+
+Copyright (c) 2014 Google, Inc. FarmHash at
+0d859a811870d10f53a594927d0d0b97573ad06d supplies context for
+third_party/tflite/farmhash_byte_order.patch, which fixes compiler byte-order
+detection. Its MIT terms are in notices/farmhash.txt.
+https://github.com/google/farmhash/blob/0d859a811870d10f53a594927d0d0b97573ad06d/COPYING
+
+Copyright The TensorFlow Authors. TensorFlow 2.16.1 is Apache-2.0.
+The retained PR #23 history contains local XNNPACK resolver and diagnostic
+patches excerpting TensorFlow Lite upstream context. They change delegate
+selection and report delegate or graph state. The historical XNNPACK and
+cpuinfo dependencies use BSD-style licenses and FP16 uses MIT. They were
+separately fetched in the prototype. The active runtime's bundled license
+files and the dependency pins are recorded in tflite/README.md.
+https://github.com/tensorflow/tensorflow/tree/v2.16.1
+https://github.com/kitsnet/score-vision-demo/pull/23
+
+Google's exact MoveNet MultiPose Lightning TensorFlow Lite FP16 variant 1
+is Apache-2.0, as stated in the publisher's TensorFlow Hub record. The
+model is fetched separately and verified by SHA-256.
+https://github.com/tensorflow/tfhub.dev/blob/81fdea8ffa53b5acbd66a012d17fb8f9602c714b/assets/docs/google/models/movenet/multipose/lightning/tflite/float16/lite/1.md
+
+## Separately licensed inputs
+
+The public release is source-only. QNX SDP, BCM2712 PCI, multimedia, QNX
+runtime components and assembled images are subject to their own terms.
+Apache-2.0 BSP or CTI source and public vendor feeds do not confer permission
+to redistribute separately licensed binaries. Confirm hosted use, private
+storage, caches and any binary distribution under the relevant entitlements.
+See ../docs/publication.md and ../docs/qnx-sdp.md. If redistributing the
+ImageFS v0.1.0 dependency, confirm its upstream license and notice packaging.
+The pinned source declares Apache-2.0 and the tag lacks root LICENSE and
+NOTICE files.

@@ -1,5 +1,11 @@
 # Verification status
 
+## Public-release CI preparation
+
+All 54 CI policy tests passed locally, including cache opt-in, publisher and status permissions, the fork dispatch requirement and rejection of superseded merge candidates. A local matrix checked 972 combinations of the workflow guards for repository, visibility, configuration, event and cache maintenance access. The nine public marker experiment runs are recorded separately from the project workflow checks. [CI trust decision and experiment](ci-trust-model.md)
+
+The new licensed workflow gates and GitHub settings still need rollout verification with a reviewed candidate. Existing LoLa, KVM and physical Pi results below apply to the previously tested builds. Publication depends on owner review of private package settings, cache contents, historical Actions material and applicable QNX permissions. [Publication checklist](publication.md)
+
 ## CI runner time and validation
 
 The December 4 hosted PR #14 baseline used 30m 37s of aggregate runner time and took 18m 29s elapsed. The updated Linux build and standalone test reused one Bazel output base locally. The standalone invocation took 5.9 s after the application and Logging build and exercised genuine LoLa shared memory. The managed bundle build reused 701 actions. Managed crash recovery, bounded initialization failure and Alive Supervision passed using genuine LoLa in an Ubuntu 24.04 container. The managed crash run also decoded multicast DLTv1 from all four roles. The matcher, manifest, and all three formatting checks passed locally with the standalone clang-format 22.1.8 package. The 47 CI policy tests passed, including large and mixed candidate diffs, renames, file modes, and symlinks.

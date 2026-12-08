@@ -42,7 +42,7 @@ The image targets inspect the packed `procnto` bootstrap and shell scripts with 
 
 ## Firmware boot files
 
-Use Raspberry Pi's `1.20250915` firmware release at commit `676efed1194de38975889a34276091da1f5aadd3`. The Pi 5 has boot firmware in EEPROM. The files below provide the device trees used by that firmware for the Pi 5 board revisions, plus its overlay map and D0 overlay. Prepare a directory of boot files on the host. Copy its contents manually to the root of an existing bootable FAT partition. The QNX image uses RAM for its runtime files. [Pinned firmware files](https://github.com/raspberrypi/firmware/tree/676efed1194de38975889a34276091da1f5aadd3/boot) · [QNX boot-file instructions](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp_raspberrypi.bcm2712.rpi5_8.0/topic/bsp_transfer.html)
+Use Raspberry Pi's `1.20250915` firmware release at commit `676efed1194de38975889a34276091da1f5aadd3`. The Pi 5 has boot firmware in EEPROM. The files below provide the device trees used by that firmware for the Pi 5 board revisions, plus its overlay map and D0 overlay. Prepare a directory of boot files on the host. Copy its contents manually to the root of an existing bootable FAT partition. The QNX image uses RAM for its runtime files. Retain the upstream `COPYING.linux` next to the downloaded device trees and overlays. The pin also carries separate [Broadcom firmware terms](../../../third_party/notices/raspberry-pi-firmware.txt). [Pinned firmware files](https://github.com/raspberrypi/firmware/tree/676efed1194de38975889a34276091da1f5aadd3/boot) · [QNX boot-file instructions](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp_raspberrypi.bcm2712.rpi5_8.0/topic/bsp_transfer.html)
 
 ```sh
 boot_dir=$(mktemp -d)

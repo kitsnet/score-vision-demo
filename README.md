@@ -1,34 +1,35 @@
 # Eclipse S-CORE vision demo
 
-A camera publishes video. A pose estimator publishes 17 keypoints per person. A viewer draws the detected poses on the matching frame and writes an image you can open. Stop the estimator and the picture keeps moving. Start it again and the overlays come back.
+On a Raspberry Pi 5 running QNX 8, an IMX708 camera streams live video to HDMI while MoveNet MultiPose estimates 17 COCO keypoints per person. The viewer presents successive frames at about 30 FPS and overlays the latest fresh pose. The camera, estimator and viewer are independent processes using Eclipse S-CORE's typed `mw::com` interfaces over LoLa shared memory. The managed roles have distinct process identities and the image activates an immutable QNX security policy before Launch Manager starts. [Architecture](docs/architecture.md) · [Authorization model](docs/security.md)
 
-The three programs build with Bazel and communicate through S-CORE’s typed `mw::com` events over LoLa shared memory. The default demo uses synthetic video and poses on Linux and in a QNX 8 x86_64 guest. Recorded NV12 and MoveNet MultiPose are available as opt-in modes. See the [verification status](docs/status.md) for platform results.
+Launch Manager and the State Manager can restart the estimator while the camera and viewer keep running. On the physical board, both an unexpected estimator exit and a native Alive Supervision failure triggered RawVision, followed by restored overlays when the replacement estimator became available. Video continued during both interruptions. The optional on-screen HUD shows the settled Run Target, video and pose rates, and the recovery reason, duration and count. [Physical recovery results](docs/status.md#demonstration-status-hud)
 
-![Viewer output showing the synthetic target with its green 17-keypoint pose](docs/viewer-output.png)
+In the recorded moving-scene sample, the viewer submitted 30.03 frames/s to QNX Screen. Camera capture to successful Screen post measured 21.99 ms median and 26.58 ms P95. The pose shown at that post was 152.64 ms old at the median and 188.06 ms at P95, measured from its own source frame. Screen submission precedes HDMI scanout and panel response. The HUD's 3.04 s recovery interval ran from settled RawVision to settled FullVision. A separate fault-timed run measured 3.50 s from the SIGKILL marker to the first overlay from the replacement estimator. [Live presentation measurements](docs/status.md#low-latency-live-presentation) · [Recovery measurements](docs/status.md#demonstration-status-hud)
+
+This hackathon demonstrator reports observed performance and recovery on the pinned setup. Safety qualification, hard real-time guarantees and detection accuracy measurement are outside its scope.
+
+## Build the Raspberry Pi 5 demonstrator
+
+Use your own licensed QNX SDP 8.0.5 installation to reproduce the pinned SDK archive and stage the BCM2712 PCI and multimedia packages. Build the managed firmware image with the status HUD enabled.
+
+```sh
+bazel build --lockfile_mode=error --distdir=/path/to/qnx-distdir \
+  --config=qnx-aarch64 --define=vision_logging=remote-diagnostic \
+  --define=vision_viewer_hud=1 //deploy/qnx/rpi5:multimedia_image
+```
+
+The board guide covers the firmware boot files, live camera and HDMI setup, and fault demonstration. It also documents synthetic Pi images and the U-Boot variant. [Pi 5 multimedia and HUD guide](deploy/qnx/rpi5/README.md#managed-multimedia-image) · [SDK reconstruction and package staging](docs/qnx-sdp.md)
 
 ## Boot the QNX 8 x86_64 deployment
 
-Build the IFS with the licensed QNX SDK and boot it directly in QEMU. The guest activates an immutable QNX security policy, then starts Launch Manager and reaches **FullVision** with synthetic NV12, dummy inference and PPM rendering.
+Build the image filesystem (IFS) with the licensed QNX SDK and boot it directly in QEMU. The guest activates an immutable QNX security policy, then starts Launch Manager and reaches **FullVision** with synthetic NV12, dummy inference and PPM rendering.
 
 ```sh
 bazel build --lockfile_mode=error --distdir=/path/to/qnx-distdir --config=qnx-x86_64 //deploy/qnx:image
 ./deploy/qnx/run_qemu.sh bazel-bin/deploy/qnx/vision_deployment_x86_64.ifs
 ```
 
-The launcher requires KVM and opens the serial console with networking disabled. Pass `--tcg` to opt into local software emulation. Hosted QNX validation requires KVM. See the [deployment guide](docs/deployment.md) for SDK setup, development-only SSH, Run Target control and retrieving the rendered image. The [authorization model](docs/security.md) documents Unix identities, LoLa access, and the QNX policy for limiting accidental interference in this development image.
-
-## Build the Raspberry Pi 5 image
-
-Use the licensed QNX SDP 8.0.5 and the pinned BCM2712 PCI package to assemble the Pi 5 IFS. See the [Raspberry Pi 5 guide](deploy/qnx/rpi5/README.md) for firmware files, serial and Ethernet setup, and the physical-board checklist. [Verification status](docs/status.md)
-
-```sh
-bazel build --lockfile_mode=error --distdir=/path/to/qnx-distdir \
-  --config=qnx-aarch64 --define=vision_logging=remote-diagnostic //deploy/qnx/rpi5:image
-```
-
-For live IMX708 video and MoveNet MultiPose overlays on HDMI, build the [Pi 5 multimedia image](deploy/qnx/rpi5/README.md#managed-multimedia-image) with its separately staged QNX packages. The standard Pi image uses synthetic NV12, dummy inference and PPM output. The multimedia image also supports dummy inference for comparison.
-
-On HDMI the viewer advances with the camera and draws the latest fresh skeleton, which can come from an earlier frame. Select `VISION_VIEWER_MODE=exact` when you need to verify matching camera and pose frame IDs. [Presentation modes and measurement](deploy/qnx/rpi5/README.md#measure-live-presentation)
+The launcher requires KVM and opens the serial console with networking disabled. Pass `--tcg` to opt into local software emulation. Hosted QNX validation requires KVM. [QNX deployment guide](docs/deployment.md)
 
 ## Run with Launch Manager on Linux
 
@@ -80,6 +81,8 @@ Start each command in a separate terminal, from the repository root. You can sta
 | Camera | `MW_LOG_CONFIG_FILE=bazel-bin/deploy/lifecycle/standalone_logging/camera_provider.json bazel-bin/apps/camera_provider/camera_provider build/demo/camera_provider.json` |
 
 Open `build/demo/latest.ppm` in an image viewer. Reload it to see a later frame. The viewer prints `OVERLAY` when it draws a pose and `RAW` when it shows the camera alone. Press Ctrl-C in the estimator terminal, watch for `RAW`, then rerun the estimator command. The camera and viewer keep their PIDs. When finished, stop the viewer, then the estimator, then the camera.
+
+![Synthetic Linux viewer output with its 17-keypoint overlay](docs/viewer-output.png)
 
 ## Replay a recording with MoveNet MultiPose
 
@@ -138,6 +141,6 @@ The manual **QNX AArch64 Build** workflow cross-builds the deployment payload on
 
 Each process has its own package under `apps/`. The Camera and Pose contracts live in `interfaces/`. Shared application support, transport adapters, NV12 conversion, and the synthetic scene live in `libs/`. The managed deployment and manifest preparation live in `deploy/lifecycle/`.
 
-Licensed under [Apache 2.0](LICENSE).
+The project is published as source under [Apache 2.0](LICENSE). The [third-party notices](third_party/NOTICE) list upstream material and separate terms. Obtain licensed QNX inputs through your own entitlement. [Publication checklist](docs/publication.md)
 
 See [contributor instructions](CONTRIBUTING.md) for the branch and pull request workflow and the maintainer-only QNX CI setup.

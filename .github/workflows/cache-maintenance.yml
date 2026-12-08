@@ -14,6 +14,7 @@ on:
         default: update
 
 permissions: {}
+cache-mode: none
 # One publisher at a time leaves storage headroom for replacement snapshots.
 concurrency:
   group: bazel-cache-maintenance-main
@@ -22,9 +23,12 @@ concurrency:
 
 jobs:
   provision:
-    if: github.ref == 'refs/heads/main' && inputs.configuration != 'linux-x86_64'
+    if: >-
+      github.repository == 'kitsnet/score-vision-demo' &&
+      github.ref == 'refs/heads/main' &&
+      vars.QNX_LICENSED_CI == (github.event.repository.private && 'private' || 'public') &&
+      vars.QNX_PERSISTENT_CACHE == 'true' && inputs.configuration != 'linux-x86_64'
     uses: ./.github/workflows/qnx-sdp.yml
-    secrets: inherit
     permissions:
       contents: read
       packages: write
@@ -39,6 +43,7 @@ jobs:
     permissions:
       contents: read
       actions: write
+    cache-mode: write
     steps:
       - name: Check out main
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -65,14 +70,17 @@ jobs:
   qnx-x86_64:
     needs: [provision, linux]
     if: >-
-      !cancelled() && github.ref == 'refs/heads/main' &&
+      !cancelled() && github.repository == 'kitsnet/score-vision-demo' &&
+      github.ref == 'refs/heads/main' &&
+      vars.QNX_LICENSED_CI == (github.event.repository.private && 'private' || 'public') &&
+      vars.QNX_PERSISTENT_CACHE == 'true' &&
       (inputs.configuration == 'all' || inputs.configuration == 'qnx-x86_64')
     uses: ./.github/workflows/qnx-build.yml
-    secrets: inherit
     permissions:
       contents: read
       packages: read
       actions: write
+    cache-mode: write
     with:
       commit: ${{ github.sha }}
       architecture: x86_64
@@ -82,14 +90,17 @@ jobs:
   qnx-aarch64:
     needs: [provision, qnx-x86_64]
     if: >-
-      !cancelled() && github.ref == 'refs/heads/main' &&
+      !cancelled() && github.repository == 'kitsnet/score-vision-demo' &&
+      github.ref == 'refs/heads/main' &&
+      vars.QNX_LICENSED_CI == (github.event.repository.private && 'private' || 'public') &&
+      vars.QNX_PERSISTENT_CACHE == 'true' &&
       (inputs.configuration == 'all' || inputs.configuration == 'qnx-aarch64')
     uses: ./.github/workflows/qnx-build.yml
-    secrets: inherit
     permissions:
       contents: read
       packages: read
       actions: write
+    cache-mode: write
     with:
       commit: ${{ github.sha }}
       architecture: aarch64

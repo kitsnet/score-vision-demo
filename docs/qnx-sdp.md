@@ -21,6 +21,8 @@ The compared AArch64 QNX6, random, PCI, Ethernet, Toybox, SSH, policy and trace 
 
 ## Recreate the local SDK archive
 
+Use your own entitlement. The public release contains source and build instructions. Private hosted installation, archive storage, and licensed cache contents need permission under the applicable terms. Keep assembled IFS images, activated licenses and proprietary inputs out of the public distribution. [Publication checklist](publication.md) · [QNX distribution terms](https://www.qnx.com/legal/licensing/oem-distribution/)
+
 Install QNX Software Center 2.0.4 or later, sign in with the entitled account and activate the QNX SDP 8 license. In the GUI, check **Licenses** for the activation before running the CLI. Use an empty, private directory on the Linux build host. The following commands reproduce the selection and archive layout used for the pinned input. The Software Center CLI takes myQNX credentials as arguments. Run it on a trusted host and keep its session output private. [Software Center guide](https://www.qnx.com/download/download/77229/QNX_Software_Center_2.0_License_Manager_and_Users_Guide_20240911.pdf) · [S-CORE license setup](https://github.com/eclipse-score/qnx_sdp/blob/v0.1.0/docs/license-and-credentials.md)
 
 ```bash

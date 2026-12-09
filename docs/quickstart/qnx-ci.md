@@ -1,4 +1,4 @@
-# Establish reproducible QNX CI
+# Reproduce hosted QNX validation for score-vision-demo
 
 Use the [local virtual QNX walkthrough](virtual-qnx.md) to confirm the toolchain, SDK lock and KVM runtime before enabling hosted validation. This repository's x86_64 validation executes real QNX guests. The separately triggered AArch64 workflow cross-builds the payload and assembles eligible synthetic Pi images. Physical Pi acceptance takes place on the board.
 

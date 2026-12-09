@@ -1,6 +1,6 @@
 # Public release checklist
 
-Publication is an in-place visibility change after review of the draft release PR. The public distribution consists of source and documentation, including the synthetic screenshot. The README reports the application's video presentation and recovery measurements on the pinned Raspberry Pi 5 configuration. Keep the authorization and licensing checks below with the release record. [CI trust decision](ci-trust-model.md) · [Third-party notices](../third_party/NOTICE)
+The repository has completed its in-place, source-only public transition. A manual QNX regression on public main passed. Automatic internal PR validation and external contribution acceptance remain separate rollout checks. The checklist records the publication procedure and the checks for accepting contributions. [Public main regression](https://github.com/kitsnet/score-vision-demo/actions/runs/48396794004) [CI trust decision](ci-trust-model.md) · [Third-party notices](../third_party/NOTICE)
 
 ## While the repository is private
 

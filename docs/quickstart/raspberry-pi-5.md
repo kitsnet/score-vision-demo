@@ -1,6 +1,8 @@
-# Integrate hardware and a library on Raspberry Pi 5
+# Reproduce the Raspberry Pi 5 vision demo
 
 Move the managed QNX application onto a Raspberry Pi 5, then replace the virtual inputs and outputs with an IMX708 Camera Module 3, QNX Screen on HDMI, and a Bazel-built TensorFlow Lite C runtime. The roles retain their typed Camera and Pose interfaces and Lifecycle configuration patterns.
+
+The recorded results and acceptance steps are available today. Physical demo video and photographs are pending. [Recorded physical results](../status.md#demonstration-status-hud)
 
 ## Stage and build
 

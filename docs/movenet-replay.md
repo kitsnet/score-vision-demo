@@ -1,6 +1,6 @@
 # Replay a recording with MoveNet MultiPose
 
-First complete the [Linux build and manifest steps](tutorials/first-score-application.md#build-and-start-the-three-processes). Stop the three demo processes before restarting them with the commands below. Download Google’s MoveNet MultiPose Lightning FP16 v1 model and convert your recording to tightly packed, limited-range BT.601 NV12 at 30 fps. This example uses a 640 × 360 frame. The camera loops the recording until you stop it. [TensorFlow’s model reference](https://github.com/tensorflow/examples/blob/master/lite/examples/pose_estimation/raspberry_pi/setup.sh#L32-L36)
+First complete the [Linux build and manifest steps](quickstart/linux.md#build-and-start-the-three-processes). Stop the three demo processes before restarting them with the commands below. Download Google’s MoveNet MultiPose Lightning FP16 v1 model and convert your recording to tightly packed, limited-range BT.601 NV12 at 30 fps. This example uses a 640 × 360 frame. The camera loops the recording until you stop it. [TensorFlow’s model reference](https://github.com/tensorflow/examples/blob/master/lite/examples/pose_estimation/raspberry_pi/setup.sh#L32-L36)
 
 ```sh
 curl -fL 'https://www.kaggle.com/api/v1/models/google/movenet/tflite/multipose-lightning-tflite-float16/1/download/1.tflite' \

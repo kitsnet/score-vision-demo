@@ -73,7 +73,7 @@ Run the standalone restart test on native Linux in an environment that permits l
 bazel test --lockfile_mode=error --config=host --test_output=errors //tests:native_restart
 ```
 
-For interactive debugging, build the three binaries and use the Python command in the [quick start](tutorials/first-score-application.md#check-crash-recovery). The S-CORE Integration Test Framework (ITF) runs the same scenario in a disposable Docker container and requires access to a local Docker daemon.
+For interactive debugging, build the three binaries and use the Python command in the [quick start](quickstart/linux.md#check-crash-recovery). The S-CORE Integration Test Framework (ITF) runs the same scenario in a disposable Docker container and requires access to a local Docker daemon.
 
 Bazel places the executables at `bazel-bin/apps/<role>/<role>`, including builds requested through the root compatibility aliases. Pass `--bazel-bin bazel-bin` to the direct runner. ITF uploads the application runfiles into a single executable directory in the Docker container.
 

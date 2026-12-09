@@ -1,6 +1,6 @@
-# Run and debug S-CORE on virtual QNX
+# Boot and test score-vision-demo in QEMU
 
-Use the Linux pipeline from the [first tutorial](first-score-application.md) as a reference. Here the same roles start autonomously inside a QNX 8 x86_64 guest, with an immutable security policy and generated manifests already in the image filesystem (IFS).
+Use the Linux pipeline from the [Linux quick start](linux.md) as a reference. Here the same roles start autonomously inside a QNX 8 x86_64 guest, with an immutable security policy and generated manifests already in the image filesystem (IFS).
 
 ## Build and boot on serial
 

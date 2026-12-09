@@ -1,12 +1,10 @@
 # Verification status
 
-## Public-release CI preparation
+## Public-release CI rollout
 
-All 54 CI policy tests passed locally, including cache opt-in, publisher and status permissions, the fork dispatch requirement and rejection of superseded merge candidates. A local matrix checked 972 combinations of the workflow guards for repository, visibility, configuration, event and cache maintenance access. The nine public marker experiment runs are recorded separately from the project workflow checks. [CI trust decision and experiment](ci-trust-model.md)
+The repository is public as a source-only distribution. A manual regression on public `main` passed the QNX x86_64 build and all five KVM runtime targets. It staged the locked SDK from private GHCR, verified KVM inside the Bazel sandbox and removed the runner-local compiler license. This verified the public manual regression path. Automatic internal PR validation and external contribution acceptance remain separate rollout checks. [Public manual run](https://github.com/kitsnet/score-vision-demo/actions/runs/48396794004) · [Owner checklist](publication.md)
 
-The private post-merge QNX regression after PR #24 passed candidate resolution, SDK publication, cache restoration, KVM preflight and GHCR SDK staging. The build failed because the reusable workflow received empty license and download credentials. The publisher reused the existing GHCR archive. The restored secret forwarding and early credential check have local policy test coverage. Hosted verification of the fix is pending. [Private QNX regression run](https://github.com/kitsnet/score-vision-demo/actions/runs/48370016796) · [Reusable workflow credential setup](ci-caching.md#github-setup)
-
-A private rollout run staged the locked SDK from GHCR and failed at compiler license staging. PR #25 restored secret forwarding on the trusted reusable workflow calls and added an early check for missing credentials. Its 56 local CI policy tests passed. Automatic ready-candidate validation with the public repository configuration remains to be verified. Existing LoLa, KVM and physical Pi results below apply to the previously tested builds. [Private rollout run](https://github.com/kitsnet/score-vision-demo/actions/runs/48370016796) · [PR #25](https://github.com/kitsnet/score-vision-demo/pull/25) · [Owner checklist](publication.md)
+In the earlier private rollout, the post-merge run after PR #24 staged the SDK but failed at compiler license staging because the reusable workflow received empty license and download credentials. PR #25 restored forwarding on the trusted reusable workflow calls and added an early credential check. Its 56 local CI policy tests passed. The original release preparation ran 54 policy tests and checked 972 combinations of repository, visibility, configuration, event and cache-maintenance guards. The nine public marker experiment runs are recorded separately. [Private rollout run](https://github.com/kitsnet/score-vision-demo/actions/runs/48370016796) · [PR #25](https://github.com/kitsnet/score-vision-demo/pull/25) · [CI trust decision and experiment](ci-trust-model.md)
 
 ## CI runner time and validation
 

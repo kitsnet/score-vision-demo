@@ -1,6 +1,16 @@
 # Lessons learned
 
-This retrospective draws on the Git and PR sequence, recorded test results, selected hosted workflow jobs, the history of [AGENTS.md](../AGENTS.md), and relevant local Codex sessions. PR bodies and committed evidence carry most of the engineering history. The sampled PR discussions added little attribution. The [development journey](development-journey.md) describes where the session record establishes individual actions. The judgments and proposed changes here are hindsight, with no measured estimate of savings.
+A two-process example that already runs in the real integration environment is a stronger starting point than a larger prototype that has only exercised its development transport. The early prototype did clarify the camera, estimator and viewer split. The work after the handoff shows exactly which integration questions were still open. [Development journey](development-journey.md#the-handoff-made-the-platform-testable)
+
+## What we would change about the handoff
+
+| What we observed | What we would try next time |
+| --- | --- |
+| The ChatGPT bundle gave the maintainer a runnable visual prototype and two passing development-transport tests. Bazel dependency resolution was among the first obstacles in VS Code Codex. The prototype carried CMake/file snapshots alongside Bazel/LoLa until the repository settled on the latter. | Start with one event on genuine LoLa from the directory and toolchain where the agent can execute it. Use SCRAMPLE and a compatible Reference Integration baseline before choosing packages and flags. If a throwaway visual spike is needed, give it an explicit end condition and transfer only the useful contracts or fixtures. |
+| By December 3, the maintainer was turning ChatGPT design discussions into Codex briefs, then bringing implementation results back to inform the next conversation. The repository contained the definitive implementation, tests and status. Repeated briefs and pasted diagnostic output carried some context in both places. | Put stable decisions, reproducible commands and evidence in the repository from the first change. Use a short handoff with the objective, accepted trade-offs, changed files, a revision and links to results. Bring just the unresolved decision back into ChatGPT. Codex can read the working tree and summarize differences instead of reconstructing it from a pasted transcript. |
+| Board bring-up initially depended on the maintainer supplying serial output. Direct serial operation eventually let Codex collect its own observations, while visual judgments and media changes still required a person. | Decide before the first custom image who can observe UART, who can stage an image or issue controlled restart commands, and who can recover from a failed boot. Agree upfront on a short human visual checklist and which observations serial can provide. |
+
+These are proposed changes based on the record. The project did not measure comparative handoff cost or the time that any of these alternatives would save.
 
 ## Where the sequence cost work
 
@@ -41,7 +51,7 @@ These examples paraphrase observed guidance and state how it could be made more 
 | Board tasks repeated authorization for serial, required handoffs for physical media and display checks, and later asked to reuse approved access. Network boot required explicit service and EEPROM approval. The migration required approval for a new privilege grant. | Use one standing authorization for routine builds, serial diagnostics, log collection and agreed fault cases on the designated development target. Batch real physical handoffs. Ask separately for changes to network-facing services, EEPROM or recovery media, credentials, policy grants, licensed resources, repository visibility and merge. The human remains responsible for physical observations and those decisions. |
 | Release preparation requested reuse of the previous audit and focused on subsequent commits, branches, logs, attachments and retained caches. The maintainer required approval before a hosted restore-only audit if static classification proved insufficient. | Reusing an audit baseline limits context and repeated work. Restrict escalation to a defined evidence gap, use a small reviewed probe and keep sensitive findings outside Git. Make the record distinguish verified facts, inferred cache contents and unresolved licensing questions. [Publication checklist](publication.md) |
 
-The sessions establish recurring access and test instructions and several real handoffs. They do not establish which individual tool prompts were unavoidable under the environment's approval controls or how much time those prompts consumed. The maintainer can confirm instances where a standing approval could have replaced a routine stop. Codex could also improve by checking existing permission and build evidence first, requesting the minimum new access, and resuming independent work while a physical handoff waits.
+The sessions establish recurring access and test instructions and several real handoffs. The record leaves open which individual tool prompts were unavoidable under the environment's approval controls and how much time they consumed. Codex could also improve by checking existing permission and build evidence first, requesting the minimum new access, and resuming independent work while a physical handoff waits.
 
 ## If we started a similar project today
 
@@ -53,12 +63,7 @@ The sessions establish recurring access and test instructions and several real h
 
 Start agent access with repository reads, edits, Bazel and test execution. Add isolated local IPC, QEMU, and read access to hosted job results once their scope is understood. Add serial observation before serial commands, then allow an agreed set of image staging, controlled restart, fault and measurement operations on the development target. Keep a documented recovery path, the human's visual and hands-on tasks, and explicit approval for risky state changes. A maintainer can then review a narrower decision instead of supervising each command.
 
-Put these initial rules in the repository.
-
-- Preserve typed service contracts, bounded sample ownership, process identities and upstream-pinned builds. Record design changes and the result that verifies them.
-- Use approved tools for routine work. Check whether evidence already covers the current risk. Specify when policy, licensed resources, boot media, network services and publication need owner involvement.
-- Record revision, image hash or configuration, transport, accelerator, endpoint and outcome for each relevant run. Save negative results with the condition that would justify reopening them.
-- Keep CI draft checks lightweight. Keep package writes and status writes separate from candidate execution. Review the current candidate before giving it licensed resources or merging.
+Start by adapting the [example repository instructions](tutorials/AGENTS.example.md). Give each task a behavior to demonstrate, an environment in which to demonstrate it, and an artifact someone else can inspect. Identify constraints that belong to a maintainer decision and leave routine implementation choices to the agent.
 
 Two example prompts for the resulting workflow:
 
@@ -67,5 +72,3 @@ Two example prompts for the resulting workflow:
 > Diagnose the failed job on the current merge SHA. Find the first failing step and reproduce that boundary with the existing local fixture if possible. Keep the licensed settings and required checks intact. Report the exact revision and evidence before requesting another hosted run.
 
 Use middleware-free tests for portable logic and genuine LoLa for transport behavior. Run the smallest relevant Linux or KVM scenario while developing. Keep standalone SIGKILL, managed crash and authorization, and Alive Supervision evidence distinct. Run the required ready-candidate Linux and QNX checks on the prospective merge commit. Cross-build AArch64 when the change touches its inputs and test the exact physical release image at the relevant milestone. Reuse existing hardware, thermal, policy and inference evidence when the changed behavior has no bearing on those results. [Verification strategy](testing.md#verification-strategy) · [PR policy](../CONTRIBUTING.md#pre-merge-ci)
-
-The maintainer should confirm when routine board operations were first approved, which interruptions came from tooling versus task instructions, and which licensing and publication decisions can be described publicly. [Attribution questions](development-journey.md#maintainer-confirmation)

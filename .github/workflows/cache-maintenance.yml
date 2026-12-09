@@ -29,6 +29,7 @@ jobs:
       vars.QNX_LICENSED_CI == (github.event.repository.private && 'private' || 'public') &&
       vars.QNX_PERSISTENT_CACHE == 'true' && inputs.configuration != 'linux-x86_64'
     uses: ./.github/workflows/qnx-sdp.yml
+    secrets: inherit
     permissions:
       contents: read
       packages: write
@@ -76,6 +77,7 @@ jobs:
       vars.QNX_PERSISTENT_CACHE == 'true' &&
       (inputs.configuration == 'all' || inputs.configuration == 'qnx-x86_64')
     uses: ./.github/workflows/qnx-build.yml
+    secrets: inherit
     permissions:
       contents: read
       packages: read
@@ -96,6 +98,7 @@ jobs:
       vars.QNX_PERSISTENT_CACHE == 'true' &&
       (inputs.configuration == 'all' || inputs.configuration == 'qnx-aarch64')
     uses: ./.github/workflows/qnx-build.yml
+    secrets: inherit
     permissions:
       contents: read
       packages: read

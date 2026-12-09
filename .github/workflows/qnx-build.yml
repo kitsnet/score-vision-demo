@@ -36,6 +36,20 @@ jobs:
     environment: ci
     timeout-minutes: 180
     steps:
+      - name: Check required QNX credentials
+        env:
+          SCORE_QNX_LICENSE: ${{ secrets.SCORE_QNX_LICENSE }}
+          SCORE_QNX_USER: ${{ secrets.SCORE_QNX_USER }}
+          SCORE_QNX_PASSWORD: ${{ secrets.SCORE_QNX_PASSWORD }}
+        run: |
+          missing=0
+          for name in SCORE_QNX_LICENSE SCORE_QNX_USER SCORE_QNX_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              printf '::error::Missing required QNX secret %s\n' "$name"
+              missing=1
+            fi
+          done
+          exit "$missing"
       - name: Check out trusted CI setup
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:

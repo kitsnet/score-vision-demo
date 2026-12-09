@@ -4,6 +4,8 @@
 
 All 54 CI policy tests passed locally, including cache opt-in, publisher and status permissions, the fork dispatch requirement and rejection of superseded merge candidates. A local matrix checked 972 combinations of the workflow guards for repository, visibility, configuration, event and cache maintenance access. The nine public marker experiment runs are recorded separately from the project workflow checks. [CI trust decision and experiment](ci-trust-model.md)
 
+The private post-merge QNX regression after PR #24 passed candidate resolution, SDK publication, cache restoration, KVM preflight and GHCR SDK staging. The build failed because the reusable workflow received empty license and download credentials. The publisher reused the existing GHCR archive. The restored secret forwarding and early credential check have local policy test coverage. Hosted verification of the fix is pending. [Private QNX regression run](https://github.com/kitsnet/score-vision-demo/actions/runs/48370016796) · [Reusable workflow credential setup](ci-caching.md#github-setup)
+
 The new licensed workflow gates and GitHub settings still need rollout verification with a reviewed candidate. Existing LoLa, KVM and physical Pi results below apply to the previously tested builds. Publication depends on owner review of private package settings, cache contents, historical Actions material and applicable QNX permissions. [Publication checklist](publication.md)
 
 ## CI runner time and validation

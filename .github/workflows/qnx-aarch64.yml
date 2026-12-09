@@ -32,6 +32,7 @@ jobs:
     needs: resolve
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/qnx-sdp.yml
+    secrets: inherit
     permissions:
       contents: read
       packages: write
@@ -47,6 +48,7 @@ jobs:
       needs.resolve.outputs.external != 'true' &&
       github.ref == 'refs/heads/main'
     uses: ./.github/workflows/qnx-build.yml
+    secrets: inherit
     permissions:
       contents: read
       packages: read
@@ -64,6 +66,7 @@ jobs:
       needs.resolve.outputs.external == 'true' &&
       github.ref == 'refs/heads/main'
     uses: ./.github/workflows/qnx-build.yml
+    secrets: inherit
     permissions:
       contents: read
       packages: read

@@ -79,6 +79,7 @@ jobs:
       (needs.resolve.outputs.mode == 'regression' ||
        (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
     uses: ./.github/workflows/qnx-sdp.yml
+    secrets: inherit
     permissions:
       contents: read
       packages: write
@@ -95,6 +96,7 @@ jobs:
       (needs.resolve.outputs.mode == 'regression' ||
        (needs.resolve.outputs.mode == 'validate' && needs.pending.result == 'success'))
     uses: ./.github/workflows/qnx-build.yml
+    secrets: inherit
     permissions:
       contents: read
       packages: read
@@ -118,6 +120,7 @@ jobs:
       needs.resolve.outputs.docs_only != 'true' && needs.resolve.outputs.mode == 'validate' &&
       needs.pending.result == 'success'
     uses: ./.github/workflows/qnx-build.yml
+    secrets: inherit
     permissions:
       contents: read
       packages: read

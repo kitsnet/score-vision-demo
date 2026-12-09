@@ -47,6 +47,49 @@ class WorkflowPermissionsTest(unittest.TestCase):
                     "vars.QNX_LICENSED_CI == (github.event.repository.private && 'private' || 'public')", guard
                 )
 
+    def test_trusted_calls_forward_environment_secrets(self):
+        for caller, job_id, callee in (
+            ("qnx", "provision", "qnx-sdp"),
+            ("qnx", "qnx-validation", "qnx-build"),
+            ("qnx", "qnx-validation-external", "qnx-build"),
+            ("qnx-aarch64", "provision", "qnx-sdp"),
+            ("qnx-aarch64", "build", "qnx-build"),
+            ("qnx-aarch64", "build-external", "qnx-build"),
+            ("cache-maintenance", "provision", "qnx-sdp"),
+            ("cache-maintenance", "qnx-x86_64", "qnx-build"),
+            ("cache-maintenance", "qnx-aarch64", "qnx-build"),
+        ):
+            with self.subTest(workflow=caller, job=job_id):
+                body = job(caller, job_id)
+                self.assertIn(f"    uses: ./.github/workflows/{callee}.yml\n", body)
+                self.assertIn("    secrets: inherit\n", body)
+
+    def test_licensed_build_checks_credentials_first(self):
+        step = "Check required QNX credentials"
+        build = job("qnx-build", "build")
+        self.assertIn(f"    steps:\n      - name: {step}\n", build)
+        check = build.split(f"      - name: {step}\n", 1)[1].split("      - name:", 1)[0]
+        required = ("SCORE_QNX_LICENSE", "SCORE_QNX_USER", "SCORE_QNX_PASSWORD")
+        credentials = {name: f"test-value-for-{name}" for name in required}
+        for name in required:
+            self.assertIn(f"          {name}: ${{{{ secrets.{name} }}}}\n", check)
+
+        for missing in [(), required] + [(name,) for name in required]:
+            with self.subTest(missing=missing):
+                result = subprocess.run(
+                    ["bash", "-c", script("qnx-build", step)],
+                    capture_output=True,
+                    text=True,
+                    env={**credentials, **dict.fromkeys(missing, "")},
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, int(bool(missing)))
+                self.assertEqual(
+                    result.stdout.splitlines(),
+                    [f"::error::Missing required QNX secret {name}" for name in missing],
+                )
+                self.assertEqual(result.stderr, "")
+
     def test_external_trigger_and_cache_permissions(self):
         self.assertIn("github.event_name == 'workflow_dispatch'", job("qnx", "qnx-validation-external"))
         self.assertIn("needs.resolve.outputs.mode == 'validate'", job("qnx", "provision"))

@@ -35,6 +35,7 @@ jobs:
       pr_number: ${{ format('{0}', github.event.pull_request.number || inputs.pr_number) }}
       commit_sha: ${{ github.event.pull_request.head.sha || inputs.commit_sha }}
       allow_internal_dispatch: true
+      require_current_head: true
       classify_documentation: ${{ !inputs.force_full }}
 
   pending:
@@ -44,31 +45,46 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      contents: read
+      pull-requests: read
       statuses: write
     concurrency:
-      group: qnx-status-${{ needs.resolve.outputs.commit }}
+      group: qnx-status-${{ needs.resolve.outputs.head }}
       cancel-in-progress: false
     steps:
-      - name: Mark this merge candidate pending
+      - name: Mark the current PR head pending
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ needs.resolve.outputs.mode }}
           DOCS_ONLY: ${{ needs.resolve.outputs.docs_only }}
-          MERGE_SHA: ${{ needs.resolve.outputs.commit }}
+          PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+          BASE_SHA: ${{ needs.resolve.outputs.base }}
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
+          pr=$(gh api "$repo/pulls/$PR_NUMBER")
+          base=$(gh api "$repo/git/ref/heads/main" --jq .object.sha)
+          if [[ "$BASE_SHA" != "$base" ]] ||
+             ! jq -e --arg head "$HEAD_SHA" --arg base "$BASE_SHA" --arg repo "$GITHUB_REPOSITORY_ID" '
+               .state == "open" and .base.ref == "main" and (.base.repo.id | tostring) == $repo and
+               .base.sha == $base and .head.sha == $head
+             ' <<< "$pr" >/dev/null; then
+            echo "::error::The resolved PR head or base is no longer current."
+            exit 1
+          fi
+
           description="QNX x86_64 validation in progress"
           if [[ "$MODE" == await-review ]]; then
-            # A late fork announcement must preserve any result already recorded for this SHA.
-            existing=$(gh api --paginate "$repo/commits/$MERGE_SHA/status" \
+            # A late fork announcement must preserve any result already recorded for this head.
+            existing=$(gh api --paginate "$repo/commits/$HEAD_SHA/status" \
               --jq '.statuses[] | select(.context == "qnx/validation") | .state')
             if [[ -n "$existing" ]]; then exit 0; fi
             description="Awaiting maintainer review and QNX x86_64 validation"
           elif [[ "$DOCS_ONLY" == true ]]; then
             description="Recording documentation-only validation"
           fi
-          gh api --method POST "$repo/statuses/$MERGE_SHA" --silent \
+          gh api --method POST "$repo/statuses/$HEAD_SHA" --silent \
             -f context=qnx/validation -f state=pending -f description="$description" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
 
@@ -149,16 +165,17 @@ jobs:
       pull-requests: read
       statuses: write
     concurrency:
-      group: qnx-status-${{ needs.resolve.outputs.commit }}
+      group: qnx-status-${{ needs.resolve.outputs.head }}
       cancel-in-progress: false
     steps:
-      - name: Publish the result for the current merge candidate
+      - name: Publish the result on the current PR head
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
           HEAD_SHA: ${{ needs.resolve.outputs.head }}
           BASE_SHA: ${{ needs.resolve.outputs.base }}
-          MERGE_SHA: ${{ needs.resolve.outputs.commit }}
+          TESTED_MERGE_SHA: ${{ needs.resolve.outputs.commit }}
+          TESTED_TREE_SHA: ${{ needs.resolve.outputs.tree }}
           DOCS_ONLY: ${{ needs.resolve.outputs.docs_only }}
           VALIDATION_RESULT: ${{ needs.resolve.outputs.external == 'true' && needs.qnx-validation-external.result || needs.qnx-validation.result }}
         run: |
@@ -166,24 +183,49 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY"
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
 
-          owner=$(gh api --paginate "$repo/commits/$MERGE_SHA/status" \
+          owner=$(gh api --paginate "$repo/commits/$HEAD_SHA/status" \
             --jq '.statuses[] | select(.context == "qnx/validation" and .state == "pending") | .target_url')
           if [[ "$owner" != "$run_url" ]]; then
             echo "::error::This attempt no longer owns the pending QNX status. If retrying, re-run all jobs."
             exit 1
           fi
 
-          pr=$(gh api "$repo/pulls/$PR_NUMBER")
-          base=$(gh api "$repo/git/ref/heads/main" --jq .object.sha)
-          merge=$(gh api "$repo/git/ref/pull/$PR_NUMBER/merge" --jq .object.sha)
-          if [[ "$BASE_SHA" != "$base" || "$MERGE_SHA" != "$merge" ]] ||
-             ! jq -e --arg head "$HEAD_SHA" --arg merge "$MERGE_SHA" '
-               .state == "open" and .base.ref == "main" and .head.sha == $head and
-               .mergeable == true and .merge_commit_sha == $merge
-             ' <<< "$pr" >/dev/null; then
-            echo "::error::The tested merge candidate is no longer current. Validate the new candidate."
+          # A new synthetic SHA is acceptable if GitHub still proposes the tested parents and tree.
+          for attempt in {1..6}; do
+            pr=$(gh api "$repo/pulls/$PR_NUMBER")
+            base=$(gh api "$repo/git/ref/heads/main" --jq .object.sha)
+            if [[ "$BASE_SHA" != "$base" ]] ||
+               ! jq -e --arg head "$HEAD_SHA" --arg base "$BASE_SHA" --arg repo "$GITHUB_REPOSITORY_ID" '
+                 .state == "open" and .base.ref == "main" and (.base.repo.id | tostring) == $repo and
+                 .base.sha == $base and .head.sha == $head
+               ' <<< "$pr" >/dev/null; then
+              echo "::error::The tested PR head or base is no longer current. Validate the new candidate."
+              exit 1
+            fi
+            merge=$(jq -r 'select(.mergeable == true) | .merge_commit_sha' <<< "$pr")
+            if [[ "$merge" =~ ^[0-9a-f]{40}$ ]] &&
+               merge_ref=$(gh api "$repo/git/ref/pull/$PR_NUMBER/merge" --jq .object.sha) &&
+               [[ "$merge_ref" == "$merge" ]]; then
+              break
+            fi
+            if [[ "$attempt" == 6 ]]; then
+              echo "::error::GitHub did not provide a current merge candidate."
+              exit 1
+            fi
+            sleep 5
+          done
+
+          ancestor=$(gh api "$repo/compare/$BASE_SHA...$HEAD_SHA?per_page=1" --jq .merge_base_commit.sha)
+          candidate=$(gh api "$repo/git/commits/$merge")
+          if [[ "$ancestor" != "$BASE_SHA" ]] ||
+             ! jq -e --arg base "$BASE_SHA" --arg head "$HEAD_SHA" --arg tree "$TESTED_TREE_SHA" '
+               [.parents[].sha] == [$base, $head] and .tree.sha == $tree
+             ' <<< "$candidate" >/dev/null; then
+            echo "::error::The current merge candidate does not match the tested parents and tree."
             exit 1
           fi
+          printf 'PR #%s tested merge %s and current merge %s (main %s, head %s, tree %s)\n' \
+            "$PR_NUMBER" "$TESTED_MERGE_SHA" "$merge" "$BASE_SHA" "$HEAD_SHA" "$TESTED_TREE_SHA"
 
           if [[ "$DOCS_ONLY" == true ]]; then
             VALIDATION_RESULT=success
@@ -193,6 +235,6 @@ jobs:
           else
             description="QNX x86_64 validation failed"
           fi
-          gh api --method POST "$repo/statuses/$MERGE_SHA" --silent \
+          gh api --method POST "$repo/statuses/$HEAD_SHA" --silent \
             -f context=qnx/validation -f state="$VALIDATION_RESULT" \
             -f description="$description" -f target_url="$run_url"

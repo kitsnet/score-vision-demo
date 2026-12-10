@@ -13,6 +13,9 @@ on:
       allow_branch_regression:
         type: boolean
         default: false
+      require_current_head:
+        type: boolean
+        default: false
       classify_documentation:
         type: boolean
         default: false
@@ -29,6 +32,8 @@ on:
         value: ${{ jobs.resolve.outputs.external }}
       commit:
         value: ${{ jobs.resolve.outputs.commit }}
+      tree:
+        value: ${{ jobs.resolve.outputs.tree }}
       docs_only:
         value: ${{ jobs.resolve.outputs.docs_only }}
 
@@ -48,6 +53,7 @@ jobs:
       head: ${{ steps.target.outputs.head }}
       base: ${{ steps.target.outputs.base }}
       commit: ${{ steps.target.outputs.commit }}
+      tree: ${{ steps.target.outputs.tree }}
       external: ${{ steps.target.outputs.external }}
       docs_only: ${{ steps.paths.outputs.docs_only }}
     steps:
@@ -59,6 +65,7 @@ jobs:
           HEAD_SHA: ${{ inputs.commit_sha }}
           ALLOW_INTERNAL_DISPATCH: ${{ inputs.allow_internal_dispatch }}
           ALLOW_BRANCH_REGRESSION: ${{ inputs.allow_branch_regression }}
+          REQUIRE_CURRENT_HEAD: ${{ inputs.require_current_head }}
         run: |
           set -euo pipefail
 
@@ -118,14 +125,20 @@ jobs:
               base=$(gh api "$repo/git/ref/heads/main" --jq .object.sha)
               if merge_ref=$(gh api "$repo/git/ref/pull/$PR_NUMBER/merge" --jq .object.sha) &&
                  [[ "$merge_ref" == "$merge" ]]; then
-                parents=$(gh api "$repo/git/commits/$merge" --jq '[.parents[].sha] | join(" ")')
-                if [[ "$parents" == "$base $HEAD_SHA" ]]; then
+                candidate=$(gh api "$repo/git/commits/$merge")
+                tree=$(jq -r '.tree.sha' <<< "$candidate")
+                parents=$(jq -r '[.parents[].sha] | join(" ")' <<< "$candidate")
+                if [[ "$parents" == "$base $HEAD_SHA" && "$tree" =~ ^[0-9a-f]{40}$ ]]; then
+                  if [[ "$REQUIRE_CURRENT_HEAD" == true ]]; then
+                    ancestor=$(gh api "$repo/compare/$base...$HEAD_SHA?per_page=1" --jq .merge_base_commit.sha)
+                    [[ "$ancestor" == "$base" ]] || fail "Update the PR head to include current main before validating."
+                  fi
                   if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_SHA" != "$merge" ]]; then
                     fail "The PR event's merge commit was superseded. Run CI for the current PR revision."
                   fi
-                  printf 'mode=%s\npr_number=%s\nhead=%s\nbase=%s\ncommit=%s\nexternal=%s\ndraft=%s\n' \
-                    "$mode" "$PR_NUMBER" "$HEAD_SHA" "$base" "$merge" "$external" "$draft" >> "$GITHUB_OUTPUT"
-                  printf 'PR #%s merge candidate %s (main %s, head %s)\n' "$PR_NUMBER" "$merge" "$base" "$HEAD_SHA"
+                  printf 'mode=%s\npr_number=%s\nhead=%s\nbase=%s\ncommit=%s\ntree=%s\nexternal=%s\ndraft=%s\n' \
+                    "$mode" "$PR_NUMBER" "$HEAD_SHA" "$base" "$merge" "$tree" "$external" "$draft" >> "$GITHUB_OUTPUT"
+                  printf 'PR #%s merge candidate %s (main %s, head %s, tree %s)\n' "$PR_NUMBER" "$merge" "$base" "$HEAD_SHA" "$tree"
                   exit 0
                 fi
               fi

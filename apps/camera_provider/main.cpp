@@ -1,3 +1,4 @@
+// Copyright 2026 Nikita Belenkiy and contributors
 // SPDX-License-Identifier: Apache-2.0
 #ifdef VISION_MULTIMEDIA
 #include "apps/camera_provider/imx708.h"

@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 import unittest
 
 from cache_policy import cache_plan

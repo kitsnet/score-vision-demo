@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Summarize MoveNet timing or Screen presentation from a Pi 5 capture."""
 
 import argparse

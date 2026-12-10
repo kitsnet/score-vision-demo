@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Pinned sources for a native Bazel build of TensorFlow Lite's CPU C runtime."""
 
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive", "http_file")

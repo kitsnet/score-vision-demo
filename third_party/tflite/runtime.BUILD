@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 
 # CPU sources from the upstream 2.16.1 Lite build. NNAPI is a stub and

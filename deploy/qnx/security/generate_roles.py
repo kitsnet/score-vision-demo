@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Render Launch Manager credential and transition ranges from deployment identities."""
 
 import argparse

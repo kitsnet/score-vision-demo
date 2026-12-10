@@ -1,3 +1,4 @@
+// Copyright 2026 Nikita Belenkiy and contributors
 // SPDX-License-Identifier: Apache-2.0
 #include "apps/pose_viewer/live_presentation.h"
 #include "apps/pose_viewer/render.h"

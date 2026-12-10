@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Decode the DLTv1 verbose log records used by the vision scenarios."""
 
 import socket

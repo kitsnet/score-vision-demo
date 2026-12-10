@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Exercise Launch Manager recovery and its effect on the LoLa vision pipeline."""
 
 import argparse

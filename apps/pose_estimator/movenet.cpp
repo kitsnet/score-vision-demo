@@ -1,3 +1,4 @@
+// Copyright 2026 Nikita Belenkiy and contributors
 // SPDX-License-Identifier: Apache-2.0
 #include "apps/pose_estimator/movenet.h"
 #include "libs/application/frame_time.h"

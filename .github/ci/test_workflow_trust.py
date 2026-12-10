@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Exercise the trusted workflow gates without dispatching licensed CI."""
 
 import json

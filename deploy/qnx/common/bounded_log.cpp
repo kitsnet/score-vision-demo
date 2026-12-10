@@ -1,3 +1,6 @@
+// Copyright 2026 Nikita Belenkiy and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 // Keep two generations of complete console records on the volatile filesystem.
 #include <cstdio>
 #include <iostream>

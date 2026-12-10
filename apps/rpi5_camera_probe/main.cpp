@@ -1,3 +1,6 @@
+// Copyright 2026 Nikita Belenkiy and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <camera/camera_api.h>
 #include <camera/camera_config.h>
 #include <camera/camera_extended.h>

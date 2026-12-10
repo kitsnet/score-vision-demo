@@ -2,13 +2,19 @@
 
 ## Public-release CI rollout
 
-The repository is public as a source-only distribution. A manual regression on public `main` passed the QNX x86_64 build and all five KVM runtime targets. It staged the locked SDK from private GHCR, verified KVM inside the Bazel sandbox and removed the runner-local compiler license. This verified the public manual regression path. Automatic internal PR validation and external contribution acceptance remain separate rollout checks. [Public manual run](https://github.com/kitsnet/score-vision-demo/actions/runs/48396794004) · [Owner checklist](publication.md)
+The repository is public as a source-only distribution. The earlier manual regression on public `main` passed the QNX x86_64 build and all five KVM runtime targets. It staged the locked SDK from private GHCR, verified KVM inside the Bazel sandbox and removed the runner-local compiler license. [Public manual run](https://github.com/kitsnet/score-vision-demo/actions/runs/48396794004)
+
+The protected rollout subsequently verified automatic QNX validation for a same-repository PR. Complete production acceptance of the external-contribution path remains outstanding. [QNX status publication](#qnx-status-publication) · [Owner checklist](publication.md)
 
 In the earlier private rollout, the post-merge run after PR #24 staged the SDK but failed at compiler license staging because the reusable workflow received empty license and download credentials. PR #25 restored forwarding on the trusted reusable workflow calls and added an early credential check. Its 56 local CI policy tests passed. The original release preparation ran 54 policy tests and checked 972 combinations of repository, visibility, configuration, event and cache-maintenance guards. The nine public marker experiment runs are recorded separately. [Private rollout run](https://github.com/kitsnet/score-vision-demo/actions/runs/48370016796) · [PR #25](https://github.com/kitsnet/score-vision-demo/pull/25) · [CI trust decision and experiment](ci-trust-model.md)
 
 ## QNX status publication
 
-The production run for PR #26 validated `849826f4`. GitHub regenerated the merge commit with the same parents and tree and lost the required status attached to that SHA. The isolated GitHub marker experiments reproduced regeneration and verified strict protection with a head status, native checks, base updates and a reviewed fork head. The protected rollout and production validation of the new publisher remain pending. [Marker evidence](ci-trust-model.md#required-check-marker-experiments) · [Protected rollout](qnx-status-rollout.md)
+An earlier production run for PR #26 validated `849826f4`. GitHub regenerated the merge commit with the same parents and tree, leaving the required status attached to the earlier SHA. The isolated GitHub marker experiments reproduced regeneration and verified strict protection with a head status, native checks, base updates and a reviewed fork head. [Earlier QNX run](https://github.com/kitsnet/score-vision-demo/actions/runs/48527648991) · [Marker evidence](ci-trust-model.md#required-check-marker-experiments)
+
+PR #27 merged through normal branch protection after the successful metadata-only bootstrap run `48565423453`. The temporary `ci/qnx-status-bootstrap` publisher branch was retired after the merge. Strict branch protection and all five required checks stayed in force throughout the rollout. [Bootstrap run](https://github.com/kitsnet/score-vision-demo/actions/runs/48565423453) · [PR #27](https://github.com/kitsnet/score-vision-demo/pull/27) · [Protected rollout procedure](qnx-status-rollout.md)
+
+PR #26 then passed the four Linux checks in run `48569765710` and automatic QNX validation in run `48569765721`. The QNX run published a successful `qnx/validation` status on the verified PR head `3ca5b640`. PR #26 merged with all five checks required. [Linux run](https://github.com/kitsnet/score-vision-demo/actions/runs/48569765710) · [Automatic QNX run](https://github.com/kitsnet/score-vision-demo/actions/runs/48569765721) · [PR #26](https://github.com/kitsnet/score-vision-demo/pull/26)
 
 ## CI runner time and validation
 

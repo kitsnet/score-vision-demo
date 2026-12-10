@@ -292,7 +292,9 @@ Packet  App   Context  Decoded payload
 83      VIEW  DIAG     OVERLAY 11594404428580629923 31462 16019091805775080671
 ```
 
-Serial checks confirmed the estimator changed from PID 909331 to 1126419. The camera, viewer and DataRouter kept their PIDs. The camera epoch stayed fixed and the resumed overlay used the replacement estimator's epoch. A preceding receive test joined the group on the Windows wired IPv4 address, but the UDP socket timed out. A separate passive capture succeeded across the recovery.
+Serial checks confirmed the estimator changed from PID 909331 to 1126419. The camera, viewer and DataRouter kept their PIDs. The camera epoch stayed fixed and the resumed overlay used the replacement estimator's epoch.
+
+The initial Windows UDP probe joined the group successfully, then its first blocking receive timed out after 1.5 seconds. On retry, `netsh interface ipv4 show joins` showed one reference to `239.255.42.99` on Ethernet 4 while the socket was open. The membership disappeared when the socket closed. The receiver got live DLTv1 datagrams with ECU `VISN`, and Windows receive metadata confirmed the incoming Ethernet adapter and destination `239.255.42.99:3490`. The original timeout did not recur in the retry.
 
 Chipmunk CLI 0.3.0 and the portable COVESA DLT Viewer from release 2.31.1 each decoded all 2,697 records offline after adding DLT storage headers to the captured messages. The COVESA command-line PCAP import did not produce an export in the workstation test. Live UDP multicast delivery to the Chipmunk and COVESA viewers remains unverified. [Pi 5 viewer settings](quickstart/raspberry-pi-5.md#watch-remote-diagnostics)
 

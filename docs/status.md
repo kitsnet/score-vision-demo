@@ -1,12 +1,10 @@
 # Verification status
 
-## Public-release CI preparation
+## Public-release CI rollout
 
-All 54 CI policy tests passed locally, including cache opt-in, publisher and status permissions, the fork dispatch requirement and rejection of superseded merge candidates. A local matrix checked 972 combinations of the workflow guards for repository, visibility, configuration, event and cache maintenance access. The nine public marker experiment runs are recorded separately from the project workflow checks. [CI trust decision and experiment](ci-trust-model.md)
+The repository is public as a source-only distribution. A manual regression on public `main` passed the QNX x86_64 build and all five KVM runtime targets. It staged the locked SDK from private GHCR, verified KVM inside the Bazel sandbox and removed the runner-local compiler license. This verified the public manual regression path. Automatic internal PR validation and external contribution acceptance remain separate rollout checks. [Public manual run](https://github.com/kitsnet/score-vision-demo/actions/runs/48396794004) · [Owner checklist](publication.md)
 
-The private post-merge QNX regression after PR #24 passed candidate resolution, SDK publication, cache restoration, KVM preflight and GHCR SDK staging. The build failed because the reusable workflow received empty license and download credentials. The publisher reused the existing GHCR archive. The restored secret forwarding and early credential check have local policy test coverage. Hosted verification of the fix is pending. [Private QNX regression run](https://github.com/kitsnet/score-vision-demo/actions/runs/48370016796) · [Reusable workflow credential setup](ci-caching.md#github-setup)
-
-The new licensed workflow gates and GitHub settings still need rollout verification with a reviewed candidate. Existing LoLa, KVM and physical Pi results below apply to the previously tested builds. Publication depends on owner review of private package settings, cache contents, historical Actions material and applicable QNX permissions. [Publication checklist](publication.md)
+In the earlier private rollout, the post-merge run after PR #24 staged the SDK but failed at compiler license staging because the reusable workflow received empty license and download credentials. PR #25 restored forwarding on the trusted reusable workflow calls and added an early credential check. Its 56 local CI policy tests passed. The original release preparation ran 54 policy tests and checked 972 combinations of repository, visibility, configuration, event and cache-maintenance guards. The nine public marker experiment runs are recorded separately. [Private rollout run](https://github.com/kitsnet/score-vision-demo/actions/runs/48370016796) · [PR #25](https://github.com/kitsnet/score-vision-demo/pull/25) · [CI trust decision and experiment](ci-trust-model.md)
 
 ## QNX status publication
 
@@ -481,7 +479,7 @@ The measurements below and the alternative detector benchmarks predate the direc
 | Linux x86_64 host | CMake and file snapshots (removed) | The same recording produced a matching multi-person overlay. Both estimator swaps recovered with the original camera and viewer PIDs. |
 | QNX 8 x86_64 in QEMU | Bazel, typed mw::com over LoLa | With KVM, the same model and QNX TensorFlow Lite 2.21.0-r1 produced about six matching overlays per second during a 20-second replay, including 31 matching results with two or more people. Capture-to-pose latency measured 172 ms median and 203 ms p95 after five warm-up results. |
 
-The replay used stock footage of two people passing each other. The viewer showed both poses when the people were visible and briefly showed one pose during overlap. The model and recording are supplied separately from the build. [Replay instructions](../README.md#replay-a-recording-with-movenet-multipose) · [Test footage](https://www.pexels.com/video/a-man-and-a-woman-walking-past-at-each-other-9155182/)
+The replay used stock footage of two people passing each other. The viewer showed both poses when the people were visible and briefly showed one pose during overlap. The model and recording are supplied separately from the build. [Replay instructions](movenet-replay.md) · [Test footage](https://www.pexels.com/video/a-man-and-a-woman-walking-past-at-each-other-9155182/)
 
 The MoveNet backend also cross-compiled with QNX SDP 8.0.4 for AArch64. Raspberry Pi execution still needs verification.
 
@@ -497,7 +495,7 @@ On Linux x86_64, a model-only test used the same two-person frame, two CPU threa
 
 The QNX LoLa replay looped the same 640 × 360 two-person frame and relaunched only the estimator. In the isolated 1 GiB KVM guest, a 256-pixel long edge measured 174 ms median and 192 ms p95 capture-to-pose, with two people detected. At 224 pixels the timings were 137 / 169 ms, and at 192 pixels they were 121 / 181 ms. Both smaller sizes detected one person on that frame. A separate run during a concurrent benchmark saw two samples above one second at 192 pixels.
 
-The viewer matched poses at each tested size and kept producing 640 × 360 images. The camera epoch and the camera and viewer PIDs stayed fixed across the relaunches. A smoke test in the now-removed CMake snapshot build matched a pose at each of the eight allowed long-edge settings and rejected malformed and out-of-range values. [Resize setting](../README.md#replay-a-recording-with-movenet-multipose)
+The viewer matched poses at each tested size and kept producing 640 × 360 images. The camera epoch and the camera and viewer PIDs stayed fixed across the relaunches. A smoke test in the now-removed CMake snapshot build matched a pose at each of the eight allowed long-edge settings and rejected malformed and out-of-range values. [Resize setting](movenet-replay.md)
 
 ## Alternative pose detectors
 

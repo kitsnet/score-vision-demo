@@ -6,6 +6,14 @@ The signed-in Download Center folder for the previous 8.0.4 archive listed insta
 
 Both compilers and both ImageFS 0.1.0 toolchains import `@qnx_sdp_8_0_5_pkg`. The archive contains the public recipe's root `BUILD.bazel`, which provides `ar_*`, `gcov_*`, `strip_*` and include-directory targets for each CPU. ImageFS uses the same descriptor's `mkifs`, `host_dir`, `host_all` and target groups. The move to shared repository and suffixed tool labels follows Reference Integration. The tested guest and SSH configurations belong to the existing Communication and ITF pins. [Reference Integration migration](https://github.com/eclipse-score/reference_integration/pull/514) · [AArch64 QEMU image follow-up](https://github.com/eclipse-score/reference_integration/pull/527)
 
+## Prerequisites on a clean Linux host
+
+1. **Obtain an account, package access and a license.** Create a myQNX account and confirm that it can access the pinned QNX SDP 8.0.5 packages. Obtain a QNX SDP 8 license appropriate for your use. QNX Everywhere is an option for eligible non-commercial use. [Account and license setup](https://github.com/eclipse-score/qnx_sdp/blob/b134b60dac6c0e057a793d89c0b5b7c473e196bb/docs/license-and-credentials.md)
+2. **Set up download authentication.** Prefer a `machine qnx.com` entry in your own `~/.netrc` with file mode `0600`. The S-CORE SDK installer wrapper and QNX Bazel credential helper can read it. The demo's QNX configurations already register the helper for authenticated `*.qnx.com` downloads, such as the Pi 5 PCI package. Other repositories must register a helper if Bazel fetches protected QNX downloads there. [Credential sources](https://github.com/eclipse-score/qnx_sdp/blob/b134b60dac6c0e057a793d89c0b5b7c473e196bb/docs/license-and-credentials.md#credential-sources) · [Bazel download authentication](https://github.com/eclipse-score/bazel_cpp_toolchains/blob/v1.1.0/docs/consumers/qnx_authentication.md) · [Demo Bazel configuration](../.bazelrc)
+3. **Activate the license on the build host.** Install QNX Software Center on the build host, then use it or its CLI to activate your license key and confirm activation. The activated license file is normally `~/.qnx/license/licenses`. [Activation steps](https://github.com/eclipse-score/qnx_sdp/blob/b134b60dac6c0e057a793d89c0b5b7c473e196bb/docs/license-and-credentials.md#activate-the-license-key)
+4. **Make the activated file available to Bazel.** Copy it to `/opt/score_qnx/license/licenses` for the demo's pinned S-CORE C/C++ toolchain and make it readable by the build user. A separate repository can set `license_path` on its `gcc.toolchain` declaration to use a different file visible to build actions. Keep activated licenses and account credentials outside the SDK archive and Git. [Toolchain license configuration](https://github.com/eclipse-score/bazel_cpp_toolchains/blob/v1.1.0/docs/consumers/qnx_integration.md#configure-licensing)
+5. **Supply the locked SDK archive.** Obtain a copy with the locked checksum through a source your entitlement permits, or reconstruct it from QNX packages with the recipe below. Stage it in a local Bazel distribution directory. This path works without access to the demo's private GHCR package. [Reconstruction](#recreate-the-local-sdk-archive) · [Local staging](#stage-and-publish)
+
 ## SDK and image inputs
 
 | Area | Comparison with the 8.0.4 inputs |
@@ -23,7 +31,7 @@ The compared AArch64 QNX6, random, PCI, Ethernet, Toybox, SSH, policy and trace 
 
 Use your own entitlement. The public release contains source and build instructions. Private hosted installation, archive storage, and licensed cache contents need permission under the applicable terms. Keep assembled IFS images, activated licenses and proprietary inputs out of the public distribution. [Publication checklist](publication.md) · [QNX distribution terms](https://www.qnx.com/legal/licensing/oem-distribution/)
 
-Install QNX Software Center 2.0.4 or later, sign in with the entitled account and activate the QNX SDP 8 license. In the GUI, check **Licenses** for the activation before running the CLI. Use an empty, private directory on the Linux build host. The following commands reproduce the selection and archive layout used for the pinned input. The Software Center CLI takes myQNX credentials as arguments. Run it on a trusted host and keep its session output private. [Software Center guide](https://www.qnx.com/download/download/77229/QNX_Software_Center_2.0_License_Manager_and_Users_Guide_20240911.pdf) · [S-CORE license setup](https://github.com/eclipse-score/qnx_sdp/blob/v0.1.0/docs/license-and-credentials.md)
+After activating your license, use QNX Software Center 2.0.4, Git, GNU tar 1.35 and gzip 1.12 to reproduce the pinned archive on an x86_64 Linux host. Substitute the absolute path to your installed CLI in the `qsc` assignment. This recipe invokes the vendor CLI directly, so it prompts for myQNX credentials and passes them as arguments. Run it on a trusted host and keep its session output private. When installing through the upstream S-CORE Bazel wrapper, use the protected `~/.netrc` setup above. [Software Center guide](https://www.qnx.com/download/download/77229/QNX_Software_Center_2.0_License_Manager_and_Users_Guide_20240911.pdf) · [Pinned S-CORE SDK user guide](https://github.com/eclipse-score/qnx_sdp/blob/b134b60dac6c0e057a793d89c0b5b7c473e196bb/docs/user-guide.md)
 
 ```bash
 set -euo pipefail
@@ -47,19 +55,20 @@ LC_ALL=C tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-o
 sha256sum "$sdk_work/qnx-distdir/qnx_sdp_805.tar.gz"
 ```
 
-The pinned archive was packed with GNU tar 1.35 and gzip 1.12. Keep that archive for builds and compare any rebuild with the checksum in [MODULE.bazel](../MODULE.bazel). If the bytes differ, compare the Software Center installation package list and archive contents before proposing a new digest. The archive has a `qnx_sdp_805/` prefix and contains the host tools, target sysroots and upstream Bazel descriptor. Compiler licenses and Software Center account state are outside the archive.
+Compare the resulting checksum with the one in `MODULE.bazel`. If the bytes differ, compare the Software Center installation package list and archive contents. The demo's locked build requires the exact pinned digest. The archive has a `qnx_sdp_805/` prefix and contains the host tools, target sysroots and upstream Bazel descriptor. Compiler licenses and Software Center account state are outside the archive. [SDK declaration](../MODULE.bazel)
 
 Software Center can also record a local installation's package selection with `"$qsc" -destination "$sdk_work/qnx_sdp_805" -exportPatchSetText "$sdk_work/installed.plist"`. Import a reviewed export into a separate directory with `-importAndInstall`. The current pin uses the public S-CORE patch set above. [Software Center guide](https://www.qnx.com/download/download/77229/QNX_Software_Center_2.0_License_Manager_and_Users_Guide_20240911.pdf)
 
 ## Stage and publish
 
-Run the provisioner from the repository root with the pre-built archive in the destination directory or with read credentials for the private `ghcr.io/kitsnet/qnx-sdp` package. Set `GHCR_USERNAME` and `GHCR_TOKEN` through your private environment if using GHCR. The provisioner validates the digest before staging the archive under the blob's `sha256:<digest>` basename for Bazel. Use the same distribution directory for later builds. [Private package and CI setup](ci-caching.md#private-sdk-storage)
+For a local build, put your `qnx_sdp_805.tar.gz` in a private directory. Run the provisioner from the demo repository root with that directory as `--distdir`. It verifies the archive against the lockfile and stages it under the blob's `sha256:<digest>` basename for Bazel. Use the same distdir in the build. Maintainers with private `ghcr.io/kitsnet/qnx-sdp` access can also stage from the registry using `GHCR_USERNAME` and `GHCR_TOKEN`. Those credentials are separate from myQNX authentication. [Private package and CI setup](ci-caching.md#private-sdk-storage)
 
 ```bash
-python3 .github/ci/qnx_sdk.py stage MODULE.bazel.lock --architecture x86_64 --distdir "$sdk_work/qnx-distdir"
-bazel test --lockfile_mode=error --distdir="$sdk_work/qnx-distdir" \
-  --config=itf-qnx-x86_64 --nocache_test_results //tests/qnx:restart
+distdir=/absolute/path/to/qnx-distdir
+python3 .github/ci/qnx_sdk.py stage MODULE.bazel.lock --architecture x86_64 --distdir "$distdir"
 ```
+
+Continue with the [local QNX build and boot](quickstart/virtual-qnx.md#build-and-boot-on-serial).
 
 The pinned BCM2712 PCI archive retains its authenticated QNX Download Center fallback. Run stage with `--architecture aarch64` to stage the SDK and PCI archive together. The old 8.0.4 archive and cache snapshots stay available during this rollout.
 

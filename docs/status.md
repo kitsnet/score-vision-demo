@@ -2,13 +2,19 @@
 
 ## Public-release CI rollout
 
-The repository is public as a source-only distribution. A manual regression on public `main` passed the QNX x86_64 build and all five KVM runtime targets. It staged the locked SDK from private GHCR, verified KVM inside the Bazel sandbox and removed the runner-local compiler license. This verified the public manual regression path. Automatic internal PR validation and external contribution acceptance remain separate rollout checks. [Public manual run](https://github.com/kitsnet/score-vision-demo/actions/runs/48396794004) · [Owner checklist](publication.md)
+The repository is public as a source-only distribution. The earlier manual regression on public `main` passed the QNX x86_64 build and all five KVM runtime targets. It staged the locked SDK from private GHCR, verified KVM inside the Bazel sandbox and removed the runner-local compiler license. [Public manual run](https://github.com/kitsnet/score-vision-demo/actions/runs/48396794004)
+
+The protected rollout subsequently verified automatic QNX validation for a same-repository PR. Complete production acceptance of the external-contribution path remains outstanding. [QNX status publication](#qnx-status-publication) · [Owner checklist](publication.md)
 
 In the earlier private rollout, the post-merge run after PR #24 staged the SDK but failed at compiler license staging because the reusable workflow received empty license and download credentials. PR #25 restored forwarding on the trusted reusable workflow calls and added an early credential check. Its 56 local CI policy tests passed. The original release preparation ran 54 policy tests and checked 972 combinations of repository, visibility, configuration, event and cache-maintenance guards. The nine public marker experiment runs are recorded separately. [Private rollout run](https://github.com/kitsnet/score-vision-demo/actions/runs/48370016796) · [PR #25](https://github.com/kitsnet/score-vision-demo/pull/25) · [CI trust decision and experiment](ci-trust-model.md)
 
 ## QNX status publication
 
-The production run for PR #26 validated `849826f4`. GitHub regenerated the merge commit with the same parents and tree and lost the required status attached to that SHA. The isolated GitHub marker experiments reproduced regeneration and verified strict protection with a head status, native checks, base updates and a reviewed fork head. The protected rollout and production validation of the new publisher remain pending. [Marker evidence](ci-trust-model.md#required-check-marker-experiments) · [Protected rollout](qnx-status-rollout.md)
+An earlier production run for PR #26 validated `849826f4`. GitHub regenerated the merge commit with the same parents and tree, leaving the required status attached to the earlier SHA. The isolated GitHub marker experiments reproduced regeneration and verified strict protection with a head status, native checks, base updates and a reviewed fork head. [Earlier QNX run](https://github.com/kitsnet/score-vision-demo/actions/runs/48527648991) · [Marker evidence](ci-trust-model.md#required-check-marker-experiments)
+
+PR #27 merged through normal branch protection after the successful metadata-only bootstrap run `48565423453`. The temporary `ci/qnx-status-bootstrap` publisher branch was retired after the merge. Strict branch protection and all five required checks stayed in force throughout the rollout. [Bootstrap run](https://github.com/kitsnet/score-vision-demo/actions/runs/48565423453) · [PR #27](https://github.com/kitsnet/score-vision-demo/pull/27) · [Protected rollout procedure](qnx-status-rollout.md)
+
+PR #26 then passed the four Linux checks in run `48569765710` and automatic QNX validation in run `48569765721`. The QNX run published a successful `qnx/validation` status on the verified PR head `3ca5b640`. PR #26 merged with all five checks required. [Linux run](https://github.com/kitsnet/score-vision-demo/actions/runs/48569765710) · [Automatic QNX run](https://github.com/kitsnet/score-vision-demo/actions/runs/48569765721) · [PR #26](https://github.com/kitsnet/score-vision-demo/pull/26)
 
 ## CI runner time and validation
 
@@ -274,6 +280,31 @@ With the Linux ID check, the managed command pair passed with the retained marke
 A separate Ubuntu 24.04 probe removed the Camera service instance from its role manifest. Lifecycle 0.11.0 started Camera 37 times and activated fallback 36 times in five seconds, with zero Vision State Manager recovery requests. Launch Manager passed the strict SIGTERM shutdown checks. Camera is required by FullVision and RawVision. Failed fallback activation returns the upstream graph to its undefined state, where Launch Manager requests fallback again. The Vision State Manager budget applies to its own FullVision requests after successful fallback. Upstream is tracking the terminal behavior of a failed fallback activation. [Pinned Launch Manager](https://github.com/eclipse-score/lifecycle/blob/v0.11.0/score/launch_manager/src/daemon/src/process_group_manager/process_group_manager.cpp#L429-L448) · [Upstream Lifecycle PR #1139](https://github.com/eclipse-score/lifecycle/pull/1139)
 
 ## Application logging and DataRouter
+
+### Raspberry Pi 5 Ethernet capture on 10 December 2026
+
+TShark 5.0.0 on the Windows workstation decoded 2,697 verbose DLTv1 records in 238 UDP datagrams from the already deployed QNX 8 Pi 5 multimedia image. The capture spanned 23.8 seconds and covered IMX708 video, MoveNet inference, HDMI presentation and one estimator SIGKILL recovery. The Ethernet stream carried ECU `VISN` from UDP port `3491` to `239.255.42.99:3490`. These selected records are from that capture.
+
+```text
+Packet  App   Context  Decoded payload
+1       CAM   DIAG     FRAME 11594404428580629923 31211 0
+1       VIEW  DIAG     OVERLAY 11594404428580629923 31211 805341258826053369
+51      VSM   DIAG     RUN_TARGET fallback_run_target recovery
+53      VIEW  DIAG     RAW 11594404428580629923 31369 0
+79      VIEW  DIAG     RAW 11594404428580629923 31450 0
+81      POSE  DIAG     READY pose_estimator 1126419 uid=21002 gid=21002 supplementary_groups=0
+81      VSM   DIAG     RECOVERY_REQUEST FullVision 2
+82      VSM   DIAG     RUN_TARGET FullVision request
+83      VIEW  DIAG     OVERLAY 11594404428580629923 31462 16019091805775080671
+```
+
+Serial checks confirmed the estimator changed from PID 909331 to 1126419. The camera, viewer and DataRouter kept their PIDs. The camera epoch stayed fixed and the resumed overlay used the replacement estimator's epoch.
+
+The initial Windows UDP probe joined the group successfully, then its first blocking receive timed out after 1.5 seconds. On retry, `netsh interface ipv4 show joins` showed one reference to `239.255.42.99` on Ethernet 4 while the socket was open. The membership disappeared when the socket closed. The receiver got live DLTv1 datagrams with ECU `VISN`, and Windows receive metadata confirmed the incoming Ethernet adapter and destination `239.255.42.99:3490`. The original timeout did not recur in the retry.
+
+Chipmunk CLI 0.3.0 and the portable COVESA DLT Viewer from release 2.31.1 each decoded all 2,697 records offline after adding DLT storage headers to the captured messages. The COVESA command-line PCAP import did not produce an export in the workstation test. Live UDP multicast delivery to the Chipmunk and COVESA viewers remains unverified. [Pi 5 viewer settings](quickstart/raspberry-pi-5.md#watch-remote-diagnostics)
+
+### Earlier Linux and QNX runs
 
 On Linux x86_64, native and Docker standalone SIGKILL/restart passed over genuine LoLa. Docker Lifecycle passed crash recovery, initialization failure, bounded recovery and Alive Supervision. In the crash scenario the non-root DataRouter sent decoded verbose DLTv1 records from all four vision apps to the multicast listener in the container. Those records included a replacement estimator's READY. The pinned Baselibs console-recorder unit target passed with the single-write record change. The Linux Docker Lifecycle test took 109.2 seconds including all three scenarios.
 

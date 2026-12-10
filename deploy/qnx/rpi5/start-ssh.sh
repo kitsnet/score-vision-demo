@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 set -eu
 
 # Run from the serial console after installing an operator key.

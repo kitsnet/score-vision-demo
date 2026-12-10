@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path

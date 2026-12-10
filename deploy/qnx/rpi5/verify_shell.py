@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Verify the shell dependency review against the actual Pi 5 IFS."""
 
 import argparse

@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Observe and fault-inject the autonomous QNX deployment over ITF."""
 
 from contextlib import contextmanager

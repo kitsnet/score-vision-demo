@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 set -euo pipefail
 export LC_ALL=C
 

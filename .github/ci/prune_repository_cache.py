@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Trim completed Bazel repository downloads before taking a cache snapshot."""
 
 from pathlib import Path

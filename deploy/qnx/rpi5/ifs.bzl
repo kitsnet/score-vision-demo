@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Use ImageFS packaging with a BSP-built startup program as a mkifs input."""
 
 load("@score_rules_imagefs//rules/qnx:common/common.bzl", "COMMON_RULES_ATTRS", "gen_image", "prep_inputs", "prep_output")

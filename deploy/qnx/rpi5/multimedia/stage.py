@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Pack the reviewed QNX Raspberry Pi multimedia files for a Bazel distdir."""
 
 import argparse

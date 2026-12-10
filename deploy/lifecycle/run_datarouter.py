@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Start the optional Linux logging service with its deployment credentials."""
 
 import json

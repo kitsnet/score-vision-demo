@@ -2,6 +2,8 @@
 
 **An end-to-end showcase of agentic automotive software development**
 
+This independent showcase integrates Eclipse S-CORE Communication, Lifecycle and Logging on Linux and QNX. The showcase code and deployment configuration are maintained in this repository. [Eclipse S-CORE](https://eclipse-score.github.io/score/) · [QNX](https://www.qnx.com/)
+
 Adopting an automotive software platform means making reusable communication, startup and diagnostics modules work together on a developer machine, in repeatable tests and on target hardware. The product is a working showcase of that adoption path. Its vision pipeline demonstrates how the same integration can grow from a synthetic Linux example into a QNX deployment with a physical camera, display and native inference library.
 
 One experienced automotive software engineer built the showcase in their spare time using ChatGPT and Codex through a standard ChatGPT Plus subscription. Codex went from implementing and testing locally to diagnosing the QNX deployment and measuring recovery on the board after it found a way to use the serial console directly. [Development journey](docs/development-journey.md)
@@ -22,15 +24,27 @@ In one moving-scene sample the viewer submitted about 30 frames per second to QN
 | --- | --- |
 | [Linux quick start](docs/quickstart/linux.md) | Run the three vision processes with a synthetic scene and see the viewer recover through an estimator restart. A QNX license and a camera are unnecessary for this path. |
 | [Virtual QNX quick start](docs/quickstart/virtual-qnx.md) | Build a bootable image with a licensed SDK, see it start unaided in QEMU, and run automated recovery checks. |
-| [Raspberry Pi 5 quick start](docs/quickstart/raspberry-pi-5.md) | Boot a synthetic image first, then add the camera, HDMI display and native inference runtime. |
+| [Raspberry Pi 5 quick start](docs/quickstart/raspberry-pi-5.md) | Boot a synthetic image, add the camera and HDMI display, and follow application diagnostics over Ethernet. |
 | [Hosted QNX CI guide](docs/quickstart/qnx-ci.md) | Follow the demo's validation of the proposed merge on a hardware-accelerated QNX guest. |
 | [Independent integration course](docs/tutorials/README.md) | Start with an empty directory and a two-process counter. Add managed startup, QNX deployment, automated validation, and a board-specific extension over seven chapters. |
 
 ## How the platform fits together
 
-The camera, estimator and viewer run in separate processes. S-CORE's `mw::com` C++ interfaces define the messages they exchange. LoLa is the shared-memory mechanism that carries those messages between processes on the same host. The viewer subscribes directly to the camera for video and separately to the estimator for poses. It can therefore keep presenting video while its existing pose subscription waits for a new estimator. [Architecture and event contracts](docs/architecture.md)
+**Communication.** The camera, estimator and viewer run in separate processes. Typed `mw::com` interfaces carry video and poses over LoLa shared memory. The viewer subscribes directly to the camera and estimator, so video continues while its existing pose subscription waits for a replacement estimator. [Architecture and event contracts](docs/architecture.md)
 
-S-CORE Lifecycle starts and supervises the processes. A *Run Target* tells Launch Manager which group of processes should be running. When the estimator stops reporting completed work, a mechanism called Alive Supervision detects the stall. The application stays useful in a video-only target while the State Manager makes bounded attempts to restore full service. QNX enforces process and resource permissions from early boot. [Health supervision](docs/health-supervision.md) · [Authorization model](docs/security.md)
+**Lifecycle.** Launch Manager starts and supervises the processes. Run Targets define which roles run, and Alive Supervision detects a stalled loop. Video continues in RawVision while the State Manager makes bounded attempts to restore FullVision. QNX enforces process and resource permissions from early boot. [Health supervision](docs/health-supervision.md) · [Authorization model](docs/security.md)
+
+**Logging.** Applications emit diagnostics through the Baselibs `mw::log` frontend. With a remote profile, the S-CORE Logging backend writes them to shared memory. The optional DataRouter process reads the buffers and sends verbose DLTv1 over UDP multicast on Ethernet. A workstation can follow the video, inference and recovery records while Lifecycle manages the vision processes independently. [Logging architecture](docs/architecture.md#application-logging) · [Pi 5 remote diagnostics](docs/quickstart/raspberry-pi-5.md#watch-remote-diagnostics)
+
+```mermaid
+flowchart LR
+    subgraph APP["Vision application process"]
+        LOG["Baselibs mw::log frontend"] --> BACKEND["S-CORE Logging remote backend"]
+    end
+    BACKEND --> SHM["Logging shared-memory buffers"]
+    SHM --> ROUTER["Independent DataRouter process"]
+    ROUTER -->|"DLTv1 UDP multicast over Ethernet"| HOST["Workstation viewer"]
+```
 
 ## How we built it
 
@@ -40,4 +54,8 @@ For a platform of its scale, S-CORE proved agent-friendly in this project. Struc
 
 S-CORE is designed to support a mix of quality management (QM) and ASIL B applications. The maintainer chose QM for this showcase. The reported results cover measured development behavior. Safety qualification, hard real-time guarantees and detection accuracy measurement are outside the project scope. [S-CORE Platform Safety Manual](https://eclipse-score.github.io/score/main/safety/platform_safety_manual.html)
 
-[Verification status](docs/status.md) · [Technical test guide](docs/testing.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0 license](LICENSE) · [Third-party notices](third_party/NOTICE)
+[Verification status](docs/status.md) · [Technical test guide](docs/testing.md) · [Contributing](CONTRIBUTING.md)
+
+## Licensing
+
+Original project contributions are licensed under Apache-2.0. Upstream material retains its applicable notices and terms. QNX SDK and runtime packages are obtained separately under their own terms. [License](LICENSE) · [Project notice](NOTICE) · [Third-party notices](third_party/NOTICE)

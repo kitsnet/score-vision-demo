@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Apply deployment identities and platform settings before compiling the Launch Manager config."""
 
 import argparse

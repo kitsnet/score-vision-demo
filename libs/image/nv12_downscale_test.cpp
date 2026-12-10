@@ -1,3 +1,4 @@
+// Copyright 2026 Nikita Belenkiy and contributors
 // SPDX-License-Identifier: Apache-2.0
 #include "libs/image/nv12_downscale.h"
 #include <algorithm>

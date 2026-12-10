@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Check the inert rollout publisher against local GitHub metadata fixtures."""
 
 import contextlib

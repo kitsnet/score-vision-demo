@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Exercise deployment authorization with an externally staged QNX probe."""
 
 from contextlib import contextmanager

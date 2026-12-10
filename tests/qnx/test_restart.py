@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Run the shared restart scenario against the three binaries in a QNX IFS."""
 
 import os

@@ -1,3 +1,6 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Adapt the pinned Communication QEMU build file for autonomous startup."""
 
 import argparse

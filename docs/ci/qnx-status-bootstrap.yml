@@ -1,0 +1,207 @@
+# Review template. This file is inert under docs/.
+# Fill the evidence pins, then use it as qnx.yml only on the temporary rollout ref.
+name: Publish QNX head status for the reviewed rollout
+
+on: workflow_dispatch
+
+permissions: {}
+cache-mode: none
+concurrency: qnx-head-status-bootstrap
+
+jobs:
+  publish:
+    if: github.repository == 'kitsnet/score-vision-demo' && github.ref == 'refs/heads/ci/qnx-status-bootstrap'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Verify the reviewed rollout evidence and publish its status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLLOUT_PR: ''
+          BASE_SHA: ''
+          HEAD_SHA: ''
+          TESTED_MERGE_SHA: ''
+          TESTED_TREE_SHA: ''
+          VALIDATION_RUN: ''
+          VALIDATION_ATTEMPT: ''
+          # Set only when a different, completed legacy attempt owns a blocking status.
+          LEGACY_SHADOW_STATUS_ID: ''
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          repository = 'kitsnet/score-vision-demo'
+          repository_id = 1478182980
+          workflow_id = 437243516
+          workflow_path = '.github/workflows/qnx.yml'
+          rollout_branch = 'fix/qnx-head-validation-status'
+          context = 'qnx/validation'
+          status_url = f'https://github.com/{repository}/actions/runs'
+          api_root = f'repos/{repository}'
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+          def pin(name, pattern, optional=False):
+              value = os.environ[name]
+              require((optional and not value) or re.fullmatch(pattern, value), f'Invalid pin {name}')
+              return value
+
+          sha = '[0-9a-f]{40}'
+          number = '[1-9][0-9]*'
+          pr_number = int(pin('ROLLOUT_PR', number))
+          base = pin('BASE_SHA', sha)
+          head = pin('HEAD_SHA', sha)
+          tested = pin('TESTED_MERGE_SHA', sha)
+          tree = pin('TESTED_TREE_SHA', sha)
+          run_id = int(pin('VALIDATION_RUN', number))
+          attempt = int(pin('VALIDATION_ATTEMPT', number))
+          shadow_id = pin('LEGACY_SHADOW_STATUS_ID', number, optional=True)
+          evidence_url = f'{status_url}/{run_id}/attempts/{attempt}'
+
+          def gh_api(path, *args):
+              return subprocess.check_output(['gh', 'api', f'{api_root}/{path}', *args], text=True)
+
+          def api(path):
+              return json.loads(gh_api(path))
+
+          def same_candidate(commit):
+              obj = api(f'git/commits/{commit}')
+              return [parent['sha'] for parent in obj['parents']] == [base, head] and obj['tree']['sha'] == tree
+
+          def current_merge():
+              pr = api(f'pulls/{pr_number}')
+              require(pr['state'] == 'open' and not pr['draft'] and pr['mergeable'] is True,
+                      'The rollout PR must be open, ready and mergeable.')
+              require(pr['base']['repo']['id'] == repository_id and pr['base']['ref'] == 'main' and
+                      pr['base']['sha'] == base and pr['head']['repo']['id'] == repository_id and
+                      pr['head']['ref'] == rollout_branch and pr['head']['sha'] == head,
+                      'The rollout PR no longer matches the reviewed base, head and repository.')
+              require(api('git/ref/heads/main')['object']['sha'] == base, 'Current main changed.')
+              merge = api(f'git/ref/pull/{pr_number}/merge')['object']['sha']
+              require(re.fullmatch(sha, merge) and merge == pr['merge_commit_sha'] and same_candidate(merge),
+                      'The current candidate does not match the reviewed parents and tree.')
+              return merge
+
+          def workflow_run(run):
+              return (run['workflow_id'] == workflow_id and run['path'] == workflow_path and
+                      run['repository']['id'] == repository_id and run['head_repository']['id'] == repository_id)
+
+          def completed_attempt(candidate_run, candidate_attempt):
+              latest = api(f'actions/runs/{candidate_run}')
+              require(workflow_run(latest) and latest['id'] == candidate_run and latest['status'] == 'completed' and
+                      latest['run_attempt'] == candidate_attempt, 'The legacy run is active, superseded or untrusted.')
+
+          completed_attempt(run_id, attempt)
+          run = api(f'actions/runs/{run_id}/attempts/{attempt}')
+          require(workflow_run(run) and run['id'] == run_id and run['run_attempt'] == attempt and
+                  run['status'] == 'completed', 'The evidence does not belong to the trusted workflow attempt.')
+          if run['event'] == 'workflow_dispatch':
+              require(run['head_branch'] == 'main' and run['head_sha'] == base,
+                      'The validation dispatch must have run on the reviewed main commit.')
+          else:
+              require(run['event'] == 'pull_request_target' and run['head_branch'] == rollout_branch and
+                      run['head_sha'] == head and any(
+                          pr['number'] == pr_number and pr['head']['sha'] == head and
+                          pr['base']['ref'] == 'main' and pr['base']['sha'] == base and
+                          pr['base']['repo']['id'] == repository_id and pr['head']['repo']['id'] == repository_id
+                          for pr in run['pull_requests']),
+                      'The automatic run does not belong to the reviewed internal PR and base.')
+          for name in ('qnx-target', 'qnx-build', 'qnx-sdp'):
+              require(any(ref['path'] == f'{repository}/.github/workflows/{name}.yml@{base}' and
+                          ref['sha'] == base and ref['ref'] == 'refs/heads/main' for ref in run['referenced_workflows']),
+                      f'The run did not use {name} from the reviewed main commit.')
+
+          jobs = api(f'actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100')['jobs']
+
+          def job(name, conclusions):
+              matches = [job for job in jobs if job['name'] == name]
+              require(len(matches) == 1, f'Expected one trusted job named {name}.')
+              result = matches[0]
+              require(result['run_id'] == run_id and result['run_attempt'] == attempt and
+                      result['status'] == 'completed' and result['conclusion'] in conclusions,
+                      f'The outcome of {name} does not match the reviewed evidence.')
+              return result
+
+          def logged(job, line):
+              # Compare actual timestamped output, excluding the runner's command echo.
+              logs = gh_api(f'actions/jobs/{job["id"]}/logs')
+              return any(entry.partition(' ')[2] == line for entry in logs.splitlines())
+
+          resolver = job('resolve / Resolve validation target', {'success'})
+          require(logged(resolver, f'PR #{pr_number} merge candidate {tested} (main {base}, head {head})'),
+                  'The trusted resolver did not record the reviewed PR, base, head and tested SHA.')
+          build_name = 'QNX x86_64 build and runtime validation'
+          build = job(f'{build_name} / {build_name}', {'success'})
+          completed_steps = {step['name'] for step in build['steps'] if step['conclusion'] == 'success'}
+          require({
+              'Verify QEMU KVM inside the Bazel test sandbox',
+              'Check out the pinned source',
+              'Record the build commit',
+              'Build Logging and the QNX deployment, and run any required runtime tests',
+              'Record the autonomous IFS used by deployment and supervision',
+          } <= completed_steps, 'The pinned QNX build and KVM validation steps did not all succeed.')
+          require(same_candidate(tested) and api(f'git/commits/{head}')['tree']['sha'] == tree and
+                  api(f'compare/{base}...{head}?per_page=1')['merge_base_commit']['sha'] == base,
+                  'The tested tree, parent order or current-base ancestry does not match the reviewed head.')
+
+          def bot_status(status):
+              return status['context'] == context and status['creator']['login'] == 'github-actions[bot]'
+
+          tested_status = next((status for status in api(f'commits/{tested}/statuses?per_page=100')
+                                if bot_status(status) and status['target_url'] == evidence_url), None)
+          report = job('Report QNX validation', {'success', 'failure'})
+          require(tested_status is not None, 'The validation attempt did not own a legacy status on the tested SHA.')
+          if report['conclusion'] == 'success':
+              require(run['conclusion'] == 'success' and tested_status['state'] == 'success',
+                      'The trusted report did not publish success for this attempt.')
+          else:
+              require(run['conclusion'] == 'failure' and tested_status['state'] == 'pending' and
+                      logged(report, '##[error]The tested merge candidate is no longer current. Validate the new candidate.'),
+                      'Only the known legacy reporter failure after candidate regeneration can be recovered.')
+
+          def latest_status(commit):
+              statuses = api(f'commits/{commit}/status')['statuses']
+              return next((status for status in statuses if status['context'] == context), None)
+
+          def matches_evidence(status):
+              return status is not None and bot_status(status) and status['target_url'] == evidence_url
+
+          def publish(commit):
+              gh_api(f'statuses/{commit}', '--method', 'POST', '--silent', '-f', f'context={context}',
+                     '-f', 'state=success', '-f', 'description=Verified QNX x86_64 rollout validation',
+                     '-f', f'target_url={evidence_url}')
+
+          merge = current_merge()
+          existing_head = latest_status(head)
+          require(existing_head is None or (matches_evidence(existing_head) and existing_head['state'] == 'success'),
+                  'The head already has a status owned by another attempt.')
+          legacy = latest_status(merge)
+          blocking = legacy is not None and (not bot_status(legacy) or legacy['state'] != 'success')
+          if blocking and not matches_evidence(legacy):
+              require(str(legacy['id']) == shadow_id and bot_status(legacy),
+                      'An unexpected status on the synthetic SHA must be reviewed before publishing.')
+              owner = re.fullmatch(re.escape(status_url) + r'/([1-9][0-9]*)/attempts/([1-9][0-9]*)', legacy['target_url'] or '')
+              require(owner is not None, 'The legacy status has no trusted attempt URL.')
+              completed_attempt(*(int(part) for part in owner.groups()))
+
+          completed_attempt(run_id, attempt)
+          require(current_merge() == merge and latest_status(head) == existing_head and latest_status(merge) == legacy,
+                  'The candidate or status ownership changed during verification. Review and dispatch again.')
+          if existing_head is None:
+              publish(head)
+          if blocking:
+              require(current_merge() == merge and latest_status(merge) == legacy,
+                      'The synthetic candidate or its legacy status changed. Review and dispatch again.')
+              publish(merge)
+          print(f'PR #{pr_number} base {base} head {head} tested {tested} current {merge} tree {tree} evidence {evidence_url}')
+          PY

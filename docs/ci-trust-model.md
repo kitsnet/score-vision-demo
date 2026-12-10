@@ -17,7 +17,9 @@ GitHub's **Require approval for all external contributors** setting is the bound
 
 Public fork approval and `pull_request_target` are independent. The latter runs from the base branch on the listed PR events. For an external PR it can resolve metadata and post a pending status, even before native workflow approval. It cannot reach SDK publication or execution of the external candidate. A label is never a QNX approval. A synchronization event may announce a new candidate and cannot authorize execution. [Secure use of pull_request_target](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) · [Workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
 
-A maintainer dispatches QNX from `main` with the PR number and reviewed full head SHA. The metadata-only resolver verifies the open PR, current head, current `main`, and the two parents of GitHub's exact `refs/pull/<number>/merge` commit. The reporting job checks the tuple and pending attempt again before writing `qnx/validation` to that merge SHA. The documentation-only decision reads the complete candidate diff with the classifier from its verified base.
+A maintainer dispatches QNX from `main` with the PR number and reviewed full head SHA. The resolver verifies the open PR, target, head and current `main`, and requires the head to contain that base. It records GitHub's exact `refs/pull/<number>/merge` SHA, its ordered parents and tree. The validation job builds and tests that SHA. The documentation-only decision reads its complete diff with the classifier from the verified base.
+
+Pending and final `qnx/validation` statuses use the exact PR head. Status writers serialize by head. A reporting attempt must still own the head's pending status and reverify the current PR, base ancestry, ordered parents and tree. GitHub may regenerate an equivalent synthetic SHA without invalidating the result. A late automatic fork announcement preserves any existing QNX status on that head, including a reviewed attempt in progress.
 
 Trusted publication checks out its own workflow revision, reads candidate lockfile JSON through the API, validates its repository rules, origins and checksums, and publishes only a verified archive. The publisher alone receives package write access. Status writers receive status write access and have no checkout or QNX credentials. The build jobs have package read access. Trusted setup stages the SDK before checking out the candidate and scopes the myQNX credentials and registry login to staging. The candidate runs with access to the installed compiler license and the SDK. Runner disposability and deployment environment rules control lifetime and admission. Code deliberately run in the licensed job shares its runner and can access resources available there. [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 
@@ -44,6 +46,21 @@ The public test used harmless marker data in a cache and a private GHCR package.
 | Newly introduced external workflow | `kitsnet/action-trust-test` | [48153420064](https://github.com/kitsnet/action-trust-test/actions/runs/48153420064) | `action_required`, zero jobs |
 
 These observations apply to the tested repository, settings and events. GitHub's documented warnings about base-branch caches and private package access still apply. The experiment exercised native fork workflows, so the trusted QNX paths require their own review.
+
+## Required-check marker experiments
+
+Production run 48527648991 passed QNX validation and reported success on synthetic merge `849826f4`. The next squash attempt selected `ea481e8c` with the same ordered parents and tree. GitHub had no QNX status on that replacement SHA. [Production PR #26](https://github.com/kitsnet/score-vision-demo/pull/26) · [QNX run](https://github.com/kitsnet/score-vision-demo/actions/runs/48527648991)
+
+A dedicated branch in `action-trust-test` required a PR, a current base and both marker checks from the GitHub Actions app. Administrators were subject to the rule.
+
+| Scenario | Observed result |
+| --- | --- |
+| Head-only status and native `pull_request` check | The pending head marker blocked squash. GitHub regenerated the synthetic merge SHA with the same parents and tree, then allowed squash after head success. A failing native check still blocked squash. [PR #2](https://github.com/kitsnet/action-trust-test/pull/2) · [PR #5](https://github.com/kitsnet/action-trust-test/pull/5) |
+| Base advancement | A green PR became `BEHIND`. Its updated head required a fresh status. [PR #3](https://github.com/kitsnet/action-trust-test/pull/3) |
+| Synthetic merge status | An optional pending status had no effect. A pending status with the required name blocked a green head. Success on that same synthetic SHA cleared the block. [PR #4](https://github.com/kitsnet/action-trust-test/pull/4) |
+| External fork | A native check passed, but squash remained blocked until the trusted manual dispatcher posted success on the exact reviewed fork head. A stale-head dispatch failed without publishing. [PR #6](https://github.com/kitsnet/action-trust-test/pull/6) · [Stale dispatch](https://github.com/kitsnet/action-trust-test/actions/runs/48550600154) |
+
+A manual dispatch of an already registered workflow on a reviewed control branch produced the expected GitHub Actions status. The marker jobs exercised GitHub's gate without a QNX build or licensed resources. The maintainer opened the fork PR in a repository configured for first-time contributor approval. The production all-external approval checkpoint and automatic fork announcement were outside that experiment. The [protected rollout](qnx-status-rollout.md) retains the five required checks and uses the rollout PR's own validated evidence.
 
 ## Alternatives considered
 

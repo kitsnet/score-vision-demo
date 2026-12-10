@@ -6,6 +6,10 @@ The repository is public as a source-only distribution. A manual regression on p
 
 In the earlier private rollout, the post-merge run after PR #24 staged the SDK but failed at compiler license staging because the reusable workflow received empty license and download credentials. PR #25 restored forwarding on the trusted reusable workflow calls and added an early credential check. Its 56 local CI policy tests passed. The original release preparation ran 54 policy tests and checked 972 combinations of repository, visibility, configuration, event and cache-maintenance guards. The nine public marker experiment runs are recorded separately. [Private rollout run](https://github.com/kitsnet/score-vision-demo/actions/runs/48370016796) · [PR #25](https://github.com/kitsnet/score-vision-demo/pull/25) · [CI trust decision and experiment](ci-trust-model.md)
 
+## QNX status publication
+
+The production run for PR #26 validated `849826f4`. GitHub regenerated the merge commit with the same parents and tree and lost the required status attached to that SHA. The isolated GitHub marker experiments reproduced regeneration and verified strict protection with a head status, native checks, base updates and a reviewed fork head. The protected rollout and production validation of the new publisher remain pending. [Marker evidence](ci-trust-model.md#required-check-marker-experiments) · [Protected rollout](qnx-status-rollout.md)
+
 ## CI runner time and validation
 
 The December 4 hosted PR #14 baseline used 30m 37s of aggregate runner time and took 18m 29s elapsed. The updated Linux build and standalone test reused one Bazel output base locally. The standalone invocation took 5.9 s after the application and Logging build and exercised genuine LoLa shared memory. The managed bundle build reused 701 actions. Managed crash recovery, bounded initialization failure and Alive Supervision passed using genuine LoLa in an Ubuntu 24.04 container. The managed crash run also decoded multicast DLTv1 from all four roles. The matcher, manifest, and all three formatting checks passed locally with the standalone clang-format 22.1.8 package. The 47 CI policy tests passed, including large and mixed candidate diffs, renames, file modes, and symlinks.
@@ -540,7 +544,7 @@ The 384-pixel YOLOv7 export missed the second person on the most occluded sample
 
 An intermittent Launch Manager shutdown abort was previously observed under TCG. The existing assertion that Launch Manager exits successfully on shutdown remains in the test. The QNX SDP, S-CORE modules and lockfile pins remain in use.
 
-Linux and internal QNX validation now run before merge. Fork PRs use a maintainer-dispatched QNX run from `main`. The required `qnx/validation` commit status applies to the tested prospective merge SHA. Both workflows still allow manual regression runs. [Test configuration](testing.md#github-actions-qnx-ci) · [Owner setup and rollout](../CONTRIBUTING.md#owner-setup-for-branch-protection)
+The original pre-merge QNX workflow wrote `qnx/validation` to the tested synthetic merge SHA. Linux and internal QNX validation ran before merge, and fork PRs used a maintainer-dispatched QNX run from `main`. Both workflows still allow manual regression runs. [Test configuration](testing.md#github-actions-qnx-ci) · [Owner setup and rollout](../CONTRIBUTING.md#owner-setup-for-branch-protection)
 
 On the first internal PR run after the trigger change, Actions resolved the prospective merge SHA and published `qnx/validation` as pending there. The SDK download connection timed out before the build and tests. The reporting job published failure on the same merge SHA. [QNX PR run, first attempt](https://github.com/kitsnet/score-vision-demo/actions/runs/46719299559/attempts/1)
 

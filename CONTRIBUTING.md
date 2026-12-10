@@ -17,11 +17,11 @@
 | Merge into `main` | — | — |
 | Manual regression | Available on a selected branch with both PR inputs blank | Available on `main`, with both PR inputs blank |
 
-PR validation pins GitHub's prospective merge commit. `qnx/validation` is a commit status on that SHA. Pending means validation is running, waiting for a maintainer, or stopped before publishing a result. Success records either the QNX x86_64 build and all five KVM runtime tests or the trusted documentation-only decision. A manual regression on `main` reports its own result in Actions.
+PR validation tests GitHub's pinned prospective merge commit and publishes `qnx/validation` on the exact PR head. Pending means validation is running, waiting for a maintainer, or stopped before publishing a result. Success records either the QNX x86_64 build and all five KVM runtime tests or the trusted documentation-only decision. A manual regression on `main` reports its own result in Actions.
 
 Ready PRs qualify for documentation-only validation when the complete candidate diff changes only regular, non-executable `README.md`, `CONTRIBUTING.md`, or Markdown pages directly under `docs/` with letters, digits, hyphens, and underscores in their names. Both sides of a rename count. CI still runs its lightweight policy tests, and a fork still needs maintainer review and QNX dispatch. An ambiguous diff or any change to source, policy, build inputs, or workflows requires the full checks.
 
-A new PR head or a new revision of `main` changes the merge candidate. Update the PR branch with current `main` when GitHub reports it is behind, then let Linux and internal QNX CI run for the new head. For a fork, review the new head before dispatching QNX again. If a candidate is missing because the PR has conflicts, resolve them first. If you retarget an existing PR to `main`, reopen it or push an update to trigger CI.
+QNX requires the PR head to contain current `main`. Update a behind branch, then let Linux and internal QNX CI run for the new head. A regenerated synthetic merge SHA with the same ordered parents and Git tree preserves the tested result. For a fork, review the new head before dispatching QNX again. If a candidate is missing because the PR has conflicts, resolve them first. If you retarget an existing PR to `main`, reopen it or push an update to trigger CI.
 
 ## Maintainer validation of PRs
 
@@ -72,12 +72,12 @@ In **Settings → Branches**, add a protection rule for `main` when the reposito
 - Keep force pushes and branch deletions disallowed. Enable **Do not allow bypassing the above settings** or keep the ruleset bypass list empty.
 - Under **Settings → General → Pull Requests**, enable **Allow squash merging**.
 
-GitHub can evaluate statuses on the prospective merge commit and falls back to the head when the merge commit has no status. This project publishes `qnx/validation` only on the tested merge SHA, so a head or base update needs a fresh result. The native Linux checks are listed on the PR head by the API, even though the jobs test the merge candidate. The head-only view from `gh pr checks` may omit the QNX status. To inspect that status directly, run the following from the repository. [GitHub required status semantics](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)
+Use the exact PR head to inspect `qnx/validation`. During migration, also inspect the live synthetic merge SHA if GitHub reports a pending QNX gate while the head is green. An older status with that required name can take precedence. [GitHub required status semantics](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)
 
 ```bash
-merge_sha=$(gh api 'repos/{owner}/{repo}/git/ref/pull/42/merge' --jq '.object.sha')
-gh api "repos/{owner}/{repo}/commits/$merge_sha/status" \
+head_sha=$(gh pr view 42 --json headRefOid --jq .headRefOid)
+gh api "repos/{owner}/{repo}/commits/$head_sha/status" \
     --jq '.statuses[] | select(.context == "qnx/validation")'
 ```
 
-The trusted QNX workflow and the documentation classifier take effect from `main`. On rollout, exercise draft pushes, manual dispatch, ready-for-review, a superseding push, a documentation-only candidate, and a mixed candidate. Use a disposable fork PR to verify that QNX waits, rejects a stale head SHA, and posts a reviewed result only for `refs/pull/<number>/merge`. Confirm the merge box blocks a pending or stale candidate and accepts a current candidate with all five required checks satisfied. [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
+The trusted QNX workflow and documentation classifier take effect from `main`. The first rollout uses a reviewed publisher tied to the rollout PR's own successful validation while strict protection and the five existing checks stay active. [Protected rollout](docs/qnx-status-rollout.md)

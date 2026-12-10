@@ -19,7 +19,7 @@ printf '%s\n' 8.8.2 > .bazelversion
 
 Name your new Bazel module and create the files below. The S-CORE registry comes first, with the Bazel Central Registry as a fallback. This host setup selects regular shared memory and a stub tracing library. The LoLa implementation itself is the upstream one.
 
-#### `MODULE.bazel`
+### `MODULE.bazel`
 
 ```starlark
 module(name = "score_counter", version = "0.1.0")
@@ -36,7 +36,7 @@ git_override(
 )
 ```
 
-#### `.bazelrc`
+### `.bazelrc`
 
 ```text
 common --registry=https://raw.githubusercontent.com/eclipse-score/bazel_registry/main/

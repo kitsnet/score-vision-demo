@@ -8,7 +8,7 @@ Use one event named `reading` with an epoch and a sequence. The epoch comes from
 
 Create the following files from the repository root.
 
-#### `interfaces/BUILD.bazel`
+### `interfaces/BUILD.bazel`
 
 ```starlark
 load("@rules_cc//cc:defs.bzl", "cc_library")
@@ -21,7 +21,7 @@ cc_library(
 )
 ```
 
-#### `interfaces/counter.h`
+### `interfaces/counter.h`
 
 ```cpp
 #pragma once
@@ -70,7 +70,7 @@ inline auto initialize(const char* manifest) {
 }  // namespace counter
 ```
 
-#### `apps/publisher/main.cpp`
+### `apps/publisher/main.cpp`
 
 ```cpp
 #include "interfaces/counter.h"
@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
 }
 ```
 
-#### `apps/consumer/main.cpp`
+### `apps/consumer/main.cpp`
 
 ```cpp
 #include "interfaces/counter.h"
@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
 }
 ```
 
-#### Application BUILD files
+### Application BUILD files
 
 Use this for `apps/publisher/BUILD.bazel`. Create `apps/consumer/BUILD.bazel` with the same contents and change `name` to `consumer`.
 
@@ -197,7 +197,7 @@ cc_binary(
 
 Use the same service type, event, service ID and instance ID in both manifests. Each process has its own stable `global.applicationID`. For this shell-run example allow the current effective UID to provide and consume the service. `QM` selects the non-safety-rated quality-management deployment class here. The generator chooses a fresh service ID for each independent run to reduce collisions with another demo or retained state. Keep the manifests for the life of both processes, including across provider replacement.
 
-#### `config/generate.py`
+### `config/generate.py`
 
 ```python
 import copy

@@ -2,15 +2,30 @@
 
 A two-process example that already runs in the real integration environment is a stronger starting point than a larger prototype that has only exercised its development transport. The early prototype did clarify the camera, estimator and viewer split. The work after the handoff shows exactly which integration questions were still open. [Development journey](development-journey.md#the-handoff-made-the-platform-testable)
 
+## Recommendations at a glance
+
+- **Start with one working example.** Use an upstream reference to send one typed message over genuine LoLa and test it where the agent can run it.
+- **Share the engineering record.** Keep facts, accepted constraints, decisions and test evidence in the repository. Use short handoffs and keep separate conversations where independent analysis and review are useful.
+- **Prove the test environment early.** Check that hardware acceleration works where the tests actually run. Arrange serial access, known-good boot media and a human check of the physical display before board bring-up.
+- **Define the evidence for each decision.** Check crashes and supervision failures separately, measure live behavior on the target, and review public workflow access, retained caches and licensing before enabling licensed CI.
+
 ## What we would change about the handoff
 
 | What we observed | What we would try next time |
 | --- | --- |
 | The ChatGPT bundle gave the maintainer a runnable visual prototype and two passing development-transport tests. Bazel dependency resolution was among the first obstacles in VS Code Codex. The prototype carried CMake/file snapshots alongside Bazel/LoLa until the repository settled on the latter. | Start with one event on genuine LoLa from the directory and toolchain where the agent can execute it. Use SCRAMPLE and a compatible Reference Integration baseline before choosing packages and flags. If a throwaway visual spike is needed, give it an explicit end condition and transfer only the useful contracts or fixtures. |
-| By December 3, the maintainer was turning ChatGPT design discussions into Codex briefs, then bringing implementation results back to inform the next conversation. The repository contained the definitive implementation, tests and status. Repeated briefs and pasted diagnostic output carried some context in both places. | Put stable decisions, reproducible commands and evidence in the repository from the first change. Use a short handoff with the objective, accepted trade-offs, changed files, a revision and links to results. Bring just the unresolved decision back into ChatGPT. Codex can read the working tree and summarize differences instead of reconstructing it from a pasted transcript. |
+| By December 3, the maintainer was turning ChatGPT design discussions into Codex briefs, then bringing implementation results back to inform the next conversation. The repository contained the definitive implementation, tests and status. Repeated briefs and pasted diagnostic output carried some context in both places. | Put stable decisions, reproducible commands and evidence in the repository from the first change. Use a short handoff with the objective, accepted trade-offs, changed files, a revision and links to results. Bring unresolved decisions and the evidence needed to review them back into ChatGPT. Codex can read the working tree and summarize differences directly. |
 | Board bring-up initially depended on the maintainer supplying serial output. Direct serial operation eventually let Codex collect its own observations, while visual judgments and media changes still required a person. | Decide before the first custom image who can observe UART, who can stage an image or issue controlled restart commands, and who can recover from a failed boot. Agree upfront on a short human visual checklist and which observations serial can provide. |
 
 These are proposed changes based on the record. The project did not measure comparative handoff cost or the time that any of these alternatives would save.
+
+### Usage allowances and separate conversations
+
+**Account observation.** During the project, the maintainer's ChatGPT Plus account had separate usage allowances for ordinary ChatGPT conversations and Codex. Architectural discussions, task formulation and reviews in ChatGPT therefore did not directly consume the Codex allowance. That was a practical advantage under the account configuration at the time. A unified allowance could change the relative cost and efficiency of the workflow.
+
+**Maintainer impression.** The maintainer deliberately kept the ChatGPT history for architectural discussion and review separate from the Codex history for implementation and verification. Their impression was that this gave each conversation room to reason more independently, possibly reducing anchoring on earlier decisions or implementation assumptions. That explanation remains a hypothesis based on practical experience. The project ran no controlled comparison or A/B test.
+
+**Handoff cost and recommendation.** Separate histories required some decisions and diagnostic evidence to be summarized or copied. Make the repository the shared source of engineering facts, accepted constraints, architectural decisions and verification evidence. Reference that record in each conversation and retain separate reasoning contexts where independent analysis or review is useful.
 
 ## Where the sequence cost work
 

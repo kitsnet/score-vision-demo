@@ -4,7 +4,7 @@
 
 Adopting an automotive software platform means making reusable communication, startup and diagnostics modules work together on a developer machine, in repeatable tests and on target hardware. The product is a working showcase of that adoption path. Its vision pipeline demonstrates how the same integration can grow from a synthetic Linux example into a QNX deployment with a physical camera, display and native inference library.
 
-One experienced automotive software engineer built the showcase in their spare time using ChatGPT and Codex through a standard ChatGPT Plus subscription. Codex went from implementing and testing locally to diagnosing the QNX deployment and measuring recovery on the board through approved serial access. [Development journey](docs/development-journey.md)
+One experienced automotive software engineer built the showcase in their spare time using ChatGPT and Codex through a standard ChatGPT Plus subscription. Codex went from implementing and testing locally to diagnosing the QNX deployment and measuring recovery on the board after it found a way to use the serial console directly. [Development journey](docs/development-journey.md)
 
 The independent integration course starts with an empty repository and a two-process counter verified on standalone Linux. Its later chapters guide you through adapting that integration for managed startup, QNX, automated validation and physical deployment. [Independent integration course](docs/tutorials/README.md)
 

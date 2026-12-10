@@ -87,9 +87,7 @@ Reuse the generated role manifests when restarting a process within one session.
 
 Use an x86_64 Linux host with Python 3, `qemu-system-x86_64`, `unshare`, `ip`, `ping`, and user and network namespaces enabled.
 
-1. Get a myQNX account with an assigned QNX 8 license. QNX Everywhere offers licenses for eligible personal non-commercial use. [QNX Everywhere](https://www.qnx.com/products/everywhere/)
-2. Activate the QNX SDP 8 license through Software Center. Copy the license from `~/.qnx/license/licenses` to `/opt/score_qnx/license/licenses` and make it readable by the build user.
-3. Use the private package or independently recreate and stage the locked QNX SDP 8.0.5 archive in a local Bazel distribution directory. Use `--distdir` in the build or add it to your local Bazel configuration. [QNX SDK setup](qnx-sdp.md)
+Follow the SDK prerequisites to set up your myQNX account and download access, activate and stage your compiler license, and independently reconstruct or obtain the locked QNX SDP 8.0.5 archive. Pass the staged archive directory as `--distdir`. [Clean-host SDK setup](qnx-sdp.md#prerequisites-on-a-clean-linux-host)
 
 ```sh
 bazel test --lockfile_mode=error --distdir=/path/to/qnx-distdir --config=itf-qnx-x86_64 //tests/qnx:restart
@@ -102,7 +100,7 @@ The ITF QNX configuration launches QEMU with KVM as its sole accelerator. The te
 ```sh
 tests/qnx/isolated_network.sh --check-kvm
 bazel shutdown
-sg kvm -c 'bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --nocache_test_results //tests/qnx:restart'
+sg kvm -c 'bazel test --lockfile_mode=error --distdir=/path/to/qnx-distdir --config=itf-qnx-x86_64 --nocache_test_results //tests/qnx:restart'
 ```
 
 For optional local software emulation, select `--config=itf-qnx-x86_64-tcg`. The SSH compatibility adjustments remain available. The managed deployment uses the accelerated timing with either accelerator and can experience false expiries under TCG. Hosted validation requires KVM.

@@ -2,9 +2,17 @@
 
 Use the Linux pipeline from the [Linux quick start](linux.md) as a reference. Here the same roles start autonomously inside a QNX 8 x86_64 guest, with an immutable security policy and generated manifests already in the image filesystem (IFS).
 
+## Prepare a clean Linux host
+
+Use an x86_64 Linux host with Bazelisk available as `bazel`, Python 3 and `qemu-system-x86_64`. The default boot uses KVM. The automated tests also need Linux namespace and networking tools. [QNX test prerequisites](../testing.md#qnx-8-with-lola-in-qemu)
+
+1. Obtain your own myQNX account, entitlement to the QNX SDP 8.0.5 packages and a license for your use. For authenticated downloads, prefer a `qnx.com` entry in `~/.netrc` with mode `0600`. The demo's QNX Bazel configuration already registers the helper for protected QNX downloads. [Account and download setup](../qnx-sdp.md#prerequisites-on-a-clean-linux-host)
+2. Activate the license through QNX Software Center. Make the resulting compiler license available to Bazel at `/opt/score_qnx/license/licenses`. [Activation and toolchain license](../qnx-sdp.md#prerequisites-on-a-clean-linux-host)
+3. Reconstruct the pinned SDK from the QNX packages or obtain an entitled copy matching the locked digest. Stage it in a local Bazel distribution directory. You can complete this setup without access to the demo's private GHCR package. [SDK reconstruction](../qnx-sdp.md#recreate-the-local-sdk-archive) · [Archive staging](../qnx-sdp.md#stage-and-publish)
+
 ## Build and boot on serial
 
-Use an x86_64 Linux host with QEMU and a licensed QNX SDP 8.0.5 installation. Set up the license and stage the locked SDK archive in a local Bazel distribution directory using the [QNX test prerequisites](../testing.md#qnx-8-with-lola-in-qemu) and [SDK provisioning guide](../qnx-sdp.md). Run from the repository root and substitute your distribution directory.
+Run from the repository root and substitute the directory containing the staged archive.
 
 ```sh
 bazel build --lockfile_mode=error --distdir=/path/to/qnx-distdir --config=qnx-x86_64 //deploy/qnx:image

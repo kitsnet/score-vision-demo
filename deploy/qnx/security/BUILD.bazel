@@ -5,6 +5,14 @@ load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_python//python:defs.bzl", "py_binary")
 
+exports_files(
+    [
+        "activate-policy.sh",
+        "collection/activate-policy.sh",
+    ],
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+)
+
 _SDP = "@qnx_sdp_8_0_5_pkg//"
 
 _COMPILER = _SDP + ":host/linux/x86_64/usr/bin/secpolcompile"

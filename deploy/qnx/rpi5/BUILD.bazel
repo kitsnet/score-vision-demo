@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load(":ifs.bzl", "rpi5_ifs")
 
 _SDP = "@qnx_sdp_8_0_5_pkg//:"
@@ -11,6 +11,30 @@ _QNX_AARCH64 = [
     "@platforms//cpu:aarch64",
     "@platforms//os:qnx",
 ]
+
+_BOOT_SCRIPTS = [
+    "boot-steps.sh",
+    "network.sh",
+    "start-board.sh",
+    "start-ssh.sh",
+    "start-vision.sh",
+]
+
+py_test(
+    name = "shell_dependencies_test",
+    size = "small",
+    srcs = ["shell_dependencies_test.py"],
+    data = _BOOT_SCRIPTS + [
+        "shell-dependencies.json",
+        "//deploy/qnx:common/start-datarouter",
+        "//deploy/qnx:common/startup.sh",
+        "//deploy/qnx:common/vision-control",
+        "//deploy/qnx/rpi5/multimedia:rpi5-probe",
+        "//deploy/qnx/rpi5/multimedia:start-multimedia.sh",
+        "//deploy/qnx/security:activate-policy.sh",
+        "//deploy/qnx/security:collection/activate-policy.sh",
+    ],
+)
 
 py_binary(
     name = "verify_shell",
@@ -51,13 +75,7 @@ genrule(
 
 pkg_files(
     name = "platform_executables",
-    srcs = [
-        "boot-steps.sh",
-        "network.sh",
-        "start-board.sh",
-        "start-ssh.sh",
-        "start-vision.sh",
-    ],
+    srcs = _BOOT_SCRIPTS,
     attributes = pkg_attributes(mode = "0555"),
     prefix = "/proc/boot",
     strip_prefix = strip_prefix.files_only(),

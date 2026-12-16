@@ -24,10 +24,12 @@ The live presentation test advances the camera independently of irregular pose a
 
 The manifest test checks the actual build-time JSON outputs, service and application IDs, and the randomized mode used by independent test runs.
 
+The Pi shell dependency test compares every repository script in the review with its recorded SHA-256 digest, including both policy activators. After a script changes, review its commands, builtins and sourced files before updating [the review](../deploy/qnx/rpi5/shell-dependencies.json). The licensed image build also checks the packed bytes, generated files and SDK inputs.
+
 ```sh
 bazel test --lockfile_mode=error //apps/pose_viewer:matcher_test //apps/pose_viewer:live_presentation_test \
   //apps/pose_viewer:screen_pixels_test //apps/pose_viewer:hud_model_test \
-  //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test
+  //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test //deploy/qnx/rpi5:shell_dependencies_test
 ```
 
 ## Standalone LoLa recovery

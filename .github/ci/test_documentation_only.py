@@ -18,6 +18,7 @@ class DocumentationOnlyTest(unittest.TestCase):
         self.git("config", "core.filemode", "true")
         self.write("README.md", "Intro")
         self.write("docs/old.md", "Old page")
+        self.write("docs/quickstart/linux.md", "Quick start")
         self.write(".github/workflows/test.yml", "Workflow")
         self.base = self.commit()
 
@@ -36,10 +37,10 @@ class DocumentationOnlyTest(unittest.TestCase):
         )
         return self.git("rev-parse", "HEAD")
 
-    def docs_only(self):
+    def docs_only(self, base=None):
         script = Path(__file__).with_name("documentation_only.sh")
         candidate = self.commit()
-        result = subprocess.run(["bash", script, self.root / ".git", self.base, candidate], check=False)
+        result = subprocess.run(["bash", script, self.root / ".git", base or self.base, candidate], capture_output=True)
         return result.returncode == 0
 
     def test_allows_regular_documentation_additions_edits_and_deletions(self):
@@ -50,6 +51,52 @@ class DocumentationOnlyTest(unittest.TestCase):
         self.assertTrue(self.docs_only())
 
     def test_empty_diff_requires_validation(self):
+        self.assertFalse(self.docs_only())
+
+    def test_unavailable_base_requires_validation(self):
+        self.write("docs/tutorials/intro.md", "New page")
+        self.assertFalse(self.docs_only(base="a" * 40))
+
+    def test_incomplete_diff_after_allowed_record_requires_validation(self):
+        script = Path(__file__).with_name("documentation_only.sh")
+        command = r"""
+            git() {
+                printf ':100644 100644 %040d %040d M\0README.md\0:100644' 1 2
+            }
+            source "$0"
+        """
+        result = subprocess.run(["bash", "-c", command, script, ".git", self.base, self.base])
+        self.assertEqual(result.returncode, 1)
+
+    def test_reviewed_directories_and_rename_between_them(self):
+        self.write("docs/quickstart/linux.md", "Updated")
+        self.write("docs/tutorials/AGENTS.example.md", "Example")
+        self.write("docs/experiments/xnnpack.md", "Experiment")
+        self.write("docs/verification/pi_5.md", "Evidence")
+        (self.root / "docs/old.md").rename(self.root / "docs/tutorials/01-start.md")
+        self.assertTrue(self.docs_only())
+
+    def test_unreviewed_paths_require_validation(self):
+        for path in ("docs/other/page.md", "docs/tutorials/sub/page.md", "docs/quickstart/.hidden.md", "AGENTS.md"):
+            with self.subTest(path=path):
+                self.write(path, "Unexpected")
+                self.assertFalse(self.docs_only())
+                (self.root / path).unlink()
+
+    def test_mixed_diff_with_nested_build_input(self):
+        self.write("docs/tutorials/guide.md", "New page")
+        self.write("docs/tutorials/BUILD.bazel", 'exports_files(["guide.md"])')
+        self.assertFalse(self.docs_only())
+
+    def test_rename_checks_the_destination_path(self):
+        (self.root / "docs/quickstart/linux.md").rename(self.root / "tool.py")
+        self.assertFalse(self.docs_only())
+
+    def test_removing_executable_bit_still_requires_validation(self):
+        page = self.root / "docs/quickstart/linux.md"
+        page.chmod(0o755)
+        self.base = self.commit()
+        page.chmod(0o644)
         self.assertFalse(self.docs_only())
 
     def test_large_diff_still_checks_the_last_path(self):
@@ -67,9 +114,9 @@ class DocumentationOnlyTest(unittest.TestCase):
         self.assertFalse(self.docs_only())
 
     def test_rejects_symlink_at_allowlisted_path(self):
-        page = self.root / "docs/old.md"
+        page = self.root / "docs/quickstart/linux.md"
         page.unlink()
-        page.symlink_to("../.github/workflows/test.yml")
+        page.symlink_to("../../.github/workflows/test.yml")
         self.assertFalse(self.docs_only())
 
     def test_rejects_executable_markdown(self):

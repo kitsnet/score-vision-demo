@@ -9,7 +9,11 @@ exports_files([
 ])
 
 exports_files(
-    ["runtime.build"],
+    [
+        "rpi5-probe",
+        "runtime.build",
+        "start-multimedia.sh",
+    ],
     visibility = ["//deploy/qnx/rpi5:__pkg__"],
 )
 

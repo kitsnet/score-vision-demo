@@ -1,5 +1,22 @@
 # Verification status
 
+## Raspberry Pi 5 image audit · 16 December 2026
+
+The copyright and SPDX headers added in PR #28 left 12 script hashes and three Bazel extension fingerprints stale. The new [source test](testing.md#middleware-independent-unit-tests) reported all 12 mismatches before the review was updated and passed afterward. The extension refresh preserved all dependency pins.
+
+With QNX SDP 8.0.5, remote diagnostic logging and strict Bazel lockfile checks, all six [Pi image targets](../deploy/qnx/rpi5/README.md) ran `mkifs` and passed the packed IFS audit. Both multimedia configurations used MoveNet. Only the two diagnostic policy collection reports resolved `secpolgenerate`. Firmware uses `.bin` and U-Boot uses `.raw`.
+
+| Audited image | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ifs-rpi5.bin` | 39,554,040 | `384eb518183d2699ffc3e8fc28ccfbd989b814f146e4bca18e2d2494e3ce40d9` |
+| `ifs-rpi5.raw` | 39,554,040 | `5bd7fabf0a1c927d236fdb886f06e326d9c7bd54899c7d98458cd8fb3f915f46` |
+| `ifs-rpi5-multimedia.bin` | 86,030,152 | `1c70721958a6ef9fa9ea2f377272ae06dec24a87111c4998cdd647d6d1d796d4` |
+| `ifs-rpi5-multimedia.raw` | 86,030,152 | `c1ee51dc08d276a4e198304a4c1bea596e0988d80c93139715c420ec758853e5` |
+| `ifs-rpi5-multimedia-policy-collection.bin` | 86,263,900 | `6765fd6fde08e4a0113df5d6ef4810e83ef97e436d405fe3501e951fd8af252a` |
+| `ifs-rpi5-multimedia-policy-collection.raw` | 86,263,900 | `56a9f65a1e56f68c40c0aa093a61a76b752a7f766b4133529ece33f8f21fd5cd` |
+
+These hashes identify this build. The images were not booted on hardware. Earlier physical measurements apply to the images tested at the time.
+
 ## Public-release CI rollout
 
 The repository is public as a source-only distribution. The earlier manual regression on public `main` passed the QNX x86_64 build and all five KVM runtime targets. It staged the locked SDK from private GHCR, verified KVM inside the Bazel sandbox and removed the runner-local compiler license. [Public manual run](https://github.com/kitsnet/score-vision-demo/actions/runs/48396794004)

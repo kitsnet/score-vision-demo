@@ -6,6 +6,15 @@ load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_filegroup", "pkg_fil
 load("@rules_python//python:defs.bzl", "py_binary")
 load("@score_rules_imagefs//rules/qnx:ifs.bzl", "qnx_ifs")
 
+exports_files(
+    [
+        "common/start-datarouter",
+        "common/startup.sh",
+        "common/vision-control",
+    ],
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+)
+
 _COMMUNICATION_QEMU = "@score_communication//quality/integration_testing/environments/qnx8_qemu"
 
 _QNX_X86_64 = [

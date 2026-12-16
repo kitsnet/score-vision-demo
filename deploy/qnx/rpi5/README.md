@@ -112,7 +112,7 @@ For the full board regression, continue with the following checks after bring-up
 3. Check Ethernet link and IPv4, key-authenticated SSH and SFTP, rejection of root and password login, and the per-boot host key. Inspect policy events with `secpolmonitor` from serial. With the remote profile, capture DLTv1 and confirm the demo continues through link loss. Run a short capture with `tracelogger -n 1 -f /tmp/rpi5.kev` and inspect it with `traceprinter -f /tmp/rpi5.kev`. [QNX tracing commands](https://qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/t/tracelogger.html)
 4. Verify explicit RawVision and FullVision transitions and graceful Launch Manager shutdown from serial using the [deployment commands](../../../docs/deployment.md#inspect-and-control-the-guest).
 
-Previous synthetic-image bring-up verified autonomous rendering, writable QNX6, gigabit Ethernet, automatic DataRouter startup and DLT multicast reception. Overlays continued during a live unplug and after a cold boot without Ethernet. A live reconnect restored gigabit carrier, IPv4 and DLT multicast. Repeat those checks with the shared PCI and RP1 startup and collect the probe results below. Sustained cooling, SSH/SFTP, tracing, LoLa authorization and recovery also need board checks. [Verification status](../../../docs/status.md)
+Previous synthetic-image bring-up verified autonomous rendering, writable QNX6, gigabit Ethernet, automatic DataRouter startup and DLT multicast reception. Overlays continued during a live unplug and after a cold boot without Ethernet. A live reconnect restored gigabit carrier, IPv4 and DLT multicast. Repeat those checks with the shared PCI and RP1 startup and collect the probe results below. Sustained cooling, SSH/SFTP, tracing, LoLa authorization and recovery also need board checks. [Synthetic board results](../../../docs/verification/pi5-bring-up.md#raspberry-pi-5-ifs-assembly-and-board-bring-up)
 
 <a id="multimedia-image-and-probes"></a>
 
@@ -129,7 +129,7 @@ bazel build --lockfile_mode=error --config=qnx-aarch64 --define=vision_logging=r
 sha256sum bazel-bin/deploy/qnx/rpi5/ifs-rpi5-multimedia.{bin,raw}
 ```
 
-The MoveNet configuration uses a 192-pixel long edge and one thread. Vary these with `--define=vision_movenet_long_edge=256` and `--define=vision_movenet_threads=2`. Build with `--define=vision_estimator=dummy` to reproduce the original managed multimedia pipeline. That image omits the model and C runtime. Give each measured image a distinct saved filename before building another configuration. [Physical measurements](../../../docs/status.md#pi-5-movenet-configuration-sweep)
+The MoveNet configuration uses a 192-pixel long edge and one thread. Vary these with `--define=vision_movenet_long_edge=256` and `--define=vision_movenet_threads=2`. Build with `--define=vision_estimator=dummy` to reproduce the original managed multimedia pipeline. That image omits the model and C runtime. Give each measured image a distinct saved filename before building another configuration. [Physical measurements](../../../docs/verification/inference.md#pi-5-movenet-configuration-sweep)
 
 ### Demonstration status HUD
 
@@ -203,7 +203,7 @@ Repeat the chosen profile for at least 20 minutes and record ambient conditions 
 
 ### Standalone hardware diagnostics
 
-PR #17 verified both probes under the enforced immutable policy. Use them for isolated driver diagnostics after stopping Launch Manager so that managed capture has released its exclusive handle and the viewer has released its window. [Probe evidence](../../../docs/status.md#raspberry-pi-5-screen-and-imx708-prerequisites)
+PR #17 verified both probes under the enforced immutable policy. Use them for isolated driver diagnostics after stopping Launch Manager so that managed capture has released its exclusive handle and the viewer has released its window. [Probe evidence](../../../docs/verification/pi5-bring-up.md#raspberry-pi-5-screen-and-imx708-prerequisites)
 
 With power disconnected, attach a Pi Camera Module 3 (IMX708) using the Pi 5 22-pin to 15-pin cable. Attach a powered HDMI display to HDMI0 and connect the debug UART. Boot with Ethernet unplugged and capture the entire serial console log. After the shell opens, wait for the applicable boot steps and run Screen first.
 
@@ -254,7 +254,7 @@ slog2info | grep -Ei 'drm|screen|sensor|imx708|pisp|csi|i2c|pci' | tail -n 120
 
 For a boot-only failure, capture from the first `VISION_BOOT` line and include the driver slog records. Use the [selective policy-collection image](../../../docs/security.md#policy-development-for-hardware-and-services) when a service needs to complete its lifecycle before permissions can be reviewed. Use the enforced multimedia image, physical board, HDMI display and Camera Module 3 for acceptance.
 
-The physical Screen and IMX708 probes passed before shutdown and after reboot under immutable policy. The [verification status](../../../docs/status.md#raspberry-pi-5-screen-and-imx708-prerequisites) records the board results.
+The physical Screen and IMX708 probes passed before shutdown and after reboot under immutable policy. The [verification status](../../../docs/verification/pi5-bring-up.md#raspberry-pi-5-screen-and-imx708-prerequisites) records the board results.
 
 ### Multimedia shutdown and reboot
 

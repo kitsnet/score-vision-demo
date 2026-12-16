@@ -43,4 +43,4 @@ If there is no serial output, check firmware revision, config, device tree, UART
 
 > **Codex task:** Cross-build and audit the packed image. Use only the approved serial and fault operations on the designated target. Record boot and process evidence, and hand off power, media and physical observation to the maintainer.
 
-The demo's [synthetic board bring-up](../status.md#raspberry-pi-5-ifs-assembly-and-board-bring-up) demonstrates this platform path. Cross-building the counter alone would give build evidence. Its autonomous boot still requires physical execution. Continue with [platform extensions](07-extending-the-platform.md).
+The demo's [synthetic board bring-up](../verification/pi5-bring-up.md#raspberry-pi-5-ifs-assembly-and-board-bring-up) demonstrates this platform path. Cross-building the counter alone would give build evidence. Its autonomous boot still requires physical execution. Continue with [platform extensions](07-extending-the-platform.md).

@@ -60,7 +60,7 @@ A dedicated branch in `action-trust-test` required a PR, a current base and both
 | Synthetic merge status | An optional pending status had no effect. A pending status with the required name blocked a green head. Success on that same synthetic SHA cleared the block. [PR #4](https://github.com/kitsnet/action-trust-test/pull/4) |
 | External fork | A native check passed, but squash remained blocked until the trusted manual dispatcher posted success on the exact reviewed fork head. A stale-head dispatch failed without publishing. [PR #6](https://github.com/kitsnet/action-trust-test/pull/6) · [Stale dispatch](https://github.com/kitsnet/action-trust-test/actions/runs/48550600154) |
 
-A manual dispatch of an already registered workflow on a reviewed control branch produced the expected GitHub Actions status. The marker jobs exercised GitHub's gate without a QNX build or licensed resources. The maintainer opened the fork PR in a repository configured for first-time contributor approval. The production all-external approval checkpoint and automatic fork announcement were outside that experiment. The [production rollout](status.md#qnx-status-publication) kept all five required checks in force.
+A manual dispatch of an already registered workflow on a reviewed control branch produced the expected GitHub Actions status. The marker jobs exercised GitHub's gate without a QNX build or licensed resources. The maintainer opened the fork PR in a repository configured for first-time contributor approval. The production all-external approval checkpoint and automatic fork announcement were outside that experiment. The [production rollout](verification/ci.md#qnx-status-publication) kept all five required checks in force.
 
 ## Alternatives considered
 

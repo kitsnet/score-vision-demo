@@ -73,7 +73,7 @@ Licensed jobs require the approved repository and its matching `QNX_LICENSED_CI`
 
 ## Owner setup for branch protection
 
-This repository is public and distributes source only. Strict protection on `main` and automatic QNX validation for same-repository PRs have been verified. End-to-end acceptance of an external contribution in this repository remains open. [Rollout evidence](docs/status.md#public-release-ci-rollout)
+This repository is public and distributes source only. Strict protection on `main` and automatic QNX validation for same-repository PRs have been verified. End-to-end acceptance of an external contribution in this repository remains open. [Rollout evidence](docs/verification/ci.md#public-release-ci-rollout)
 
 In **Settings → Branches**, verify the protection rule for `main` or the equivalent ruleset.
 
@@ -90,4 +90,4 @@ gh api "repos/{owner}/{repo}/commits/$head_sha/status" \
     --jq '.statuses[] | select(.context == "qnx/validation")'
 ```
 
-The trusted QNX workflow and documentation classifier run from `main`. [QNX status publication history](docs/status.md#qnx-status-publication)
+The trusted QNX workflow and documentation classifier run from `main`. [QNX status publication history](docs/verification/ci.md#qnx-status-publication)

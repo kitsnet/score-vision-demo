@@ -2,7 +2,7 @@
 
 Move the managed QNX application onto a Raspberry Pi 5, then replace the virtual inputs and outputs with an IMX708 Camera Module 3, QNX Screen on HDMI, and a Bazel-built TensorFlow Lite C runtime. The roles retain their typed Camera and Pose interfaces and Lifecycle configuration patterns.
 
-The recorded results and acceptance steps are available today. Physical demo video and photographs are pending. [Recorded physical results](../status.md#demonstration-status-hud)
+The recorded results and acceptance steps are available today. Physical demo video and photographs are pending. [Recorded physical results](../verification/pi5.md#demonstration-status-hud)
 
 ## Stage and build
 
@@ -66,7 +66,7 @@ tshark -r vision-dlt.pcapng -d udp.port==3490,dlt -Y 'dlt.ecu_id == "VISN"'
 
 In Chipmunk 4.4.0, configure a live **UDP** source with the **DLT** parser. Set **Socket Address** to `0.0.0.0:3490`. Select **Add Multicast** and enter `239.255.42.99` in **Address** and the workstation's wired IPv4 address in **Interface Address**. Start the session and filter by application or context. The deployment sends verbose records, so the parser can read the arguments directly. [Chipmunk releases](https://github.com/esrlabs/chipmunk/releases/tag/4.4.0) · [UDP dialog fields](https://github.com/esrlabs/chipmunk/blob/4.4.0/crates/app/src/host/ui/session_setup/main_config/udp.rs)
 
-The Pi capture decoded offline in Chipmunk CLI 0.3.0. A separate Windows socket confirmed live multicast delivery on the wired adapter. Live reception in the Chipmunk desktop viewer remains unverified. If its session is empty, check for packets in Wireshark and inspect the group membership on the wired adapter with `netsh interface ipv4 show joins`. [Capture and viewer results](../status.md#raspberry-pi-5-ethernet-capture-on-10-december-2026)
+The Pi capture decoded offline in Chipmunk CLI 0.3.0. A separate Windows socket confirmed live multicast delivery on the wired adapter. Live reception in the Chipmunk desktop viewer remains unverified. If its session is empty, check for packets in Wireshark and inspect the group membership on the wired adapter with `netsh interface ipv4 show joins`. [Capture and viewer results](../verification/logging.md#raspberry-pi-5-ethernet-capture-on-10-december-2026)
 
 ### COVESA DLT Viewer
 
@@ -74,4 +74,4 @@ The version 2.31.1 manual describes a live UDP alternative. Add an ECU with ID `
 
 ### Follow an estimator recovery
 
-Start the capture in FullVision and look for advancing `CAM/DIAG FRAME` and `VIEW/DIAG OVERLAY` records. Identify the live estimator from the latest `READY pose_estimator` record and confirm its PID from serial. Keep capturing while you run `kill -KILL PID` once from serial. Look for advancing `VIEW/DIAG RAW`, a `VSM/DIAG RECOVERY_REQUEST FullVision` record, `POSE/DIAG READY` with a new PID, and resumed `VIEW/DIAG OVERLAY` with a new estimator epoch and the same camera epoch. Keep the Lifecycle console log alongside the capture for Launch Manager's native termination and Run Target records. [Estimator recovery procedure](../../deploy/qnx/rpi5/README.md#demonstration-status-hud) · [Recorded logging results](../status.md#raspberry-pi-5-ethernet-capture-on-10-december-2026)
+Start the capture in FullVision and look for advancing `CAM/DIAG FRAME` and `VIEW/DIAG OVERLAY` records. Identify the live estimator from the latest `READY pose_estimator` record and confirm its PID from serial. Keep capturing while you run `kill -KILL PID` once from serial. Look for advancing `VIEW/DIAG RAW`, a `VSM/DIAG RECOVERY_REQUEST FullVision` record, `POSE/DIAG READY` with a new PID, and resumed `VIEW/DIAG OVERLAY` with a new estimator epoch and the same camera epoch. Keep the Lifecycle console log alongside the capture for Launch Manager's native termination and Run Target records. [Estimator recovery procedure](../../deploy/qnx/rpi5/README.md#demonstration-status-hud) · [Recorded logging results](../verification/logging.md#raspberry-pi-5-ethernet-capture-on-10-december-2026)

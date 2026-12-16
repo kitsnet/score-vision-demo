@@ -21,7 +21,7 @@ PR validation tests GitHub's pinned prospective merge commit and publishes `qnx/
 
 Ready PRs qualify for documentation-only validation when the complete candidate diff changes only regular, non-executable `README.md`, `CONTRIBUTING.md`, or Markdown pages directly under `docs/` with letters, digits, hyphens, and underscores in their names. Both sides of a rename count. CI still runs its lightweight policy tests, and a fork still needs maintainer review and QNX dispatch. An ambiguous diff or any change to source, policy, build inputs, or workflows requires the full checks.
 
-QNX requires the PR head to contain current `main`. Update a behind branch, then let Linux and internal QNX CI run for the new head. A regenerated synthetic merge SHA with the same ordered parents and Git tree preserves the tested result. For a fork, review the new head before dispatching QNX again. If a candidate is missing because the PR has conflicts, resolve them first. If you retarget an existing PR to `main`, reopen it or push an update to trigger CI.
+QNX requires the PR head to contain current `main`. Update a behind branch, then let Linux and internal QNX CI run for the new head. [How CI verifies the candidate](docs/ci-trust-model.md#trusted-qnx-paths) explains when a regenerated merge SHA preserves the result. For a fork, review the new head before dispatching QNX again. If a candidate is missing because the PR has conflicts, resolve them first. If you retarget an existing PR to `main`, reopen it or push an update to trigger CI.
 
 ## Maintainer validation of PRs
 
@@ -46,14 +46,14 @@ For an ordinary QNX regression, select `main` and leave both fields blank, or ru
 
 Maintainers should run this check before merging changes to architecture-sensitive code, QNX toolchains, dependencies, BSP integration or AArch64-specific functionality. Ordinary PRs require the Linux checks and `qnx/validation`.
 
-Open **Actions → QNX AArch64 Build → Run workflow** and select **main**. Leave both inputs blank to build the main commit selected at dispatch. To build a PR candidate, review its full change as for a QNX fork dispatch and give the PR number and exact reviewed head SHA. Both internal and fork PRs are supported. The shared resolver pins the synthetic merge commit after verifying its parents against the current main base and the reviewed head.
+Open **Actions → QNX AArch64 Build → Run workflow** and select **main**. Leave both inputs blank to build the main commit selected at dispatch. To build a PR candidate, review its full change as for a QNX fork dispatch and give the PR number and exact reviewed head SHA. Both internal and fork PRs are supported. The workflow uses the same [candidate resolver](docs/ci-trust-model.md#trusted-qnx-paths) as x86_64 validation.
 
 ```bash
 gh workflow run qnx-aarch64.yml --ref main
 gh workflow run qnx-aarch64.yml --ref main -f pr_number=42 -f commit_sha="$REVIEWED_SHA"
 ```
 
-The **Record the build commit** step prints the exact checked-out SHA. Use that SHA when recording the Actions result. For a PR whose head or base changes, dispatch a fresh run for the new candidate. The workflow reports its build result in Actions independently of `qnx/validation`. A successful payload cross-build can report an IFS skip if the licensed BCM2712 PCI package is unavailable. Before rollout, use the local [payload build](docs/testing.md#qnx-aarch64-build-on-demand) and [Pi 5 image build](deploy/qnx/rpi5/README.md#bsp-and-sdk). [GitHub workflow dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
+The **Record the build commit** step prints the exact checked-out SHA. Use that SHA when recording the Actions result. For a PR whose head or base changes, dispatch a fresh run for the new candidate. The workflow reports its build result in Actions independently of `qnx/validation`. A successful payload cross-build can report an IFS skip if the licensed BCM2712 PCI package is unavailable. To reproduce the build, use the local [payload build](docs/testing.md#qnx-aarch64-build-on-demand) and [Pi 5 image build](deploy/qnx/rpi5/README.md#bsp-and-sdk). [GitHub workflow dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
 
 ## Credentials and trust
 
@@ -65,14 +65,16 @@ Licensed jobs require the approved repository and its matching `QNX_LICENSED_CI`
 
 ## Owner setup for branch protection
 
-In **Settings → Branches**, add a protection rule for `main` when the repository plan supports enforcement. This project’s private GitHub Free plan did not expose enforcement. Apply and verify protection as soon as the repository is public, before allowing merges. A ruleset with the equivalent requirements is also suitable.
+This repository is public and distributes source only. Strict protection on `main` and automatic QNX validation for same-repository PRs have been verified. End-to-end acceptance of an external contribution in this repository remains open. [Rollout evidence](docs/status.md#public-release-ci-rollout)
+
+In **Settings → Branches**, verify the protection rule for `main` or the equivalent ruleset.
 
 - Enable **Require a pull request before merging** with zero required approving reviews while the project has one human maintainer.
 - Enable **Require status checks to pass before merging** and **Require branches to be up to date before merging**. Select **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, **Lifecycle managed recovery**, and **qnx/validation**. Select GitHub Actions as the expected source where GitHub offers it. Use the commit status `qnx/validation` as the QNX gate and leave the AArch64 workflow optional.
 - Keep force pushes and branch deletions disallowed. Enable **Do not allow bypassing the above settings** or keep the ruleset bypass list empty.
 - Under **Settings → General → Pull Requests**, enable **Allow squash merging**.
 
-Use the exact PR head to inspect `qnx/validation`. During migration, also inspect the live synthetic merge SHA if GitHub reports a pending QNX gate while the head is green. An older status with that required name can take precedence. [GitHub required status semantics](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)
+Use the exact PR head to inspect `qnx/validation`. If the head is green but GitHub reports a pending QNX gate, also inspect the live synthetic merge SHA. An older status with that required name can take precedence. [GitHub required status semantics](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)
 
 ```bash
 head_sha=$(gh pr view 42 --json headRefOid --jq .headRefOid)
@@ -80,4 +82,4 @@ gh api "repos/{owner}/{repo}/commits/$head_sha/status" \
     --jq '.statuses[] | select(.context == "qnx/validation")'
 ```
 
-The trusted QNX workflow and documentation classifier take effect from `main`. The first rollout uses a reviewed publisher tied to the rollout PR's own successful validation while strict protection and the five existing checks stay active. [Protected rollout](docs/qnx-status-rollout.md)
+The trusted QNX workflow and documentation classifier run from `main`. The [protected rollout](docs/qnx-status-rollout.md) completed in [PR #27](https://github.com/kitsnet/score-vision-demo/pull/27).

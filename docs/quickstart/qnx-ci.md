@@ -10,7 +10,9 @@ Use the [local virtual QNX walkthrough](virtual-qnx.md) to confirm the toolchain
 
 ## Validate the candidate
 
-Open an internal draft for lightweight policy checks. Once reviewed and ready, the automatic run resolves GitHub's prospective merge SHA and verifies its parent commits. For a full validation candidate, check the KVM preflight, all five uncached QNX runtime results and both Logging build outputs. The two autonomous targets boot independently and the manually staged Lifecycle fixture remains separate. Confirm that `qnx/validation` belongs to the current merge SHA. [Hosted workload and equivalent local Bazel command](../testing.md#github-actions-qnx-ci)
+Open an internal draft for lightweight policy checks. When you mark the PR ready, the automatic run validates GitHub's prospective merge commit. Check the tested SHA in the resolver log and look for `qnx/validation` on the verified PR **head**. [How CI verifies the candidate](../ci-trust-model.md#trusted-qnx-paths)
+
+For a full validation candidate, check the KVM preflight, all five uncached QNX runtime results and both Logging build outputs. The two autonomous targets boot independently and the manually staged Lifecycle fixture remains separate. [Hosted workload and equivalent local Bazel command](../testing.md#github-actions-qnx-ci)
 
 The trusted classifier can prove a restricted set of Markdown diffs eligible for lightweight validation. Check its exact path and file-mode rules before relying on it. New commits or a new base can change the candidate. Ready fork PRs require the documented maintainer review and dispatch from `main` for the reviewed head. [Pre-merge behavior](../../CONTRIBUTING.md#pre-merge-ci) · [Maintainer dispatch and retries](../../CONTRIBUTING.md#maintainer-validation-of-prs)
 

@@ -11,10 +11,10 @@ Run commands from the repository root.
 | Autonomous QNX image and runtime integration | Hosted x86_64 KVM | Mandatory for ordinary PRs |
 | AArch64 deployment cross-build | Hosted Linux | On demand |
 | Raspberry Pi 5 IFS assembly | Hosted Linux | On demand with the licensed PCI package |
-| Raspberry Pi 5 runtime verification | Local physical hardware | Required for relevant release and hackathon submission milestones |
-| Automated physical hardware testing | Dedicated hardware runner | Deferred until after the hackathon |
+| Raspberry Pi 5 runtime verification | Local physical hardware | Required for relevant release milestones |
+| Automated physical hardware testing | Dedicated hardware runner | Deferred pending [board access and lifecycle controls](#extending-the-test-harness-to-a-physical-target) |
 
-The x86_64 QEMU deployment remains the automated runtime reference for the common S-CORE integration. The Raspberry Pi deployment will demonstrate the physical use case. Local board testing covers that use case while the board image and hardware test procedures mature, without requiring hosted CI to reach or manage a developer’s board.
+The x86_64 QEMU deployment remains the automated runtime reference for the common S-CORE integration. The [physical Pi 5 deployment](status.md#managed-raspberry-pi-5-multimedia-pipeline) has demonstrated IMX708 capture, LoLa transport, MoveNet inference and live HDMI output through QNX Screen. Keep board verification local until a dedicated runner can identify the booted image, collect diagnostics, inject authorized faults and restore the board to a known state.
 
 ## Middleware-independent unit tests
 
@@ -189,7 +189,9 @@ Matcher and manifest unit tests and the C++, Python and Starlark format tests ru
 
 Ready internal PRs automatically trigger QNX validation from the base branch. Ready fork PRs receive an awaiting-maintainer status. A maintainer can dispatch from `main` with the PR number and reviewed head SHA, including for drafts, or leave both fields blank for a regression of the selected `main` commit. A newer automatic validation build can cancel the superseded build for the same PR. SDK publication and cache maintenance keep their non-canceling queues. [Dispatch and retry instructions](../CONTRIBUTING.md#maintainer-validation-of-prs)
 
-The resolver checks the open PR, target, head and current `main` through the GitHub API. The head must contain current `main`. It matches GitHub's merge SHA to `refs/pull/<number>/merge`, verifies ordered parents and records the tree. The QNX job checks out that pinned SHA with a read-only contents token. Status jobs run without a checkout and serialize `qnx/validation` on the head SHA. Before reporting, the attempt must still own the head's pending status and GitHub must propose the same ordered parents and tree. Cancellation before reporting leaves the gate pending or missing. A different head, base or tree requires validation of the new candidate.
+The QNX job checks out GitHub's pinned prospective merge commit with a read-only contents token. Status jobs run without a checkout and publish `qnx/validation` on the verified PR head. Cancellation before reporting can leave the gate pending or missing. [Candidate verification](ci-trust-model.md#trusted-qnx-paths)
+
+Automatic validation has passed for same-repository PRs on the public repository. End-to-end validation of a reviewed external contribution remains open. [Rollout evidence](status.md#public-release-ci-rollout)
 
 The build job uses the `ci` environment. The pinned `setup-qnx-sdp` action decodes `SCORE_QNX_LICENSE` into `/opt/score_qnx/license/licenses` and provides myQNX credentials for the authenticated Download Center fallback for the Pi PCI archive. The client license requires no floating license server. The QNX runner can read the credentials and SDK, which is why the maintainer must trust the complete reviewed revision. [Credential and trust model](../CONTRIBUTING.md#credentials-and-trust)
 
@@ -214,7 +216,7 @@ Make an SDP change as a dedicated dependency/toolchain pull request. Consult the
 
 ## Raspberry Pi 5 release verification
 
-Boot the exact release or hackathon submission image on a physical Raspberry Pi 5. Use the [board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification) for the synthetic baseline, including a boot with Ethernet unplugged and separate crash and supervision scenarios over LoLa. Image assembly checks compilation, linking, configuration generation and filesystem construction. Record runtime results for the board separately from the x86_64 QEMU regression.
+Boot the exact release image on a physical Raspberry Pi 5. Use the [board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification) for the synthetic baseline, including a boot with Ethernet unplugged and separate crash and supervision scenarios over LoLa. Image assembly checks compilation, linking, configuration generation and filesystem construction. Record runtime results for the board separately from the x86_64 QEMU regression.
 
 Record the exact repository commit, SDK and BSP versions, image SHA-256, hardware configuration, executed scenarios, observed results and known limitations. Ordinary PRs use the hosted requirements in the [verification matrix](#verification-strategy).
 

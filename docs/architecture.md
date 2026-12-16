@@ -5,6 +5,7 @@ flowchart LR
     C[camera_provider] -->|Vision/Camera · VideoFrame| E[pose_estimator]
     C -->|Vision/Camera · VideoFrame| V[pose_viewer]
     E -->|Vision/Pose · PoseFrame| V
+    S[vision_state_manager] -.->|Vision/Status · VisionStatus · managed HUD only| V
 ```
 
 The viewer subscribes to the camera itself so that losing the estimator only costs it the overlay. Each executable has its own entry point and runs its own loop.
@@ -13,11 +14,11 @@ The viewer subscribes to the camera itself so that losing the estimator only cos
 | --- | --- |
 | [Camera](../apps/camera_provider/main.cpp) | Publishes synthetic, recorded or Raspberry Pi IMX708 NV12 video. Each new process picks an epoch and starts its sequence at one. Replay reads one frame at a time into owned memory and continues the sequence when the recording loops. |
 | [Estimator](../apps/pose_estimator/main.cpp) | Copies the latest valid, recent frame. After polling returns, it runs the selected backend and publishes a pose for that frame. The default dummy backend sleeps for 65 ms to simulate slow inference. |
-| [Viewer](../apps/pose_viewer/main.cpp) | Polls both services. Exact mode renders the newest frame with a matching, fresh pose or the latest raw frame when there is no match. Live mode renders new camera frames with the latest valid skeleton available. The same RGB renderer feeds atomic PPM output and, on Raspberry Pi 5, QNX Screen. |
+| [Viewer](../apps/pose_viewer/main.cpp) | Polls Camera and Pose. Exact mode renders the newest frame with a matching, fresh pose or the latest raw frame when there is no match. Live mode renders new camera frames with the latest valid skeleton available. The same RGB renderer feeds atomic PPM output and, on Raspberry Pi 5, QNX Screen. |
 
 ## Component dependencies
 
-Each executable owns its implementation in `apps/<role>/`. The Camera and Pose types in `interfaces/` have no dependencies on the rest of the project. Application code uses those contracts and the shared libraries below.
+Each executable owns its implementation in `apps/<role>/`. The Camera, Pose and Status types in `interfaces/` have no dependencies on the rest of the project. Application code uses those contracts and the shared libraries below.
 
 | Library | Responsibility |
 | --- | --- |
@@ -54,9 +55,9 @@ Bazel links the external S-CORE communication revision selected from the referen
 
 A publisher offers a typed skeleton. A subscriber polls for the service until it can create a typed proxy and subscribe to its event. Once subscribed, it keeps the proxy alive. LoLa handles the provider’s disappearance and return whether the process is started from a shell or by Launch Manager. `SUBSCRIBED` records each proxy’s initial subscription. [Upstream partial-restart design](https://github.com/eclipse-score/communication/tree/5fb9ce19b40dd745232ebbf379f766f0b9d4ed20/score/mw/com/impl/bindings/lola/dependability/partial_restart)
 
-The two services share one deployment template. The manifest generator assigns the same service IDs to all participants in a run and a distinct, stable `global.applicationID` to each role. Each manifest includes the instances its role offers or consumes, with matching authorization lists across participants. LoLa uses the application ID to track a consumer’s state, including when multiple consumers share a Unix UID. [Deployment template](../config/mw_com_config.json) · [Generator](../generate_manifests.py) · [Upstream configuration tutorial](https://github.com/eclipse-score/communication/blob/5fb9ce19b40dd745232ebbf379f766f0b9d4ed20/score/mw/com/doc/tutorial/chapter_2/README.rst)
+Camera, Pose and Status share one deployment template. The generator omits Status from standalone manifests. The manifest generator assigns the same service IDs to all participants in a run and a distinct, stable `global.applicationID` to each role. Each manifest includes the instances its role offers or consumes, with matching authorization lists across participants. LoLa uses the application ID to track a consumer’s state, including when multiple consumers share a Unix UID. [Deployment template](../config/mw_com_config.json) · [Generator](../generate_manifests.py) · [Upstream configuration tutorial](https://github.com/eclipse-score/communication/blob/5fb9ce19b40dd745232ebbf379f766f0b9d4ed20/score/mw/com/doc/tutorial/chapter_2/README.rst)
 
-The managed Linux bundle excludes Camera and Pose service IDs already present in LoLa partial-restart markers or shared-memory object names when preparing a deployment. LoLa can retain these resources after shutdown when consumers still hold the usage lock. Reusing an ID for a different provider UID can fail when LoLa sets permissions on the existing marker. [Managed preparation](../deploy/lifecycle/prepare.py)
+The managed Linux bundle excludes Camera, Pose and Status service IDs already present in LoLa partial-restart markers or shared-memory object names when preparing a deployment. LoLa can retain these resources after shutdown when consumers still hold the usage lock. Reusing an ID for a different provider UID can fail when LoLa sets permissions on the existing marker. [Managed preparation](../deploy/lifecycle/prepare.py)
 
 Application logic such as frame matching can be unit tested without starting S-CORE middleware. Multiprocess integration tests exercise LoLa allocation, discovery and reconnection through the applications’ normal entry points. [Test guide](testing.md)
 
@@ -76,16 +77,18 @@ Launch Manager owns process creation, termination and Run Target transitions. It
 
 | Application | Reports ready when |
 | --- | --- |
-| Camera provider | The synthetic or replay source is initialized and Camera is offered. |
+| Camera provider | Camera is offered and the selected source is initialized. For IMX708, the [capture worker](../apps/camera_provider/imx708.cpp) has started. Readiness does not wait for a sensor connection or the first frame. |
 | Pose estimator | Its inference backend and frame buffer are ready and Pose is offered. It can wait for Camera after reporting. |
-| Pose viewer | The RGB buffer and output path are ready and discovery has started for both services. |
-| State Manager | Its `ILmControl` subscriber is connected to Launch Manager. Initial discovery has a bounded retry. |
+| Pose viewer | The viewer has reserved RGB storage, initialized the selected outputs and polled Camera and Pose once. For Screen, the [presentation worker](../apps/pose_viewer/screen_output.cpp) has started. Neither service discovery success nor the first display post is required. |
+| State Manager | It has connected to Launch Manager and registered its Run Target activation callback. Initial discovery has a bounded retry. |
 
 **FullVision** starts all four components in parallel. **RawVision** keeps the camera, viewer and State Manager. An unexpected exit makes Lifecycle 0.11.0 activate its reserved `fallback_run_target`, which uses RawVision membership. After a successful fallback from FullVision, the State Manager consumes the activation event and requests FullVision through the public Control API. `VISION_RECOVERY_DELAY_MS` sets the delay. The Linux bundle and both managed QNX images use 3000 ms from the same configuration. Hosted QNX validation uses KVM. The State Manager makes at most four automatic requests per State Manager process. A failing estimator stays out of the degraded target after the budget runs out. A State Manager that has accepted an explicit RawVision activation keeps inference off until FullVision is requested again. [State Manager](../apps/vision_state_manager/main.cpp) · [Drive Replay reference](https://github.com/eclipse-score/reference_integration/tree/main/showcases/drive_replay)
 
 The pinned release supports a single recovery target. An estimator crash preserves both video processes, their existing subscriptions and the camera stream epoch. A camera or viewer crash starts its replacement in the fallback and preserves the other video process. RawVision membership also stops the estimator in those two cases, so FullVision starts a new estimator. If a fallback member persistently fails to activate, Launch Manager can keep trying the fallback until shutdown. The State Manager’s four-request budget applies to reactivating FullVision after a successful fallback. [Lifecycle 0.11.0 limits](https://github.com/eclipse-score/lifecycle/blob/v0.11.0/score/launch_manager/docs/product_documentation/known_limitations.rst)
 
-The optional viewer HUD consumes a read-only `Vision/Status` event from the State Manager. It carries the latest settled Run Target, recovery phase, automatic FullVision request counter and latest recovery history. Lifecycle's existing activation event distinguishes an unexpected ready-process exit from an exit following a successful Alive Supervision force-stop of that process instance. Fallbacks without either observation carry an unknown cause. The State Manager measures duration from the first settled fallback to the next settled FullVision and retains it after recovery. The HUD has no Launch Manager Control access. [Recovery activation source](../deploy/lifecycle/patches/recovery_activation_source.patch)
+After reporting ready, the State Manager tries to offer `Vision/Status` over LoLa. Recovery continues if the offer fails. The [viewer](security.md) subscribes on a [separate worker](../apps/pose_viewer/status_hud.cpp) only when managed and running with the HUD enabled. Viewer readiness and video rendering do not depend on receiving Status.
+
+The event carries the latest settled Run Target, recovery phase, automatic FullVision request counter and latest recovery history. Lifecycle's existing activation event distinguishes an unexpected ready-process exit from an exit following a successful Alive Supervision force-stop of that process instance. Fallbacks without either observation carry an unknown cause. The State Manager measures duration from the first settled fallback to the next settled FullVision and retains it after recovery. The HUD has no Launch Manager Control access. [Recovery activation source](../deploy/lifecycle/patches/recovery_activation_source.patch)
 
 Launch Manager uses the built-in **Off** target on SIGTERM, with enough time for each child’s configured shutdown window. The deployment uses the upstream `launch_manager_config` macro to compile the JSON into a FlatBuffer. Linux packages the binaries and templates in a tarball. The staged QNX Lifecycle fixture places the binaries and compiled config under `/opt/score-vision/lifecycle` and stages the per-run manifests on its writable filesystem. To use replay or MoveNet under management, change the relevant `process_arguments` and estimator environment in the deployment JSON, stage the files and runtime library, then rebuild the configuration. [Deployment package](../deploy/lifecycle/BUILD.bazel)
 

@@ -19,7 +19,15 @@
 
 PR validation tests GitHub's pinned prospective merge commit and publishes `qnx/validation` on the exact PR head. Pending means validation is running, waiting for a maintainer, or stopped before publishing a result. Success records either the QNX x86_64 build and all five KVM runtime tests or the trusted documentation-only decision. A manual regression on `main` reports its own result in Actions.
 
-Ready PRs qualify for documentation-only validation when the complete candidate diff changes only regular, non-executable `README.md`, `CONTRIBUTING.md`, or Markdown pages directly under `docs/` with letters, digits, hyphens, and underscores in their names. Both sides of a rename count. CI still runs its lightweight policy tests, and a fork still needs maintainer review and QNX dispatch. An ambiguous diff or any change to source, policy, build inputs, or workflows requires the full checks.
+The [classifier](.github/ci/documentation_only.sh) from the verified base checks the complete diff against the prospective merge commit. Ready PRs qualify for lightweight validation only when every changed file is regular, non-executable and on this list.
+
+- `README.md` and `CONTRIBUTING.md` at the repository root
+- Markdown files directly in `docs/`, `docs/quickstart/`, `docs/tutorials/`, `docs/verification/` or `docs/experiments/`. Names must start with an ASCII letter or digit and use only ASCII letters, digits, hyphens and underscores before `.md`.
+- The tutorial example `docs/tutorials/AGENTS.example.md`
+
+Both sides of a rename count. Empty, unreadable or ambiguous diffs and changes outside this list require full validation. CI still runs its lightweight policy tests, and a fork still needs maintainer review and QNX dispatch. Land classifier changes and their tests before relying on a new directory.
+
+Run `python3 .github/ci/check_links.py` locally before moving or renaming pages. It checks relative links, Markdown headings and explicit HTML anchors across the working tree, including new non-ignored pages. It skips external URLs and reports invalid encodings, symlinks and paths outside the repository as errors.
 
 QNX requires the PR head to contain current `main`. Update a behind branch, then let Linux and internal QNX CI run for the new head. [How CI verifies the candidate](docs/ci-trust-model.md#trusted-qnx-paths) explains when a regenerated merge SHA preserves the result. For a fork, review the new head before dispatching QNX again. If a candidate is missing because the PR has conflicts, resolve them first. If you retarget an existing PR to `main`, reopen it or push an update to trigger CI.
 

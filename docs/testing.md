@@ -18,6 +18,8 @@ The x86_64 QEMU deployment remains the automated runtime reference for the commo
 
 ## Middleware-independent unit tests
 
+Run the [portable Linux suite](../BUILD.bazel) to reproduce the PR checks for unit tests, Pi shell dependencies and [formatting](#formatting). Cache maintenance builds the same suite without running it. LoLa and Lifecycle integration run separately.
+
 The viewer's matcher test covers video frame validation, frame matching, freshness and epoch changes with synthetic frames and poses. It runs without middleware, Launch Manager, QEMU or model files.
 
 The live presentation test advances the camera independently of irregular pose arrivals. It checks reuse of an older skeleton, zero-person results, expiry by source capture time, incompatible or out-of-order results, camera loss, and camera and estimator restarts.
@@ -27,9 +29,7 @@ The manifest test checks the actual build-time JSON outputs, service and applica
 The Pi shell dependency test compares every repository script in the review with its recorded SHA-256 digest, including both policy activators. After a script changes, review its commands, builtins and sourced files before updating [the review](../deploy/qnx/rpi5/shell-dependencies.json). The licensed image build also checks the packed bytes, generated files and SDK inputs.
 
 ```sh
-bazel test --lockfile_mode=error //apps/pose_viewer:matcher_test //apps/pose_viewer:live_presentation_test \
-  //apps/pose_viewer:screen_pixels_test //apps/pose_viewer:hud_model_test \
-  //libs/image:nv12_downscale_test //deploy/lifecycle:manifest_test //deploy/qnx/rpi5:shell_dependencies_test
+bazel test --lockfile_mode=error --test_output=errors //:linux_portable_tests
 ```
 
 ## Standalone LoLa recovery

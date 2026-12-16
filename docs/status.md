@@ -26,6 +26,7 @@ The public repository enforces four Linux checks and `qnx/validation`. Automatic
 
 ## Open work
 
+- Investigate why Launch Manager [restarted the camera and State Manager](verification/qnx-x86_64.md#staged-initialization-failure-on-kvm) during one staged estimator initialization failure on KVM. The isolated retry and the full remote logging run passed.
 - Complete the [synthetic board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification) for the release image, including SSH, effective authorization, crash recovery, Alive Supervision and shutdown.
 - Verify the [external contribution path](ci-trust-model.md#trusted-qnx-paths) end to end in this repository, including maintainer review, dispatch and merge enforcement.
 - Measure detection quality using labelled footage from the intended camera position. The [paired replay](verification/inference.md#pi-5-movenet-configuration-sweep) used a small unlabelled sample.

@@ -57,6 +57,18 @@ class DocumentationOnlyTest(unittest.TestCase):
         self.write("docs/tutorials/intro.md", "New page")
         self.assertFalse(self.docs_only(base="a" * 40))
 
+    def test_requires_full_revision_ids(self):
+        self.write("docs/tutorials/intro.md", "New page")
+        self.assertFalse(self.docs_only(base=self.base[:12]))
+
+    def test_unusual_filenames_require_validation(self):
+        for name in ("two words", "a\tb", "a\nb", "a\\b", "é", "a\udcff", "a%2fb", "a*", "a[1]", "$(echo x)", "-a"):
+            with self.subTest(name=name):
+                path = f"docs/tutorials/{name}.md"
+                self.write(path, "Unexpected")
+                self.assertFalse(self.docs_only())
+                (self.root / path).unlink()
+
     def test_incomplete_diff_after_allowed_record_requires_validation(self):
         script = Path(__file__).with_name("documentation_only.sh")
         command = r"""

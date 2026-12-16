@@ -27,7 +27,7 @@ The [classifier](.github/ci/documentation_only.sh) from the verified base checks
 
 Both sides of a rename count. Empty, unreadable or ambiguous diffs and changes outside this list require full validation. CI still runs its lightweight policy tests, and a fork still needs maintainer review and QNX dispatch. Land classifier changes and their tests before relying on a new directory.
 
-Run `python3 .github/ci/check_links.py` locally before moving or renaming pages. It checks relative links, Markdown headings and explicit HTML anchors across the working tree, including new non-ignored pages. It skips external URLs.
+Run `python3 .github/ci/check_links.py` locally before moving or renaming pages. It checks relative links, Markdown headings and explicit HTML anchors across the working tree, including new non-ignored pages. It skips external URLs and reports invalid encodings, symlinks and paths outside the repository as errors.
 
 QNX requires the PR head to contain current `main`. Update a behind branch, then let Linux and internal QNX CI run for the new head. [How CI verifies the candidate](docs/ci-trust-model.md#trusted-qnx-paths) explains when a regenerated merge SHA preserves the result. For a fork, review the new head before dispatching QNX again. If a candidate is missing because the PR has conflicts, resolve them first. If you retarget an existing PR to `main`, reopen it or push an update to trigger CI.
 

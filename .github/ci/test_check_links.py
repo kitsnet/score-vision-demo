@@ -50,3 +50,39 @@ class LocalLinksTest(unittest.TestCase):
             self.errors("[Web](https://example.org/) `[Inline](missing)`\n```md\n[Example](missing)\n```\n"),
             [],
         )
+
+    def test_bad_links_are_reported_without_interrupting_the_scan(self):
+        targets = [
+            "bad%00.md",
+            "%2e%2e/outside",
+            "%2FREADME.md",
+            "docs%5Cguide.md",
+            "docs/guide.md#%FF",
+            "docs/guide.md#%zz",
+            "missing/../README.md",
+            "README.md/",
+            "x" * 300,
+            "bad\x1b[31m.md",
+            "last-missing.md",
+        ]
+        errors = self.errors("\n".join(f"[Bad]({target})" for target in targets))
+        self.assertEqual(len(errors), len(targets))
+        self.assertNotIn("\x1b", "".join(errors))
+        self.assertIn("last-missing.md", errors[-1])
+
+    def test_symlink_loops_and_linked_directories(self):
+        (self.root / "loop").symlink_to("loop")
+        (self.root / "alias").symlink_to("docs")
+        self.assertEqual(len(self.errors("[Loop](loop) [Alias](alias/guide.md)")), 2)
+        errors = list(check(self.root, [self.root / "alias/guide.md"]))
+        self.assertIn("Cannot safely read", errors[0])
+
+    def test_invalid_page_encoding_and_filename(self):
+        self.index.write_bytes(b"\xff")
+        errors = list(check(self.root, [self.index, self.root / "bad\udcff.md"]))
+        self.assertEqual(len(errors), 2)
+        self.assertTrue(all(error.isascii() for error in errors))
+
+    def test_valid_encoded_and_parenthesized_paths(self):
+        (self.root / "notes (1).txt").touch()
+        self.assertEqual(self.errors("[Notes](notes%20(1).txt) [Anchor](docs/guide.md?x=1#%6Cegacy)"), [])

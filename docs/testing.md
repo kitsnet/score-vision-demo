@@ -24,6 +24,8 @@ The viewer's matcher test covers video frame validation, frame matching, freshne
 
 The live presentation test advances the camera independently of irregular pose arrivals. It checks reuse of an older skeleton, zero-person results, expiry by source capture time, incompatible or out-of-order results, camera loss, and camera and estimator restarts.
 
+The [parser test](../tests/parser_test.py) checks complete console lines, DIAG filtering, frame identities and DLT datagrams without starting any processes or opening sockets.
+
 The manifest test checks the actual build-time JSON outputs, service and application IDs, and the randomized mode used by independent test runs.
 
 The Pi shell dependency test compares every repository script in the review with its recorded SHA-256 digest, including both policy activators. After a script changes, review its commands, builtins and sourced files before updating [the review](../deploy/qnx/rpi5/shell-dependencies.json). The licensed image build also checks the packed bytes, generated files and SDK inputs.

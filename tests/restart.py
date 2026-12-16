@@ -5,65 +5,21 @@
 """Shared three-process restart scenario and direct Linux runner."""
 
 import argparse
-import os
 from pathlib import Path
-import re
 import signal
 import subprocess
 import sys
 import tempfile
 import time
-from typing import NamedTuple
 
 # Direct script launches start with tests/ on the import path. ITF imports this module.
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from generate_manifests import APPLICATION_IDS, SERVICE_TEMPLATE, role_manifests
-
-LOG_APP_IDS = {
-    "camera_provider": "CAM",
-    "pose_estimator": "POSE",
-    "pose_viewer": "VIEW",
-    "vision_state_manager": "VSM",
-}
-DIAGNOSTIC = re.compile(r"\b(CAM|POSE|VIEW|VSM)\s+DIAG\s+log\s+\w+\s+verbose\s+\d+\s+(.*)")
-
-
-def diagnostic(line):
-    """Extract the App ID and payload from a Baselibs console record."""
-    match = DIAGNOSTIC.search(line)
-    return (match[1], match[2].strip()) if match else (None, "")
-
-
-PPM_HEADER = b"P6\n640 480\n255\n"
-
-
-class FrameRecord(NamedTuple):
-    camera_epoch: int
-    sequence: int
-    estimator_epoch: int
-
-
-class LocalTarget:
-    uid = os.geteuid()
-
-    @staticmethod
-    def start(argv, log, *, env=None):
-        with log.open("w") as output:
-            return subprocess.Popen(argv, stdout=output, stderr=subprocess.STDOUT, env={**os.environ, **(env or {})})
-
-    @staticmethod
-    def write(path, content):
-        path.write_text(content)
-
-    @staticmethod
-    def read(path, size=-1):
-        try:
-            with path.open("rb") as stream:
-                return stream.read(size)
-        except FileNotFoundError:
-            return None
+from tests.support.diagnostics import complete_lines, diagnostic
+from tests.support.frames import FrameRecord, PPM_HEADER
+from tests.support.local_target import LocalTarget
 
 
 class RestartScenario:
@@ -93,11 +49,7 @@ class RestartScenario:
         self.processes[role] = self.target.start(argv, log, env={"MW_LOG_CONFIG_FILE": str(self.logging_path(role))})
 
     def lines(self, log):
-        content = self.target.read(log)
-        if not content:
-            return []
-        # A writer may still be finishing the last line.
-        return content.rpartition(b"\n")[0].decode(errors="replace").splitlines()
+        return complete_lines(self.target.read(log))
 
     def records(self, log, kind):
         for line in self.lines(log):

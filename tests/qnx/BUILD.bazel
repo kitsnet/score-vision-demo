@@ -145,7 +145,7 @@ py_itf_test(
     plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
     tags = _QNX_TEST_TAGS,
     target_compatible_with = _QNX_X86_64,
-    deps = _LIFECYCLE_DEPS,
+    deps = _LIFECYCLE_DEPS + ["//:manifests"],
 )
 
 # Boot a fresh guest for the initialization-failure case.
@@ -162,7 +162,7 @@ py_itf_test(
     plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
     tags = _QNX_TEST_TAGS,
     target_compatible_with = _QNX_X86_64,
-    deps = _LIFECYCLE_DEPS,
+    deps = _LIFECYCLE_DEPS + ["//:manifests"],
 )
 
 cc_binary(
@@ -213,7 +213,7 @@ cc_binary(
         plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
         tags = _QNX_TEST_TAGS,
         target_compatible_with = _QNX_X86_64,
-        deps = _LIFECYCLE_DEPS,
+        deps = _LIFECYCLE_DEPS + ["//tests:dlt"],
     )
     for name in [
         "deployment",

@@ -3,6 +3,32 @@
 
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 
+py_library(
+    name = "diagnostics",
+    srcs = [
+        "__init__.py",
+        "support/__init__.py",
+        "support/diagnostics.py",
+    ],
+)
+
+py_library(
+    name = "frames",
+    srcs = ["support/frames.py"],
+)
+
+py_library(
+    name = "local_target",
+    srcs = ["support/local_target.py"],
+)
+
+py_library(
+    name = "dlt",
+    srcs = ["dlt.py"],
+    visibility = ["//tests/qnx:__pkg__"],
+    deps = [":diagnostics"],
+)
+
 py_test(
     name = "native_restart",
     size = "medium",
@@ -21,31 +47,51 @@ py_test(
         "no-sandbox",
     ],
     target_compatible_with = ["@platforms//os:linux"],
-    deps = ["//:manifests"],
+    deps = [
+        ":diagnostics",
+        ":frames",
+        ":local_target",
+        "//:manifests",
+    ],
 )
 
 py_library(
     name = "restart_scenario",
-    srcs = [
-        "__init__.py",
-        "restart.py",
-    ],
+    srcs = ["restart.py"],
     visibility = [
         "//tests/linux:__pkg__",
         "//tests/qnx:__pkg__",
     ],
-    deps = ["//:manifests"],
+    deps = [
+        ":diagnostics",
+        ":frames",
+        ":local_target",
+        "//:manifests",
+    ],
 )
 
 py_library(
     name = "lifecycle_scenario",
-    srcs = [
-        "dlt.py",
-        "lifecycle.py",
-    ],
+    srcs = ["lifecycle.py"],
     visibility = [
         "//tests/linux:__pkg__",
         "//tests/qnx:__pkg__",
     ],
-    deps = [":restart_scenario"],
+    deps = [
+        ":diagnostics",
+        ":dlt",
+        ":frames",
+        ":local_target",
+    ],
+)
+
+py_test(
+    name = "parser_test",
+    size = "small",
+    srcs = ["parser_test.py"],
+    deps = [
+        ":diagnostics",
+        ":dlt",
+        ":frames",
+    ],
 )

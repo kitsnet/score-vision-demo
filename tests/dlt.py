@@ -6,7 +6,7 @@
 import socket
 import struct
 
-from tests.restart import LOG_APP_IDS
+from tests.support.diagnostics import LOG_APP_IDS
 
 
 def arguments(payload, byte_order, count):

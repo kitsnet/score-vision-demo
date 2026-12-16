@@ -82,4 +82,4 @@ gh api "repos/{owner}/{repo}/commits/$head_sha/status" \
     --jq '.statuses[] | select(.context == "qnx/validation")'
 ```
 
-The trusted QNX workflow and documentation classifier run from `main`. The [protected rollout](docs/qnx-status-rollout.md) completed in [PR #27](https://github.com/kitsnet/score-vision-demo/pull/27).
+The trusted QNX workflow and documentation classifier run from `main`. [QNX status publication history](docs/status.md#qnx-status-publication)

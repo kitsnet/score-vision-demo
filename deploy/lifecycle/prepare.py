@@ -1,7 +1,7 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Generate the role and control manifests for one lifecycle deployment."""
+"""Provision a managed Linux deployment and install its role manifests."""
 
 import argparse
 import grp
@@ -10,12 +10,9 @@ import os
 import pwd
 from pathlib import Path
 import re
-import secrets
 
-from generate_manifests import DEPLOYMENT_VISION_IDS, authorize, role_manifests
+from deploy.lifecycle.manifests import lifecycle_manifests
 
-DEPLOYMENT_CONTROL_ID = 50003
-IDENTITIES = Path(__file__).with_name("identities.json")
 LOLA_RESOURCE = re.compile(r"(?:existence|usage|lola-ctl|lola-data|lola-methods)-([0-9]{16})-")
 
 
@@ -29,44 +26,6 @@ def linux_lola_service_ids(partial_restart=Path("/tmp/mw_com_lola/partial_restar
     }
 
 
-def lifecycle_manifests(vision_template, control_template, identities, *, deterministic=False, occupied_service_ids=()):
-    """Use one service ID per service and a fixed application ID per participant."""
-    if deterministic and set(occupied_service_ids).intersection(
-        (*DEPLOYMENT_VISION_IDS.values(), DEPLOYMENT_CONTROL_ID)
-    ):
-        raise ValueError("fixed service IDs are already in use on this target")
-    uids = {role: credentials["uid"] for role, credentials in identities.items()}
-    service_ids = DEPLOYMENT_VISION_IDS if deterministic else None
-    vision_roles = dict(
-        role_manifests(
-            vision_template,
-            service_ids=service_ids,
-            role_uids=uids,
-            occupied_service_ids=occupied_service_ids,
-            managed=True,
-        )
-    )
-    state_manager = json.loads(vision_roles.pop("vision_state_manager"))
-    yield from vision_roles.items()
-    deployment = json.loads(control_template.read_text())
-    control_id = DEPLOYMENT_CONTROL_ID if deterministic else 51000 + secrets.randbelow(8000)
-    deployment["serviceTypes"][0]["bindings"][0]["serviceId"] = control_id
-    provider, consumer = deployment.pop("serviceInstances")
-    for instance in (provider, consumer):
-        authorize(instance["instances"][0], 0, (uids["vision_state_manager"], uids["vision_control"]))
-    provider["instances"][0]["events"][0]["maxSubscribers"] = 2
-    for role, application_id, instance in (
-        ("mw_com_config", 11004, provider),
-        ("vision_control", 11006, consumer),
-    ):
-        deployment["serviceInstances"] = [instance]
-        deployment["global"] = {"asil-level": "QM", "applicationID": application_id}
-        yield role, json.dumps(deployment, indent=2) + "\n"
-    state_manager["serviceTypes"].extend(deployment["serviceTypes"])
-    state_manager["serviceInstances"].append(consumer)
-    yield "vision_state_manager", json.dumps(state_manager, indent=2) + "\n"
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path, default=Path(__file__).parent)
@@ -77,7 +36,7 @@ def main():
     if os.geteuid() != 0:
         parser.error("run as root to provision the managed bundle")
     directory = args.directory
-    identities = json.loads((directory / IDENTITIES.name).read_text())
+    identities = json.loads((directory / "identities.json").read_text())
     for role, identity in identities.items():
         for number, lookup in ((identity["uid"], pwd.getpwuid), (identity["gid"], grp.getgrgid)):
             try:
@@ -85,14 +44,14 @@ def main():
             except KeyError:
                 continue
             parser.error(f"{role}: deployment ID {number} is already assigned on this host")
-    filenames = lifecycle_manifests(
+    manifests = lifecycle_manifests(
         directory / "templates/vision.json",
         directory / "templates/lifecycle_control.json",
         identities,
         deterministic=args.isolated_target,
         occupied_service_ids=linux_lola_service_ids(),
     )
-    files = [(directory / "etc" / (role + ".json"), content) for role, content in filenames]
+    files = [(directory / "etc" / (role + ".json"), content) for role, content in manifests]
     render = directory / "render"
     if render.exists() or any(path.exists() for path, _ in files):
         parser.error("this deployment has already been prepared")
@@ -104,7 +63,7 @@ def main():
             if path.is_file():
                 os.chown(path, 0, 0)
                 path.chmod(mode)
-    identity_file = directory / IDENTITIES.name
+    identity_file = directory / "identities.json"
     os.chown(identity_file, 0, 0)
     identity_file.chmod(0o444)
     render.mkdir(mode=0o700)

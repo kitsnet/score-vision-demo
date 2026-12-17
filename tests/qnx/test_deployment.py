@@ -16,7 +16,6 @@ import time
 import pytest
 from score.itf.plugins.qemu.qemu_target import qemu_target
 
-from deploy.lifecycle.prepare import IDENTITIES
 from tests.dlt import diagnostic_records
 from tests.qnx.authorization import Authorization
 from tests.lifecycle import (
@@ -96,7 +95,8 @@ def autonomous_scenario(deployment_target, boot_console):
         assert policy_activated < manager_started < ssh_started, boot
         guest.verify_security_type(pid, "vision_launch_manager_t")
 
-        identities = json.loads(IDENTITIES.read_text())
+        runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
+        identities = json.loads((runfiles / "deploy/lifecycle/identities.json").read_text())
         scenario = LifecycleScenario(guest, RUNTIME, "QNX 8 x86_64 autonomous LoLa with secpol", identities)
         scenario.manager = BootProcess(guest, pid, RUNTIME / "launch_manager.exit")
         yield scenario, guest, identities, pid, boot_started

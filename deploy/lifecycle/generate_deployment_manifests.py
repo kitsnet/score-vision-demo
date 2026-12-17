@@ -7,7 +7,7 @@ import argparse
 import json
 from pathlib import Path
 
-from deploy.lifecycle.prepare import lifecycle_manifests
+from deploy.lifecycle.manifests import lifecycle_manifests
 
 
 def main():

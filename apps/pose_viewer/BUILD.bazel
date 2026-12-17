@@ -78,6 +78,34 @@ cc_test(
     ],
 )
 
+cc_library(
+    name = "viewer_settings",
+    hdrs = ["viewer_settings.h"],
+    deps = [":live_presentation"],
+)
+
+cc_library(
+    name = "presentation",
+    hdrs = ["presentation.h"],
+    deps = [
+        ":live_presentation",
+        ":matcher",
+        "//interfaces",
+        "//libs/application:frame_time",
+    ],
+)
+
+cc_test(
+    name = "viewer_test",
+    size = "small",
+    srcs = ["viewer_test.cpp"],
+    deps = [
+        ":presentation",
+        ":viewer_settings",
+        "//interfaces",
+    ],
+)
+
 _SRCS = [
     "main.cpp",
     "ppm_output.h",
@@ -88,8 +116,8 @@ _SRCS = [
 
 _DEPS = [
     ":hud_model",
-    ":live_presentation",
-    ":matcher",
+    ":presentation",
+    ":viewer_settings",
     "//interfaces",
     "//libs/application",
     "//libs/application:frame_time",

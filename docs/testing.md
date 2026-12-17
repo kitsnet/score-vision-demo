@@ -22,6 +22,8 @@ Run the [portable Linux suite](../BUILD.bazel) to reproduce the PR checks for un
 
 The [State Manager policy test](../apps/vision_state_manager/recovery_policy_test.cpp) supplies activations, target reads, request outcomes and timestamps directly. It checks operator changes during the delay, retry timing, the process-wide request limit and the cause and duration retained across repeated fallbacks.
 
+The [viewer test](../apps/pose_viewer/viewer_test.cpp) checks PPM and Screen defaults, overrides and invalid settings. It supplies timestamps and reuses source buffers to check sample ownership, redraws, camera loss and recovery in both modes. Exact mode can redraw the same frame when a pose arrives or expires. Live mode waits for the next camera frame.
+
 The viewer's matcher test covers video frame validation, frame matching, freshness and epoch changes with synthetic frames and poses. It runs without middleware, Launch Manager, QEMU or model files.
 
 The live presentation test advances the camera independently of irregular pose arrivals. It checks reuse of an older skeleton, zero-person results, expiry by source capture time, incompatible or out-of-order results, camera loss, and camera and estimator restarts.

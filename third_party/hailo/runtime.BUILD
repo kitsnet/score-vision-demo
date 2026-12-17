@@ -91,6 +91,7 @@ cc_library(
     srcs = [":libhailort.so"],
     hdrs = glob(["hailort/libhailort/include/hailo/*.h"]),
     includes = ["hailort/libhailort/include"],
+    visibility = ["@//deploy/qnx/rpi5:__pkg__"],
 )
 
 # Link the port's own consumer. Its example HEF is not part of this build.

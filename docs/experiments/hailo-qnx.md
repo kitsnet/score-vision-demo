@@ -1,6 +1,6 @@
-# Hailo-8L build experiment on QNX
+# Hailo-8 family on QNX
 
-The manual `//third_party/hailo:qnx_build` target prepares the inputs for a Raspberry Pi 5 hardware experiment. It leaves the Pi images on BCM2712 PCI 3.0 and the estimator on MoveNet. It produces no boot image and runs no inference.
+The manual `//third_party/hailo:qnx_build` target prepares the inputs for a Raspberry Pi 5 hardware experiment. The standard Pi images stay on BCM2712 PCI 3.0 and the estimator stays on MoveNet. It produces no boot image and runs no inference.
 
 ## Reproduce the build
 
@@ -29,15 +29,50 @@ The runtime output is named `libhailort.so`. Its ELF soname and the example’s 
 
 HailoRT 4.14 [requires HEF header version 0](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/src/hef/hef.cpp#L367). The first eight bytes of the [v2.19.0 YOLOv8s-pose HEF](https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v2.19.0/hailo8l/yolov8s_pose.hef) are `01 48 45 46 00 00 00 02`. The last four bytes encode version 2 in network byte order. That file fails the version check.
 
-Two older YOLOv8s-pose files passed a static inspection. Both have version 0, the declared payload length and MD5, and [architecture 3 (Hailo-8L)](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/hef.proto#L80). Their required extension IDs 0, 3, 4, 12 and 26 appear in the [runtime's supported list](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/src/hef/hef_internal.hpp). The build downloads neither model.
+Two older YOLOv8s-pose files passed a static inspection. Both have version 0, the declared payload length and MD5, and [architecture 3 (Hailo-8L)](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/hef.proto#L80). Their required extension IDs 0, 3, 4, 12 and 26 appear in the [runtime's supported list](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/src/hef/hef_internal.hpp). Only the diagnostic image downloads the v2.11.0 model.
 
 | Model Zoo HEF | Compiler SDK | File SHA-256 |
 | --- | --- | --- |
 | [v2.10.0](https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v2.10.0/hailo8l/yolov8s_pose.hef) | 3.26.0 | `93dd32a1925aeb6a298ccdd966299c78f99a9a05851df1eb3a0d9b6245619ec3` |
 | [v2.11.0](https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v2.11.0/hailo8l/yolov8s_pose.hef) | 3.27.0 | `822b23156945120a14dd8f21ddc89cb0f01ef869d619d3a88ee706cdf1c13f6b` |
 
-## What remains on the Pi
+## Physical probe
 
-The [driver](https://github.com/qnx/hailo8-qnx-pcie-driver/blob/bab8c63a8cc1da58b23b4f166825ce56812d4692/src/fw/nnc.c#L163) looks for PCI ID `1e60:2864`. The [runtime](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/src/device_common/device_internal.cpp#L715) checks for an 8L HEF on an 8L device. Neither establishes that the installed accelerator works with the port.
+Build the separate firmware image with the same SDK and package cache as above.
 
-Use a separate [diagnostic image](../security.md#policy-development-for-hardware-and-services) to verify RP1 and accelerator enumeration together, firmware loading, device identity and loading and running one of the candidate HEFs. Inspect its actual tensor layout before reusing the [pose detector comparison](pose-detectors.md#alternative-pose-detectors). Record policy and restart behavior before considering an estimator change.
+```bash
+bazel build --config=qnx-aarch64 --lockfile_mode=error --define=vision_viewer_hud=1 \
+  --distdir="$distdir" --distdir="$HOME/.qnx/swupdate/cache/binary" \
+  //deploy/qnx/rpi5:hailo_policy_collection_image
+```
+
+Keep the known-good image and a copy of the original boot configuration. Copy `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-hailo-policy-collection.bin` to the boot partition, verify its digest and select it with the Pi 5 `kernel=` line in [config.txt](../../deploy/qnx/rpi5/hailo-config.txt). Preserve the board's camera and HAT settings. This image uses a mutable [collection policy](../security.md#policy-development-for-hardware-and-services). The collector starts with the reviewed policy, retaining Screen and Sensor channel labels. Only the PCI server, Hailo driver and probe have [selective exceptions](../../deploy/qnx/rpi5/hailo-collection.build). The Hailo processes start manually from the serial shell.
+
+```sh
+pci-tool -v
+pe=/opt/score-vision/lifecycle/bin/policy_exec
+LD_PRELOAD=/lib/dll/secpol-preload.so "$pe" rpi5_hailo_driver_t /sbin/hailo8-qnx-pcie-driver &
+hpid=$!
+waitfor /dev/hailo 10
+slog2info | grep -i hailo | tail -18
+HAILORT_LOGGER_PATH=NONE LD_PRELOAD=/lib/dll/secpol-preload.so "$pe" rpi5_hailo_probe_t /bin/hailo_probe
+echo "probe status=$?"
+```
+
+Check for both RP1 and the accelerator before starting the driver. Require the firmware load or already-loaded message, a live driver and a successful probe exit. The probe prints device identity, virtual stream shapes, formats and quantization, runs one zero-filled frame and releases the network and device. `HAILORT_LOGGER_PATH=NONE` prevents attempts to write log files on the read-only IFS. Repeat the probe, then stop the idle driver with `kill -TERM "$hpid"`. Check that the PID and endpoint disappear before repeating the driver and probe steps. Capture `/dev/secpolgenerate/policy` and `/dev/secpolgenerate/errors` after shutdown. Follow the [multimedia shutdown sequence](../../deploy/qnx/rpi5/README.md#multimedia-shutdown-and-reboot) and restore the original boot configuration for normal use.
+
+## Observations
+
+On the first cold boot, QNX enumerated RP1 at bus 1 (`1de4:0001`) and the [accelerator](https://github.com/qnx/hailo8-qnx-pcie-driver/blob/bab8c63a8cc1da58b23b4f166825ce56812d4692/src/fw/nnc.c#L163) at bus 3 (`1e60:2864`). The driver enabled MSI on IRQ 287 and loaded firmware 4.14.0. The first probe required an 8L identity and stopped before inference. A revised probe transferred to RAM over serial succeeded twice, then once more after terminating and restarting the idle resource manager.
+
+HailoRT returned `0000:03:00.0`, architecture 1, board name `Hailo-8` and empty part and product strings. It warned that the 8L network underuses Hailo-8. The [runtime accepts 8L networks on either variant](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/src/device_common/device_internal.cpp#L714). Successful execution alone cannot identify the SKU. The [driver disables notification waits](https://github.com/qnx/hailo8-qnx-pcie-driver/blob/bab8c63a8cc1da58b23b4f166825ce56812d4692/src/fw/nnc.c#L767) for these HATs. Its disabled-wait log coincided with HailoRT reporting `HAILO_DRIVER_FAIL(36)` on the notification reader. Inference still completed.
+
+The HEF has a 640 × 640 × 3 uint8 input and nine outputs. Each grid has three tensors with separate quantization parameters.
+
+| Grid | Box distribution, 64 uint8 channels | Score, 1 uint8 channel | Keypoints, 51 uint16 channels |
+| --- | --- | --- | --- |
+| 80 × 80 | conv43 | conv44 | conv45 |
+| 40 × 40 | conv57 | conv58 | conv59 |
+| 20 × 20 | conv70 | conv71 | conv72 |
+
+The first image reused the multimedia collector's relabeled channels while keeping multimedia services restricted. Sensor initialization could not connect to Screen and camera startup returned error 2. The revised image uses the reviewed channel labels. The probe mapped dynamically allocated physical RAM during inference. Avoid copying observed addresses into a permanent policy. Resolve the DMA access model before granting any managed process accelerator access. Pose decoding, accuracy, timing and enforced operation remain separate checks.

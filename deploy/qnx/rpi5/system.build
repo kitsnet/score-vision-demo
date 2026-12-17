@@ -61,7 +61,6 @@ openssl-3     tags=*
 /lib/dll/mods-fdt.so=mods-fdt.so
 /lib/dll/mods-phy.so=mods-phy.so
 /lib/dll/mods-phy_fdt.so=mods-phy_fdt.so
-[type=link] /lib/dll/pci/pci_hw-bcm2712-rpi5.so=pci_hw-bcm2712-rpi5.so.3.0
 /lib/libpci.so.3.0=libpci.so.3.0
 /usr/lib/librpc.so.2=librpc.so.2
 /lib/dll/pci/pci_debug2.so=pci/pci_debug2.so

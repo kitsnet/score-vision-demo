@@ -146,4 +146,4 @@ inference = use_extension("//third_party/tflite:dependencies.bzl", "inference", 
 use_repo(inference, "movenet_license", "movenet_multipose", "tflite_abseil", "tflite_cpu")
 
 hailo = use_extension("//third_party/hailo:dependencies.bzl", "hailo", dev_dependency = True)
-use_repo(hailo, "hailo_driver", "hailo_firmware", "hailo_pci", "hailo_runtime")
+use_repo(hailo, "hailo_driver", "hailo_firmware", "hailo_model", "hailo_pci", "hailo_runtime")

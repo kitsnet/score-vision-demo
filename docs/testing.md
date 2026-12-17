@@ -20,6 +20,8 @@ The x86_64 QEMU deployment remains the automated runtime reference for the commo
 
 Run the [portable Linux suite](../BUILD.bazel) to reproduce the PR checks for unit tests, Pi shell dependencies and [formatting](#formatting). Cache maintenance builds the same suite without running it. LoLa and Lifecycle integration run separately.
 
+The [State Manager policy test](../apps/vision_state_manager/recovery_policy_test.cpp) supplies activations, target reads, request outcomes and timestamps directly. It checks operator changes during the delay, retry timing, the process-wide request limit and the cause and duration retained across repeated fallbacks.
+
 The viewer's matcher test covers video frame validation, frame matching, freshness and epoch changes with synthetic frames and poses. It runs without middleware, Launch Manager, QEMU or model files.
 
 The live presentation test advances the camera independently of irregular pose arrivals. It checks reuse of an older skeleton, zero-person results, expiry by source capture time, incompatible or out-of-order results, camera loss, and camera and estimator restarts.
@@ -62,7 +64,7 @@ Pass `--log-dir` to collect complete Launch Manager and application console logs
 For ITF, use either a local Docker daemon or the QNX setup below. The QNX lifecycle test uses a separate guest image target and stages its own manifests for each run.
 
 ```sh
-bazel test --lockfile_mode=error --config=itf-linux --test_output=all //tests/linux:lifecycle
+bazel test --lockfile_mode=error --config=itf-linux --define=vision_viewer_hud=1 --test_output=all //tests/linux:lifecycle
 bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --local_test_jobs=1 \
   //tests/qnx:lifecycle //tests/qnx:lifecycle_init_failure
 ```

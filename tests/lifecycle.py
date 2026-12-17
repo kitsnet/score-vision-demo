@@ -302,13 +302,16 @@ class LifecycleScenario:
             if self.verify_hud:
                 reason = "UNEXPECTED PROCESS EXIT" if fault == "SIGKILL" else "ALIVE SUPERVISION FAILURE"
 
+                requests = sum("RECOVERY_REQUEST FullVision" in line for line in self.lines)
+                assert 1 <= requests <= 4
+
                 def records():
                     return [line for line in self.lines[after:] if " HUD_STATUS " in line]
 
                 self.wait(
                     lambda: any(
                         re.search(
-                            rf" FULLVISION ESTIMATOR: .* LAST: {reason} [0-9]+\.[0-9]+ S   RECOVERY REQUESTS [1-4] ",
+                            rf" FULLVISION ESTIMATOR: .* LAST: {reason} [0-9]+\.[0-9]+ S   RECOVERY REQUESTS {requests} ",
                             line,
                         )
                         for line in records()

@@ -1,13 +1,31 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+
+cc_library(
+    name = "recovery_policy",
+    srcs = ["recovery_policy.cpp"],
+    hdrs = ["recovery_policy.h"],
+    deps = ["//interfaces"],
+)
+
+cc_test(
+    name = "recovery_policy_test",
+    size = "small",
+    srcs = ["recovery_policy_test.cpp"],
+    deps = [
+        ":recovery_policy",
+        "//interfaces",
+    ],
+)
 
 cc_binary(
     name = "vision_state_manager",
     srcs = ["main.cpp"],
     visibility = ["//deploy/lifecycle:__pkg__"],
     deps = [
+        ":recovery_policy",
         "//interfaces",
         "//libs/application",
         "//libs/application:frame_time",

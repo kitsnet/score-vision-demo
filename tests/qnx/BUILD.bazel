@@ -116,13 +116,13 @@ _LIFECYCLE_ARGS = [
 _LIFECYCLE_DATA = [
     ":lifecycle_image",
     "//deploy/lifecycle:control_manifest_template",
+    "//deploy/lifecycle:identities.json",
     "//deploy/lifecycle:platform_config",
     _ENVIRONMENT + ":qemu_config",
 ]
 
 _LIFECYCLE_DEPS = [
     ":qnx_test_support",
-    "//deploy/lifecycle:prepare",
     "//tests:lifecycle_scenario",
 ]
 
@@ -145,7 +145,10 @@ py_itf_test(
     plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
     tags = _QNX_TEST_TAGS,
     target_compatible_with = _QNX_X86_64,
-    deps = _LIFECYCLE_DEPS + ["//:manifests"],
+    deps = _LIFECYCLE_DEPS + [
+        "//:manifests",
+        "//deploy/lifecycle:manifests",
+    ],
 )
 
 # Boot a fresh guest for the initialization-failure case.
@@ -162,7 +165,10 @@ py_itf_test(
     plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
     tags = _QNX_TEST_TAGS,
     target_compatible_with = _QNX_X86_64,
-    deps = _LIFECYCLE_DEPS + ["//:manifests"],
+    deps = _LIFECYCLE_DEPS + [
+        "//:manifests",
+        "//deploy/lifecycle:manifests",
+    ],
 )
 
 cc_binary(
@@ -207,6 +213,7 @@ cc_binary(
         data = [
             ":authorization_probe",
             ":multicast_capture",
+            "//deploy/lifecycle:identities.json",
             "//deploy/qnx:image",
             _ENVIRONMENT + ":qemu_config",
         ],

@@ -7,7 +7,7 @@ import argparse
 import json
 from pathlib import Path
 
-from deploy.lifecycle.prepare import DEPLOYMENT_CONTROL_ID, DEPLOYMENT_VISION_IDS
+from deploy.lifecycle.manifests import DEPLOYMENT_SERVICE_IDS
 
 
 def main():
@@ -17,8 +17,10 @@ def main():
     parser.add_argument("remote_logging", choices=("0", "1"))
     args = parser.parse_args()
     identities = json.loads(args.identities.read_text())
-    services = (*DEPLOYMENT_VISION_IDS.values(), DEPLOYMENT_CONTROL_ID)
-    lines = [f"vision_service_ids='{' '.join(map(str, services))}'", f"remote_logging={args.remote_logging}"]
+    lines = [
+        f"vision_service_ids='{' '.join(map(str, DEPLOYMENT_SERVICE_IDS))}'",
+        f"remote_logging={args.remote_logging}",
+    ]
     for role in ("camera_provider", "pose_viewer", "vision_control", "datarouter"):
         uid, gid = (identities[role][field] for field in ("uid", "gid"))
         lines.append(f"{role}_credentials={uid}:{gid}")

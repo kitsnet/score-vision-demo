@@ -4,6 +4,7 @@
 """Prepare a set of LoLa manifests for one run of the demo."""
 
 import argparse
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -32,31 +33,32 @@ def authorize(instance, provider, consumers):
     instance["allowedConsumer"] = {"QM": sorted(set(consumers))}
 
 
-def role_manifests(template, uid=None, *, service_ids=None, role_uids=None, occupied_service_ids=(), managed=False):
-    """Yield (role, JSON) pairs sharing service IDs and using distinct application IDs."""
-    deployment = json.loads(template.read_text())
-    status_type = "/Vision/Status"
-    services = [
-        service for service in deployment["serviceTypes"] if managed or service["serviceTypeName"] != status_type
+def vision_services(template, *, managed):
+    return [
+        service for service in template["serviceTypes"] if managed or service["serviceTypeName"] != "/Vision/Status"
     ]
-    if service_ids is None:
-        bases = range(60000, 65001 - len(services))
-        if occupied_service_ids:
-            bases = [
-                base
-                for base in bases
-                if all(base + index not in occupied_service_ids for index in range(len(services)))
-            ]
-        if not bases:
-            raise ValueError("No unused LoLa vision service ID block is available")
-        base_id = bases[secrets.randbelow(len(bases))]
-        service_ids = {service["serviceTypeName"]: base_id + index for index, service in enumerate(services)}
+
+
+def random_vision_ids(template, *, managed, occupied_service_ids=()):
+    names = [service["serviceTypeName"] for service in vision_services(template, managed=managed)]
+    bases = range(60000, 65001 - len(names))
+    if occupied_service_ids:
+        bases = [base for base in bases if all(base + index not in occupied_service_ids for index in range(len(names)))]
+    if not bases:
+        raise ValueError("No unused LoLa vision service ID block is available")
+    base_id = bases[secrets.randbelow(len(bases))]
+    return {name: base_id + index for index, name in enumerate(names)}
+
+
+def vision_manifests(template, service_ids, role_uids, *, managed):
+    """Build role documents without modifying the caller's template."""
+    deployment = deepcopy(template)
+    status_type = "/Vision/Status"
+    services = vision_services(deployment, managed=managed)
     for service in services:
         for binding in service["bindings"]:
             if binding["binding"] == "SHM":
                 binding["serviceId"] = service_ids[service["serviceTypeName"]]
-    if role_uids is None:
-        role_uids = dict.fromkeys(APPLICATION_IDS, uid)
     instances = deployment.pop("serviceInstances")
     application_ids = {**APPLICATION_IDS, "vision_state_manager": 11005} if managed else APPLICATION_IDS
     role_instances = {role: [] for role in application_ids}
@@ -68,6 +70,7 @@ def role_manifests(template, uid=None, *, service_ids=None, role_uids=None, occu
             authorize(instance, role_uids[provider], (role_uids[role] for role in consumers))
         for role in (provider, *consumers):
             role_instances[role].append(service)
+    manifests = {}
     for role, application_id in application_ids.items():
         if role == "vision_state_manager":
             allowed_types = {status_type}
@@ -75,10 +78,27 @@ def role_manifests(template, uid=None, *, service_ids=None, role_uids=None, occu
             allowed_types = {"/Vision/Camera", "/Vision/Pose", status_type}
         else:
             allowed_types = {"/Vision/Camera", "/Vision/Pose"}
-        deployment["serviceTypes"] = [service for service in services if service["serviceTypeName"] in allowed_types]
-        deployment["serviceInstances"] = role_instances[role]
-        deployment["global"] = {"asil-level": "QM", "applicationID": application_id}
-        yield role, json.dumps(deployment, indent=2) + "\n"
+        manifests[role] = {
+            **deployment,
+            "serviceTypes": [service for service in services if service["serviceTypeName"] in allowed_types],
+            "serviceInstances": role_instances[role],
+            "global": {"asil-level": "QM", "applicationID": application_id},
+        }
+    return manifests
+
+
+def serialize_manifests(manifests):
+    for role, document in manifests.items():
+        yield role, json.dumps(document, indent=2) + "\n"
+
+
+def role_manifests(template, uid, *, service_ids=None):
+    """Generate standalone manifests for a single unprivileged user."""
+    vision = json.loads(template.read_text())
+    if service_ids is None:
+        service_ids = random_vision_ids(vision, managed=False)
+    roles = vision_manifests(vision, service_ids, dict.fromkeys(APPLICATION_IDS, uid), managed=False)
+    return serialize_manifests(roles)
 
 
 def main():

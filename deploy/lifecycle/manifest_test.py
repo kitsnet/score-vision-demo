@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from deploy.lifecycle.prepare import IDENTITIES, lifecycle_manifests, linux_lola_service_ids
+from deploy.lifecycle.manifests import lifecycle_manifests, managed_manifests
+from deploy.lifecycle.prepare import linux_lola_service_ids
 from generate_manifests import DEPLOYMENT_VISION_IDS, SERVICE_TEMPLATE, role_manifests
 
 DIRECTORY = Path(__file__).parent
@@ -24,7 +25,7 @@ USE_CONTROL = "StateManager/LaunchManager/Instance"
 
 class ManifestTest(unittest.TestCase):
     def setUp(self):
-        self.identities = json.loads(IDENTITIES.read_text())
+        self.identities = json.loads((DIRECTORY / "identities.json").read_text())
 
     def check_manifests(self, manifests, camera_id, control_id, status_id=None):
         self.assertEqual(set(manifests), set(ROLES))
@@ -68,6 +69,21 @@ class ManifestTest(unittest.TestCase):
                     self.assertEqual(instance["permission-checks"], "strict")
                     self.assertEqual(instance["allowedProvider"], {"QM": provider})
                     self.assertCountEqual(instance["allowedConsumer"]["QM"], consumers)
+
+    def test_compose_from_reusable_templates(self):
+        vision = json.loads(SERVICE_TEMPLATE.read_text())
+        control = json.loads(CONTROL_TEMPLATE.read_text())
+        roles = managed_manifests(vision, control, self.identities, DEPLOYMENT_VISION_IDS, 50003)
+        self.assertEqual(vision, json.loads(SERVICE_TEMPLATE.read_text()))
+        self.assertEqual(control, json.loads(CONTROL_TEMPLATE.read_text()))
+        self.assertEqual(set(roles), set(ROLES))
+        self.assertEqual(
+            [entry["instanceSpecifier"] for entry in roles["vision_state_manager"]["serviceInstances"]],
+            [STATUS, USE_CONTROL],
+        )
+        self.assertEqual(
+            roles["mw_com_config"]["serviceInstances"][0]["instances"][0]["events"][0]["maxSubscribers"], 2
+        )
 
     def test_build_outputs(self):
         with patch("secrets.randbelow", side_effect=AssertionError("deployment generator used randomness")):

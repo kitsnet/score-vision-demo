@@ -10,7 +10,7 @@ import secrets
 
 import pytest
 
-from deploy.lifecycle.prepare import IDENTITIES, lifecycle_manifests
+from deploy.lifecycle.manifests import lifecycle_manifests
 from generate_manifests import SERVICE_TEMPLATE
 from tests.lifecycle import ESTIMATOR, configured_recovery_delay, verify_lifecycle, without_pose_service
 from tests.qnx.guest_target import GuestTarget
@@ -27,7 +27,7 @@ def test_lifecycle_recovery(target, initialization_failure):
         sftp.get_channel().settimeout(15)
         guest = GuestTarget(target, ssh, sftp)
         assert guest.command("uname -s").strip() == "QNX"
-        identities = json.loads(IDENTITIES.read_text())
+        identities = json.loads((runfiles / "deploy/lifecycle/identities.json").read_text())
         guest.command(f"mkdir -m 755 {directory} {directory}/etc && mkdir -m 700 {directory}/render")
         viewer = identities["pose_viewer"]
         guest.command(f"chown {viewer['uid']}:{viewer['gid']} {directory}/render")

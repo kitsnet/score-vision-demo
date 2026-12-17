@@ -188,10 +188,12 @@ pkg_files(
     name = "bundle_tools",
     srcs = [
         "identities.json",
+        "manifests.py",
         "prepare.py",
         "run_datarouter.py",
         "//:generate_manifests.py",
     ],
+    renames = {"manifests.py": "deploy/lifecycle/manifests.py"},
     strip_prefix = strip_prefix.files_only(),
 )
 
@@ -349,7 +351,7 @@ pkg_files(
 py_binary(
     name = "generate_deployment_manifests",
     srcs = ["generate_deployment_manifests.py"],
-    deps = [":prepare"],
+    deps = [":manifests"],
 )
 
 py_test(
@@ -357,6 +359,7 @@ py_test(
     size = "small",
     srcs = ["manifest_test.py"],
     data = [
+        "identities.json",
         ":autonomous_platform_config",
         ":control_manifest_template",
         ":deployment_manifests",
@@ -365,6 +368,7 @@ py_test(
         ":platform_config",
     ],
     deps = [
+        ":manifests",
         ":prepare",
         "//:manifests",
     ],
@@ -395,10 +399,15 @@ exports_files(
 py_library(
     name = "prepare",
     srcs = ["prepare.py"],
-    data = ["identities.json"],
+    deps = [":manifests"],
+)
+
+py_library(
+    name = "manifests",
+    srcs = ["manifests.py"],
     visibility = [
         "//deploy/qnx:__pkg__",
-        "//tests:__subpackages__",
+        "//tests/qnx:__pkg__",
     ],
     deps = ["//:manifests"],
 )

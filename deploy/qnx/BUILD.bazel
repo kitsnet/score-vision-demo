@@ -40,7 +40,7 @@ py_binary(
     name = "generate_identity_settings",
     srcs = ["common/generate_identity_settings.py"],
     main = "common/generate_identity_settings.py",
-    deps = ["//deploy/lifecycle:prepare"],
+    deps = ["//deploy/lifecycle:manifests"],
 )
 
 genrule(

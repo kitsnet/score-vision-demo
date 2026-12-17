@@ -52,6 +52,7 @@ test_suite(
         "//deploy/lifecycle:manifest_test",
         "//deploy/qnx/rpi5:shell_dependencies_test",
         "//libs/image:nv12_downscale_test",
+        "//tests:parser_test",
     ],
 )
 

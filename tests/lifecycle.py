@@ -19,7 +19,9 @@ import tempfile
 import time
 
 from tests.dlt import MulticastDiagnostics
-from tests.restart import FrameRecord, LocalTarget, LOG_APP_IDS, PPM_HEADER, diagnostic
+from tests.support.diagnostics import LOG_APP_IDS, complete_lines, diagnostic
+from tests.support.frames import FRAME, PPM_HEADER, frame_records
+from tests.support.local_target import LocalTarget
 
 CAMERA = "camera_provider"
 ESTIMATOR = "pose_estimator"
@@ -28,8 +30,6 @@ STATE_MANAGER = "vision_state_manager"
 ROLES = {CAMERA, ESTIMATOR, VIEWER, STATE_MANAGER}
 PROCESS = re.compile(r"\b(START|READY) (\w+) (\d+)\b")
 CREDENTIALS = re.compile(r"\bREADY (\w+) (\d+) uid=(\d+) gid=(\d+) supplementary_groups=(\d+)\b")
-FRAME = re.compile(r"\b(FRAME|POSE|RAW|OVERLAY) (\d+) (\d+) (\d+)\b")
-FRAME_APP_IDS = {"FRAME": "CAM", "POSE": "POSE", "RAW": "VIEW", "OVERLAY": "VIEW"}
 SUPERVISION_ACTIVE = re.compile(r"Alive Supervision \( (\w+) \) switched to OK")
 SUPERVISION_KILL = re.compile(r"Component: (\w+) pid: (\d+) alive supervision failed, stopping the resource forcefully")
 APPLICATION_ERROR = re.compile(r"\b(?:CAM|POSE|VIEW|VSM)\s+\S+ log (?:error|fatal)\b")
@@ -85,8 +85,7 @@ class LifecycleScenario:
         if self.remote:
             self.remote.drain()
         started = time.monotonic()
-        content = self.target.read(self.log) or b""
-        self.lines = content.rpartition(b"\n")[0].decode(errors="replace").splitlines()
+        self.lines = complete_lines(self.target.read(self.log))
         self.ready.clear()
         self.starts.clear()
         self.frames.clear()
@@ -96,9 +95,7 @@ class LifecycleScenario:
                 assert app_id == LOG_APP_IDS[role], line
                 events = self.ready if event == "READY" else self.starts
                 events.setdefault(role, []).append((index, int(pid)))
-            for event, epoch, sequence, estimator in FRAME.findall(payload):
-                assert app_id == FRAME_APP_IDS[event], line
-                frame = FrameRecord(int(epoch), int(sequence), int(estimator))
+            for event, frame in frame_records(app_id, payload):
                 self.frames.setdefault(event, []).append((index, frame))
         self.snapshot_count += 1
         self.snapshot_seconds += time.monotonic() - started

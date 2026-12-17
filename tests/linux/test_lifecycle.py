@@ -10,11 +10,13 @@ from pathlib import Path
 def test_lifecycle_recovery(target):
     runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
     directory = "/opt/score-vision"
-    assert target.execute(f"mkdir -p {directory}/tests").exit_code == 0
+    assert target.execute(f"mkdir -p {directory}/tests/support").exit_code == 0
     for name in (
-        "generate_manifests.py",
         "tests/__init__.py",
-        "tests/restart.py",
+        "tests/support/__init__.py",
+        "tests/support/diagnostics.py",
+        "tests/support/frames.py",
+        "tests/support/local_target.py",
         "tests/dlt.py",
         "tests/lifecycle.py",
         "deploy/lifecycle/vision_lifecycle.tar",

@@ -17,6 +17,8 @@ cc_test(
     deps = [
         ":recovery_policy",
         "//interfaces",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 

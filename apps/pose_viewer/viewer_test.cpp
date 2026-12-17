@@ -3,122 +3,199 @@
 #include "apps/pose_viewer/presentation.h"
 #include "apps/pose_viewer/viewer_settings.h"
 #include "interfaces/types.h"
-#include <iostream>
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
 #include <memory>
 #include <optional>
 #include <stdexcept>
-#include <string_view>
-
-using namespace vision;
-#define CHECK(x)                             \
-    do                                       \
-    {                                        \
-        if (!(x))                            \
-        {                                    \
-            std::cerr << "failed: " #x "\n"; \
-            return 1;                        \
-        }                                    \
-    } while (0)
 
 namespace
 {
-bool rejects(const char* backend, const char* mode, const char* hud, const char* age, std::string_view variable)
-{
-    try
-    {
-        viewer_settings(nullptr, backend, mode, hud, age);
-    }
-    catch (const std::runtime_error& error)
-    {
-        return std::string_view(error.what()).find(variable) == 0;
-    }
-    return false;
-}
-}  // namespace
+using namespace vision;
+using testing::StartsWith;
+using testing::ThrowsMessage;
+constexpr uint64_t ms = 1'000'000;
+constexpr uint64_t start = 2000 * ms;
 
-int main()
+TEST(ViewerSettingsTest, DefaultsToExactPpmWithoutHud)
 {
     const auto ppm = viewer_settings(nullptr, nullptr, nullptr, nullptr, nullptr);
-    CHECK(!ppm.screen && !ppm.hud && !ppm.live_pose_age_ns && std::string_view(ppm.output) == "latest.ppm");
+    EXPECT_FALSE(ppm.screen);
+    EXPECT_FALSE(ppm.hud);
+    EXPECT_FALSE(ppm.live_pose_age_ns.has_value());
+    EXPECT_STREQ(ppm.output, "latest.ppm");
+}
+
+TEST(ViewerSettingsTest, ScreenDefaultsToLiveWithoutPpm)
+{
     const auto screen = viewer_settings(nullptr, "screen", nullptr, "1", nullptr);
-    CHECK(screen.screen && screen.hud && !screen.output && screen.live_pose_age_ns == 250'000'000);
+    EXPECT_TRUE(screen.screen);
+    EXPECT_TRUE(screen.hud);
+    EXPECT_EQ(screen.output, nullptr);
+    EXPECT_EQ(screen.live_pose_age_ns, 250 * ms);
+}
+
+TEST(ViewerSettingsTest, ExactScreenWithPpmIgnoresLiveAge)
+{
     const auto both = viewer_settings("test.ppm", "screen", "exact", "0", "ignored");
-    CHECK(both.screen && !both.hud && !both.live_pose_age_ns && std::string_view(both.output) == "test.ppm");
+    EXPECT_TRUE(both.screen);
+    EXPECT_FALSE(both.hud);
+    EXPECT_FALSE(both.live_pose_age_ns.has_value());
+    EXPECT_STREQ(both.output, "test.ppm");
+}
+
+TEST(ViewerSettingsTest, LivePpmConvertsAgeFromMilliseconds)
+{
     const auto live = viewer_settings(nullptr, nullptr, "live", nullptr, "70");
-    CHECK(!live.screen && live.live_pose_age_ns == 70'000'000 && std::string_view(live.output) == "latest.ppm");
-    CHECK(rejects("ppm", nullptr, nullptr, nullptr, "VISION_VIEWER_BACKEND"));
-    CHECK(rejects(nullptr, "", nullptr, nullptr, "VISION_VIEWER_MODE"));
-    CHECK(rejects(nullptr, nullptr, "true", nullptr, "VISION_VIEWER_HUD"));
+    EXPECT_FALSE(live.screen);
+    EXPECT_EQ(live.live_pose_age_ns, 70 * ms);
+    EXPECT_STREQ(live.output, "latest.ppm");
+}
+
+TEST(ViewerSettingsTest, NamesInvalidBackendModeOrHudInError)
+{
+    EXPECT_THAT(
+        [] {
+            viewer_settings(nullptr, "ppm", nullptr, nullptr, nullptr);
+        },
+        ThrowsMessage<std::runtime_error>(StartsWith("VISION_VIEWER_BACKEND")));
+    EXPECT_THAT(
+        [] {
+            viewer_settings(nullptr, nullptr, "", nullptr, nullptr);
+        },
+        ThrowsMessage<std::runtime_error>(StartsWith("VISION_VIEWER_MODE")));
+    EXPECT_THAT(
+        [] {
+            viewer_settings(nullptr, nullptr, nullptr, "true", nullptr);
+        },
+        ThrowsMessage<std::runtime_error>(StartsWith("VISION_VIEWER_HUD")));
+}
+
+TEST(ViewerSettingsTest, RejectsMalformedZeroAndOverflowingLiveAges)
+{
     for (const auto* invalid : {"", "0", "-1", " 1", "1ms", "4294967296"})
-        CHECK(rejects("screen", nullptr, nullptr, invalid, "VISION_VIEWER_MAX_POSE_AGE_MS"));
-
-    constexpr uint64_t ms = 1'000'000;
-    constexpr uint64_t start = 2000 * ms;
-    auto frame = std::make_unique<VideoFrame>();
-    frame->width = frame->height = frame->y_stride = frame->uv_stride = 8;
-    frame->uv_offset = 64;
-    frame->size_bytes = 96;
-    frame->id = {1, 1};
-    frame->capture_ns = start;
-    frame->pixels[0] = 42;
-    PoseFrame pose{};
-    pose.id = frame->id;
-    pose.capture_ns = pose.start_ns = start;
-    pose.end_ns = start + ms;
-    pose.estimator_epoch = 7;
-    pose.count = 1;
-
-    Presentation exact(ppm.live_pose_age_ns);
-    Presentation video(live.live_pose_age_ns);
-    for (auto* viewer : {&exact, &video})
     {
+        EXPECT_THAT(
+            [invalid] {
+                viewer_settings(nullptr, "screen", nullptr, nullptr, invalid);
+            },
+            ThrowsMessage<std::runtime_error>(StartsWith("VISION_VIEWER_MAX_POSE_AGE_MS")))
+            << "age: '" << invalid << "'";
+    }
+}
+
+class PresentationFixture : public testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        frame->width = frame->height = frame->y_stride = frame->uv_stride = 8;
+        frame->uv_offset = 64;
+        frame->size_bytes = 96;
+        frame->id = {1, 1};
+        frame->capture_ns = start;
+        frame->pixels[0] = 42;
+        pose.id = frame->id;
+        pose.capture_ns = pose.start_ns = start;
+        pose.end_ns = start + ms;
+        pose.estimator_epoch = 7;
+        pose.count = 1;
+    }
+
+    std::unique_ptr<VideoFrame> frame = std::make_unique<VideoFrame>();
+    PoseFrame pose{};
+    Presentation exact{std::nullopt};
+    Presentation live{70 * ms};
+};
+
+TEST_F(PresentationFixture, BothModesRejectFutureFramesAndOwnVideoSamples)
+{
+    for (auto* viewer : {&exact, &live})
+    {
+        SCOPED_TRACE(viewer == &exact ? "exact" : "live");
         viewer->add_frame(*frame, start - 1);
-        CHECK(viewer->next(start).clear);
-        CHECK(!viewer->next(start).clear);
+        EXPECT_TRUE(viewer->next(start).clear);
+        EXPECT_FALSE(viewer->next(start).clear);
         viewer->add_frame(*frame, start);
         frame->pixels[0] = 0;
         const auto raw = viewer->next(start);
-        CHECK(raw.frame && raw.frame->pixels[0] == 42 && !raw.pose);
+        ASSERT_NE(raw.frame, nullptr);
+        EXPECT_EQ(raw.frame->pixels[0], 42);
+        EXPECT_EQ(raw.pose, nullptr);
         frame->pixels[0] = 42;
-        viewer->add_pose(pose, pose.end_ns);
     }
+}
 
-    // Only exact mode redraws an already displayed frame on pose arrival or expiry.
+TEST_F(PresentationFixture, ExactRedrawsOnPoseArrivalReplacementAndExpiry)
+{
+    exact.add_frame(*frame, start);
+    ASSERT_NE(exact.next(start).frame, nullptr);
+    exact.add_pose(pose, pose.end_ns);
     pose.estimator_epoch = 8;
     const auto matched = exact.next(start + ms);
-    CHECK(matched.frame && matched.pose && matched.pose->estimator_epoch == 7);
-    CHECK(!exact.next(start + 2 * ms).frame);
-    CHECK(!video.next(start + ms).frame);
+    EXPECT_NE(matched.frame, nullptr);
+    ASSERT_NE(matched.pose, nullptr);
+    EXPECT_EQ(matched.pose->estimator_epoch, 7u);
+    EXPECT_EQ(exact.next(start + 2 * ms).frame, nullptr);
+
     exact.add_pose(pose, pose.end_ns);
     const auto replacement = exact.next(start + 2 * ms);
-    CHECK(replacement.frame && replacement.pose && replacement.pose->estimator_epoch == 8);
-    CHECK(!exact.next(start + 601 * ms - 1).frame);
+    EXPECT_NE(replacement.frame, nullptr);
+    ASSERT_NE(replacement.pose, nullptr);
+    EXPECT_EQ(replacement.pose->estimator_epoch, 8u);
+    EXPECT_EQ(exact.next(start + 601 * ms - 1).frame, nullptr);
     const auto expired = exact.next(start + 601 * ms);
-    CHECK(expired.frame && !expired.pose);
+    EXPECT_NE(expired.frame, nullptr);
+    EXPECT_EQ(expired.pose, nullptr);
+}
+
+TEST_F(PresentationFixture, LiveWaitsForNextFrameAndExpiresCopiedPoseAtAgeLimit)
+{
+    live.add_frame(*frame, start);
+    ASSERT_NE(live.next(start).frame, nullptr);
+    live.add_pose(pose, pose.end_ns);
+    pose.estimator_epoch = 8;
+    EXPECT_EQ(live.next(start + ms).frame, nullptr);
 
     frame->id.sequence = 2;
     frame->capture_ns = start + 69 * ms;
-    video.add_frame(*frame, frame->capture_ns);
-    const auto overlay = video.next(frame->capture_ns);
-    CHECK(overlay.frame && overlay.pose && overlay.pose->estimator_epoch == 7);
+    live.add_frame(*frame, frame->capture_ns);
+    const auto overlay = live.next(frame->capture_ns);
+    EXPECT_NE(overlay.frame, nullptr);
+    ASSERT_NE(overlay.pose, nullptr);
+    EXPECT_EQ(overlay.pose->estimator_epoch, 7u);
+
     frame->id.sequence = 3;
     frame->capture_ns = start + 70 * ms;
-    video.add_frame(*frame, frame->capture_ns);
-    const auto stale = video.next(frame->capture_ns);
-    CHECK(stale.frame && !stale.pose);
+    live.add_frame(*frame, frame->capture_ns);
+    const auto stale = live.next(frame->capture_ns);
+    EXPECT_NE(stale.frame, nullptr);
+    EXPECT_EQ(stale.pose, nullptr);
+}
 
-    for (auto* viewer : {&exact, &video})
+TEST_F(PresentationFixture, BothModesClearOncePerOutageAndResumeWithoutOldPoses)
+{
+    constexpr auto loss = start + 1000 * ms;
+    for (auto* viewer : {&exact, &live})
     {
-        const auto loss = start + (viewer == &exact ? 1000 : 1070) * ms;
-        CHECK(!viewer->next(loss - 1).clear);
-        CHECK(viewer->next(loss).clear);
-        CHECK(!viewer->next(loss + 1).clear);
+        SCOPED_TRACE(viewer == &exact ? "exact" : "live");
+        frame->id = {1, 1};
+        frame->capture_ns = start;
+        viewer->add_frame(*frame, start);
+        viewer->add_pose(pose, pose.end_ns);
+        ASSERT_NE(viewer->next(pose.end_ns).pose, nullptr);
+        EXPECT_FALSE(viewer->next(loss - 1).clear);
+        EXPECT_TRUE(viewer->next(loss).clear);
+        EXPECT_FALSE(viewer->next(loss + 1).clear);
+
         frame->id = {2, 1};
         frame->capture_ns = loss + ms;
         viewer->add_frame(*frame, frame->capture_ns);
         viewer->add_pose(pose, frame->capture_ns);
         const auto resumed = viewer->next(frame->capture_ns);
-        CHECK(resumed.frame && resumed.frame->id == frame->id && !resumed.pose);
+        ASSERT_NE(resumed.frame, nullptr);
+        EXPECT_EQ(resumed.frame->id, frame->id);
+        EXPECT_EQ(resumed.pose, nullptr);
     }
-    return 0;
 }
+}  // namespace

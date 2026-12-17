@@ -19,8 +19,9 @@ cc_test(
     deps = [
         ":matcher",
         "//interfaces",
-        "//libs/application:frame_time",
         "//libs/synthetic_scene",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -44,6 +45,8 @@ cc_test(
         ":live_presentation",
         "//interfaces",
         "//libs/image",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -56,7 +59,11 @@ cc_test(
     name = "screen_pixels_test",
     size = "small",
     srcs = ["screen_pixels_test.cpp"],
-    deps = [":screen_pixels"],
+    deps = [
+        ":screen_pixels",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 cc_library(
@@ -75,6 +82,8 @@ cc_test(
     deps = [
         ":hud_model",
         "//interfaces",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -103,6 +112,8 @@ cc_test(
         ":presentation",
         ":viewer_settings",
         "//interfaces",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 

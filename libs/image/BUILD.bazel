@@ -28,5 +28,7 @@ cc_test(
     deps = [
         ":nv12_downscale",
         "//interfaces",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )

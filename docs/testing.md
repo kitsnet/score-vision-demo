@@ -38,6 +38,16 @@ The Pi shell dependency test compares every repository script in the review with
 bazel test --lockfile_mode=error --test_output=errors //:linux_portable_tests
 ```
 
+The portable C++ targets use GoogleTest. Give each case a descriptive PascalCase name and focus it on one behavior. Use a `Test` suffix for plain suites and `Fixture` for shared setup. Use `ASSERT_*` before dereferencing a result and `EXPECT_*` for independent observations. Both stay active under `NDEBUG`. See the [S-CORE Communication testing guidelines](https://github.com/eclipse-score/communication/blob/main/score/mw/com/test/testing_guidelines.md) for examples.
+
+To run just the exact-mode redraw case in an optimized build, pass its GoogleTest name to the viewer target.
+
+```sh
+bazel test --lockfile_mode=error -c opt --copt=-DNDEBUG --test_output=all \
+    --test_arg=--gtest_filter=PresentationFixture.ExactRedrawsOnPoseArrivalReplacementAndExpiry \
+    //apps/pose_viewer:viewer_test
+```
+
 ## Standalone LoLa recovery
 
 The [restart scenario](../tests/restart.py) starts both consumers before the camera. It waits for a synchronized overlay and checks the PPM header, then exercises three interruptions.

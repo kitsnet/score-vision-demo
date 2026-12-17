@@ -3,22 +3,12 @@
 #include "apps/pose_viewer/live_presentation.h"
 #include "apps/pose_viewer/render.h"
 #include "interfaces/types.h"
-#include <iostream>
+#include <gtest/gtest.h>
 #include <limits>
 #include <memory>
 #include <vector>
 
 using namespace vision;
-
-#define CHECK(x)                                              \
-    do                                                        \
-    {                                                         \
-        if (!(x))                                             \
-        {                                                     \
-            std::cerr << "line " << __LINE__ << ": " #x "\n"; \
-            return false;                                     \
-        }                                                     \
-    } while (0)
 
 namespace
 {
@@ -61,13 +51,14 @@ PoseFrame result(FrameId id, uint64_t capture, uint64_t finish, uint64_t estimat
     return pose;
 }
 
-bool video_follows_only_camera()
+TEST(LivePresentationTest, PresentsEachCameraFrameOnceRegardlessOfPoseCadence)
 {
     Stream stream;
     auto& live = stream.live;
     FrameId presented{};
     for (uint64_t seq = 1; seq <= 16; ++seq)
     {
+        SCOPED_TRACE(seq);
         const auto now = start + (seq - 1) * cadence;
         stream.frame(seq, now);
         if (seq == 3)
@@ -75,94 +66,123 @@ bool video_follows_only_camera()
         if (seq == 8)
             live.add_pose(result({1, 5}, start + 4 * cadence, now), now);
         const auto* frame = live.next(now, presented);
-        CHECK(frame && frame->id == stream.source->id && frame->capture_ns == now);
+        ASSERT_NE(frame, nullptr);
+        EXPECT_EQ(frame->id, stream.source->id);
+        EXPECT_EQ(frame->capture_ns, now);
         presented = frame->id;
         if (seq == 4)
         {
             const auto* skeleton = live.overlay(now);
-            CHECK(skeleton && skeleton->id.sequence == 1 && skeleton->id != frame->id);
+            ASSERT_NE(skeleton, nullptr);
+            EXPECT_EQ(skeleton->id.sequence, 1);
+            EXPECT_NE(skeleton->id, frame->id);
             std::vector<uint8_t> rgb;
             render_video(*frame, rgb);
             const auto raw = rgb;
             render_pose(frame->width, frame->height, *skeleton, rgb);
-            CHECK(rgb != raw);
+            EXPECT_NE(rgb, raw);
             live.add_pose(result({1, 2}, start + cadence, now + ms), now + ms);
-            CHECK(!live.next(now + ms, presented));
+            EXPECT_EQ(live.next(now + ms, presented), nullptr);
         }
         if (seq == 8)
-            CHECK(live.overlay(now) && live.overlay(now)->id.sequence == 5);
+        {
+            ASSERT_NE(live.overlay(now), nullptr);
+            EXPECT_EQ(live.overlay(now)->id.sequence, 5);
+        }
         if (seq == 16)
-            CHECK(!live.overlay(now));
-        CHECK(!live.next(now, presented));
+        {
+            EXPECT_EQ(live.overlay(now), nullptr);
+        }
+        EXPECT_EQ(live.next(now, presented), nullptr);
     }
+}
 
-    // A burst between presentations leaves just its newest camera frame.
+TEST(LivePresentationTest, CameraBurstRetainsOnlyNewestFrame)
+{
+    Stream stream;
+    auto& live = stream.live;
+    FrameId presented{1, 16};
     stream.frame(17, start + 16 * cadence);
     stream.frame(18, start + 17 * cadence);
     const auto* newest = live.next(start + 17 * cadence, presented);
-    CHECK(newest && newest->id.sequence == 18);
-    return true;
+    ASSERT_NE(newest, nullptr);
+    EXPECT_EQ(newest->id.sequence, 18);
 }
 
-bool zero_people_and_source_age()
+TEST(LivePresentationTest, ExpiresOverlayBySourceAge)
 {
     Stream stream(70 * ms);
     auto& live = stream.live;
     stream.frame(1, start);
     stream.frame(2, start + cadence);
     live.add_pose(result({1, 1}, start, start + 60 * ms), start + 60 * ms);
-    CHECK(live.overlay(start + 70 * ms - 1));
-    CHECK(!live.overlay(start + 70 * ms));
+    ASSERT_NE(live.overlay(start + 70 * ms - 1), nullptr);
+    EXPECT_EQ(live.overlay(start + 70 * ms), nullptr);
+}
 
+TEST(LivePresentationTest, EmptyResultClearsOverlayUntilNewerDetection)
+{
+    Stream stream(70 * ms);
+    auto& live = stream.live;
+    stream.frame(2, start + cadence);
     stream.frame(3, start + 2 * cadence);
     live.add_pose(result({1, 2}, start + cadence, start + 71 * ms), start + 71 * ms);
-    CHECK(live.overlay(start + 71 * ms));
+    ASSERT_NE(live.overlay(start + 71 * ms), nullptr);
     live.add_pose(result({1, 3}, start + 2 * cadence, start + 80 * ms, 7, 0), start + 80 * ms);
-    CHECK(!live.overlay(start + 80 * ms));
+    EXPECT_EQ(live.overlay(start + 80 * ms), nullptr);
 
     // A late positive result cannot undo a more recent empty result.
     live.add_pose(result({1, 2}, start + cadence, start + 81 * ms), start + 81 * ms);
-    CHECK(!live.overlay(start + 81 * ms));
+    EXPECT_EQ(live.overlay(start + 81 * ms), nullptr);
     stream.frame(4, start + 3 * cadence);
     live.add_pose(result({1, 4}, start + 3 * cadence, start + 100 * ms), start + 100 * ms);
-    CHECK(live.overlay(start + 100 * ms));
-    return true;
+    ASSERT_NE(live.overlay(start + 100 * ms), nullptr);
 }
 
-bool camera_and_estimator_epochs()
+TEST(LivePresentationTest, AcceptsReplacementEstimatorAndRejectsLateResults)
 {
     Stream stream(2'000 * ms);
     auto& live = stream.live;
     stream.frame(1, start);
     live.add_pose(result({1, 1}, start, start + 10 * ms), start + 10 * ms);
     live.add_pose(result({1, 1}, start, start + 20 * ms, 8), start + 20 * ms);
-    CHECK(live.overlay(start + 20 * ms) && live.overlay(start + 20 * ms)->estimator_epoch == 8);
+    ASSERT_NE(live.overlay(start + 20 * ms), nullptr);
+    EXPECT_EQ(live.overlay(start + 20 * ms)->estimator_epoch, 8);
 
     stream.frame(2, start + cadence);
     live.add_pose(result({1, 2}, start + cadence, start + 40 * ms, 8), start + 40 * ms);
     auto late = result({1, 2}, start + cadence, start + 39 * ms);
     live.add_pose(late, start + 41 * ms);
-    CHECK(live.overlay(start + 41 * ms) && live.overlay(start + 41 * ms)->estimator_epoch == 8);
+    ASSERT_NE(live.overlay(start + 41 * ms), nullptr);
+    EXPECT_EQ(live.overlay(start + 41 * ms)->estimator_epoch, 8);
+}
 
+TEST(LivePresentationTest, CameraRestartAndLossDiscardEarlierOverlays)
+{
+    Stream stream(2'000 * ms);
+    auto& live = stream.live;
+    stream.frame(2, start + cadence);
+    const auto late = result({1, 2}, start + cadence, start + 39 * ms);
+    live.add_pose(late, start + 41 * ms);
+    ASSERT_NE(live.overlay(start + 41 * ms), nullptr);
     stream.frame(1, start + 2 * cadence, 2);
-    CHECK(!live.overlay(start + 2 * cadence));
+    EXPECT_EQ(live.overlay(start + 2 * cadence), nullptr);
     live.add_pose(late, start + 2 * cadence);
-    CHECK(!live.overlay(start + 2 * cadence));
+    EXPECT_EQ(live.overlay(start + 2 * cadence), nullptr);
     live.add_pose(result({2, 1}, start + 2 * cadence, start + 70 * ms, 8), start + 70 * ms);
-    CHECK(live.overlay(start + 70 * ms));
+    ASSERT_NE(live.overlay(start + 70 * ms), nullptr);
 
     const auto after_loss = start + 2 * cadence + 1'000 * ms;
-    CHECK(!live.latest(after_loss));
-    CHECK(!live.overlay(after_loss));
+    EXPECT_EQ(live.latest(after_loss), nullptr);
+    EXPECT_EQ(live.overlay(after_loss), nullptr);
     live.clear();
     stream.frame(2, after_loss, 2);
     live.add_pose(result({2, 1}, start + 2 * cadence, after_loss + ms, 8), after_loss + ms);
-    CHECK(!live.overlay(after_loss + ms));
-    CHECK(live.next(after_loss + ms, {2, 1}));
-    return true;
+    EXPECT_EQ(live.overlay(after_loss + ms), nullptr);
+    EXPECT_NE(live.next(after_loss + ms, {2, 1}), nullptr);
 }
 
-bool incompatible_results()
+TEST(LivePresentationTest, RejectsIncompatibleResultsWithoutReplacingValidOverlay)
 {
     Stream stream;
     auto& live = stream.live;
@@ -171,7 +191,8 @@ bool incompatible_results()
     stream.frame(3, start + 2 * cadence);
     stream.frame(2, start + 2 * cadence + ms);
     const auto* current = live.latest(start + 3 * cadence);
-    CHECK(current && current->id.sequence == 3);
+    ASSERT_NE(current, nullptr);
+    EXPECT_EQ(current->id.sequence, 3);
 
     const auto now = start + 3 * cadence;
     live.add_pose(result({1, 1}, start, now - 2 * ms), now);
@@ -191,17 +212,10 @@ bool incompatible_results()
     invalid.people[0].points[0].x = std::numeric_limits<float>::quiet_NaN();
     live.add_pose(invalid, now);
     live.add_pose(result({1, 4}, start + 2 * cadence + ms, now), now);
-    CHECK(live.overlay(now) && live.overlay(now)->id.sequence == 1);
+    ASSERT_NE(live.overlay(now), nullptr);
+    EXPECT_EQ(live.overlay(now)->id.sequence, 1);
     live.add_pose(result({1, 3}, start + 2 * cadence, now), now);
-    CHECK(live.overlay(now) && live.overlay(now)->id.sequence == 3);
-    return true;
+    ASSERT_NE(live.overlay(now), nullptr);
+    EXPECT_EQ(live.overlay(now)->id.sequence, 3);
 }
 }  // namespace
-
-int main()
-{
-    return video_follows_only_camera() && zero_people_and_source_age() && camera_and_estimator_epochs() &&
-                   incompatible_results()
-               ? 0
-               : 1;
-}

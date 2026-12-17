@@ -15,6 +15,8 @@ bazel_dep(name = "score_lifecycle", version = "0.11.0")
 bazel_dep(name = "score_logging", version = "0.2.9")
 bazel_dep(name = "rules_cc", version = "0.2.26")
 
+bazel_dep(name = "googletest", version = "1.17.0.bcr.2", dev_dependency = True)
+
 # Match the ITF and QNX image tooling used by the pinned communication release.
 bazel_dep(name = "platforms", version = "1.1.0", dev_dependency = True)
 bazel_dep(name = "bazel_skylib", version = "1.9.2", dev_dependency = True)

@@ -8,6 +8,7 @@ The demo runs on Linux x86_64, QNX 8 x86_64 under KVM and a physical Raspberry P
 
 | Configuration | Verified behavior | Evidence |
 | --- | --- | --- |
+| Portable C++ tests, Linux x86_64 | All seven GoogleTest binaries passed in default and optimized builds. With `NDEBUG` defined, deliberately incorrect HUD and recovery duration expectations failed as intended. | [Running individual cases](testing.md#middleware-independent-unit-tests) |
 | Viewer, portable Linux tests | Exact mode redrew a frame on pose arrival, estimator replacement and expiry. Live mode waited for new video. Both cleared output once per camera outage and retained copies of input samples. | [Viewer decisions](../apps/pose_viewer/viewer_test.cpp) · [Live presentation](../apps/pose_viewer/live_presentation_test.cpp) |
 | LoLa manifest generation | All six managed manifests matched the outputs from `e24059a` byte for byte with fixed IDs, controlled random draws and simulated occupied Linux IDs. All three standalone manifests matched in both modes. | [Manifest checks](../deploy/lifecycle/manifest_test.py) · [Service ID allocation](verification/lola-isolation.md) |
 | Linux x86_64, standalone | In unprivileged ITF Docker runs with fixed service IDs, consumers kept their subscriptions through provider SIGKILL and relaunch. Video continued without poses during estimator outages. | [Standalone restart](verification/linux.md#bazel-only-cleanup--1-december-2026) · [LoLa isolation](verification/lola-isolation.md) |

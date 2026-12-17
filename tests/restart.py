@@ -16,14 +16,14 @@ import time
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from generate_manifests import APPLICATION_IDS, SERVICE_TEMPLATE, role_manifests
+from generate_manifests import APPLICATION_IDS, DEPLOYMENT_VISION_IDS, SERVICE_TEMPLATE, role_manifests
 from tests.support.diagnostics import complete_lines, diagnostic
 from tests.support.frames import FrameRecord, PPM_HEADER
 from tests.support.local_target import LocalTarget
 
 
 class RestartScenario:
-    def __init__(self, target, executables, directory, manifest_path, logging_config):
+    def __init__(self, target, executables, directory, manifest_path, logging_config, service_ids):
         self.target = target
         self.executables = executables
         self.directory = directory
@@ -31,7 +31,7 @@ class RestartScenario:
         self.processes = {}
         self.logs = {role: [] for role in APPLICATION_IDS}
         self.configs = {}
-        for role, content in role_manifests(manifest_path, target.uid):
+        for role, content in role_manifests(manifest_path, target.uid, service_ids=service_ids):
             path = directory / f"{role}.json"
             target.write(path, content)
             self.configs[role] = path
@@ -185,9 +185,12 @@ class RestartScenario:
         self.wait_for(published, "each recovered overlay matches a published camera frame and pose")
 
 
-def verify_restarts(target, bin_dir, directory, logging_config, manifest=SERVICE_TEMPLATE, *, bazel_layout=False):
+def verify_restarts(
+    target, bin_dir, directory, logging_config, manifest=SERVICE_TEMPLATE, *, bazel_layout=False, isolated_target=False
+):
     executables = {role: bin_dir / "apps" / role / role if bazel_layout else bin_dir / role for role in APPLICATION_IDS}
-    scenario = RestartScenario(target, executables, directory, manifest, logging_config)
+    service_ids = DEPLOYMENT_VISION_IDS if isolated_target else None
+    scenario = RestartScenario(target, executables, directory, manifest, logging_config, service_ids)
     try:
         scenario.run()
     except Exception:
@@ -207,6 +210,9 @@ def main():
     binaries.add_argument("--bazel-bin", type=Path, help="Bazel output directory containing the apps subtree")
     parser.add_argument("--logging-config", type=Path)
     parser.add_argument("--manifest", type=Path, default=SERVICE_TEMPLATE, help="override the LoLa deployment template")
+    parser.add_argument(
+        "--isolated-target", action="store_true", help="use fixed service IDs on a fresh private target"
+    )
     args = parser.parse_args()
     logging_config = args.logging_config or (args.bazel_bin or Path("bazel-bin")) / (
         "deploy/lifecycle/standalone_logging"
@@ -219,6 +225,7 @@ def main():
             logging_config,
             args.manifest,
             bazel_layout=args.bazel_bin is not None,
+            isolated_target=args.isolated_target,
         )
 
 

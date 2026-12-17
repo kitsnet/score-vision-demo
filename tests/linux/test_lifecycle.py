@@ -31,7 +31,7 @@ def test_lifecycle_recovery(target, scenario):
         target.upload(str(runfiles / name), f"{directory}/{destination}")
     result = target.execute(
         f"cd {directory} && python3 -u -m tests.lifecycle --bundle vision_lifecycle.tar "
-        f"--platform 'Linux Docker LoLa' --{scenario} --log-dir logs"
+        f"--platform 'Linux Docker LoLa' --isolated-target --{scenario} --log-dir logs"
     )
     print(result.output.decode(errors="replace"), end="")
     log = f"{scenario}.log"

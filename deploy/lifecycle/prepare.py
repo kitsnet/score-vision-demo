@@ -12,9 +12,8 @@ from pathlib import Path
 import re
 import secrets
 
-from generate_manifests import authorize, role_manifests
+from generate_manifests import DEPLOYMENT_VISION_IDS, authorize, role_manifests
 
-DEPLOYMENT_VISION_IDS = {"/Vision/Camera": 50001, "/Vision/Pose": 50002, "/Vision/Status": 50006}
 DEPLOYMENT_CONTROL_ID = 50003
 IDENTITIES = Path(__file__).with_name("identities.json")
 LOLA_RESOURCE = re.compile(r"(?:existence|usage|lola-ctl|lola-data|lola-methods)-([0-9]{16})-")
@@ -32,6 +31,10 @@ def linux_lola_service_ids(partial_restart=Path("/tmp/mw_com_lola/partial_restar
 
 def lifecycle_manifests(vision_template, control_template, identities, *, deterministic=False, occupied_service_ids=()):
     """Use one service ID per service and a fixed application ID per participant."""
+    if deterministic and set(occupied_service_ids).intersection(
+        (*DEPLOYMENT_VISION_IDS.values(), DEPLOYMENT_CONTROL_ID)
+    ):
+        raise ValueError("fixed service IDs are already in use on this target")
     uids = {role: credentials["uid"] for role, credentials in identities.items()}
     service_ids = DEPLOYMENT_VISION_IDS if deterministic else None
     vision_roles = dict(
@@ -67,6 +70,9 @@ def lifecycle_manifests(vision_template, control_template, identities, *, determ
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path, default=Path(__file__).parent)
+    parser.add_argument(
+        "--isolated-target", action="store_true", help="use fixed service IDs on a fresh private target"
+    )
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("run as root to provision the managed bundle")
@@ -83,6 +89,7 @@ def main():
         directory / "templates/vision.json",
         directory / "templates/lifecycle_control.json",
         identities,
+        deterministic=args.isolated_target,
         occupied_service_ids=linux_lola_service_ids(),
     )
     files = [(directory / "etc" / (role + ".json"), content) for role, content in filenames]

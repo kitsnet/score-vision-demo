@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from deploy.lifecycle.prepare import IDENTITIES, lifecycle_manifests, linux_lola_service_ids
-from generate_manifests import SERVICE_TEMPLATE, role_manifests
+from generate_manifests import DEPLOYMENT_VISION_IDS, SERVICE_TEMPLATE, role_manifests
 
 DIRECTORY = Path(__file__).parent
 CONTROL_TEMPLATE = DIRECTORY / "templates/lifecycle_control.json"
@@ -78,10 +78,34 @@ class ManifestTest(unittest.TestCase):
         for role, content in manifests.items():
             self.assertEqual((DIRECTORY / "manifests" / f"{role}.json").read_text(), content)
 
+    def test_isolated_managed_mode_rejects_retained_ids(self):
+        for service_id in (50001, 50002, 50003, 50006):
+            with self.subTest(service_id=service_id), self.assertRaisesRegex(ValueError, "already in use"):
+                dict(
+                    lifecycle_manifests(
+                        SERVICE_TEMPLATE,
+                        CONTROL_TEMPLATE,
+                        self.identities,
+                        deterministic=True,
+                        occupied_service_ids={service_id},
+                    )
+                )
+
     def test_randomized_managed_mode(self):
         with patch("secrets.randbelow", side_effect=[13, 57]):
             manifests = dict(lifecycle_manifests(SERVICE_TEMPLATE, CONTROL_TEMPLATE, self.identities))
         self.check_manifests(manifests, 60013, 51057)
+
+    def test_isolated_standalone_service_ids(self):
+        with patch("secrets.randbelow", side_effect=AssertionError("isolated target used randomness")):
+            manifests = dict(role_manifests(SERVICE_TEMPLATE, 22000, service_ids=DEPLOYMENT_VISION_IDS))
+        self.assertEqual(set(manifests), set(ROLES[:3]))
+        for content in manifests.values():
+            services = json.loads(content)["serviceTypes"]
+            self.assertEqual(
+                {service["serviceTypeName"]: service["bindings"][0]["serviceId"] for service in services},
+                {"/Vision/Camera": 50001, "/Vision/Pose": 50002},
+            )
 
     def test_standalone_omits_managed_status(self):
         manifests = dict(role_manifests(SERVICE_TEMPLATE, 1000))

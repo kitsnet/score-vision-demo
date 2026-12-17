@@ -23,7 +23,7 @@ The autonomous QNX image uses security policy to limit interference from acciden
 | Vision/Status (managed only) | Vision State Manager | Pose viewer |
 | Lifecycle Control | Launch Manager | Vision State Manager, diagnostic Lifecycle control |
 
-The IFS receives deterministic service IDs. The managed Linux bundle and manual QNX integration generate randomized IDs with the same authorization matrix. Direct Linux development and standalone restart tests use randomized IDs and the shell user's UID. LoLa application IDs remain stable across both modes and independent of Unix credentials. Role manifests include only the instances each role needs. A process can supply its own manifest, so service authorization depends on the IPC objects and provider identity checks.
+Autonomous QNX, standalone QNX restart and isolated Linux Docker tests use fixed service IDs. Native Linux runs and manually staged QNX Lifecycle tests use randomized IDs. Direct Linux development uses the shell user’s UID. The standalone Docker test uses UID 22000. LoLa application IDs remain stable across both modes and independent of Unix credentials. Role manifests include only the instances each role needs. A process can supply its own manifest, so service authorization depends on the IPC objects and provider identity checks.
 
 ## Implementation in the pinned releases
 

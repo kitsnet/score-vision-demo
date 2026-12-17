@@ -12,6 +12,7 @@ from generate_manifests import APPLICATION_IDS
 def test_three_process_restart(target):
     runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
     directory = "/opt/score-vision"
+    assert target.execute(f"mkdir {directory}").exit_code == 0, "Expected a fresh Docker target"
     assert target.execute(f"mkdir -p {directory}/config {directory}/tests/support {directory}/logging").exit_code == 0
     for role in APPLICATION_IDS:
         target.upload(str(runfiles / "apps" / role / role), f"{directory}/{role}")
@@ -33,7 +34,8 @@ def test_three_process_restart(target):
 
     result = target.execute(
         f"cd {directory} && setpriv --reuid=22000 --regid=22000 --clear-groups --no-new-privs "
-        "python3 -u -m tests.restart --bin-dir . --logging-config logging --manifest config/mw_com_config.json"
+        "python3 -u -m tests.restart --isolated-target --bin-dir . --logging-config logging "
+        "--manifest config/mw_com_config.json"
     )
     print(result.output.decode(errors="replace"), end="")
     assert result.exit_code == 0

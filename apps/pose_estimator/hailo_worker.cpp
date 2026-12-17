@@ -67,6 +67,17 @@ class Network
         check(hailo_configure_device(device_, hef_, nullptr, &group, &count));
         if (count != 1)
             throw std::runtime_error("expected one group");
+        // A 400-byte hardware frame loses the final rows and pairs scores
+        // with unrelated boxes. Require the corrected stride before inference.
+        std::array<hailo_stream_info_t, 9> streams{};
+        size_t total{};
+        check(hailo_network_group_get_output_stream_infos(group, streams.data(), streams.size(), &total));
+        const auto scores = std::find_if(streams.begin(), streams.end(), [](const auto& stream) {
+            return std::strcmp(stream.name, "yolov8s_pose/conv71") == 0;
+        });
+        if (total != streams.size() || scores == streams.end() || scores->hw_shape.width != 24 ||
+            scores->hw_frame_size != 480)
+            throw std::runtime_error("expected 20 rows of 24 bytes on conv71");
         hailo_input_vstream_params_by_name_t input{};
         check(hailo_make_input_vstream_params(group, true, HAILO_FORMAT_TYPE_AUTO, &input, &count));
         if (count != 1)
@@ -85,7 +96,11 @@ class Network
         if (count != outputs_.size())
             throw std::runtime_error("expected nine outputs");
         for (auto& param : params)
+        {
+            // AUTO preserves FCR on several heads in HailoRT 4.14.
+            param.params.user_buffer_format.order = HAILO_FORMAT_ORDER_NHWC;
             param.params.timeout_ms = 500;
+        }
         check(hailo_create_output_vstreams(group, params, count, outputs_.data()));
         output_count_ = count;
         for (size_t i = 0; i < count; ++i)
@@ -95,9 +110,7 @@ class Network
             auto head = std::find_if(heads_.begin(), heads_.end(), [&](const auto& h) {
                 return h.grid == info.shape.width;
             });
-            if (head == heads_.end() || info.shape.height != head->grid ||
-                (info.format.order != HAILO_FORMAT_ORDER_NHWC &&
-                 !(info.shape.features == 1 && info.format.order == HAILO_FORMAT_ORDER_NHW)))
+            if (head == heads_.end() || info.shape.height != head->grid || info.format.order != HAILO_FORMAT_ORDER_NHWC)
                 throw std::runtime_error("unexpected grid or layout");
             switch (info.shape.features)
             {

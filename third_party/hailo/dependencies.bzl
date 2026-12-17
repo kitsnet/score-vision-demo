@@ -5,7 +5,7 @@
 
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive", "http_file")
 
-def _source(name, project, revision, sha256):
+def _source(name, project, revision, sha256, **kwargs):
     http_archive(
         name = "hailo_" + name,
         urls = ["https://codeload.github.com/" + project + "/tar.gz/" + revision],
@@ -13,6 +13,7 @@ def _source(name, project, revision, sha256):
         type = "tar.gz",
         sha256 = sha256,
         build_file = "//third_party/hailo:" + name + ".BUILD",
+        **kwargs
     )
 
 def _hailo_impl(ctx):
@@ -27,6 +28,7 @@ def _hailo_impl(ctx):
         "qnx-ports/hailort",
         "50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2",
         "05394b5e000b1935ccfce21fd6a2f2267eac6c9f85156cec61b0d1a6df2b28da",
+        patches = ["//third_party/hailo:conv71-padding.patch"],
     )
     _source(
         "spdlog",

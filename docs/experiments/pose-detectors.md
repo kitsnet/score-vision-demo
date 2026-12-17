@@ -32,4 +32,4 @@ The official YOLOv7 W6 Pose checkpoint was exported to FP32 ONNX at three input 
 | YOLOv7 W6 Pose | 640 × 384 | 605.8 / 744.7 ms | 763.9 / 876.2 ms | 16/16 |
 | YOLOv7 W6 Pose | 384 × 256 | 245.2 / 307.4 ms | 253.8 / 326.0 ms | 15/16 |
 
-The 384-pixel YOLOv7 export missed the second person on the most occluded sample. The QNX timing probe used 3 GiB of guest RAM to stage the large FP32 exports. The Hailo graph’s nine raw output tensors were decoded on CPU, reproducing the full graph’s bounding boxes, scores, and 17 keypoints on the timing frame. Decoding the quantized Hailo-8L outputs on real frames and comparing the resulting poses remain open.
+The 384-pixel YOLOv7 export missed the second person on the most occluded sample. The QNX timing probe used 3 GiB of guest RAM to stage the large FP32 exports. The Hailo graph’s nine raw output tensors were decoded on CPU, reproducing the full graph’s bounding boxes, scores, and 17 keypoints on the timing frame. A [live Pi experiment](hailo-qnx.md#live-diagnostic-observations) decoded quantized Hailo-8L outputs. Comparison against the same recorded frames remains open.

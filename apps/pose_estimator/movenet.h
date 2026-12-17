@@ -2,18 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include "apps/pose_estimator/inference_timing.h"
 #include "interfaces/types.h"
 #include <memory>
 
 namespace vision
 {
-struct InferenceTiming
-{
-    uint64_t preprocessed_ns;
-    uint64_t inferred_ns;
-    uint64_t finished_ns;
-};
-
 class MoveNet
 {
   public:

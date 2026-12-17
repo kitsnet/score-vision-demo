@@ -85,11 +85,11 @@
       "guarded": "logger"
     },
     "/proc/boot/start-board.sh": {
-      "sha256": "198f561aadf30e28bf9a5e1ecf7f87d493f00cba5e89e23a44e0c4122254e04d",
+      "sha256": "a1946e89ae29b6d49bf71f835f6e21cef90a9f098dcf9f0a23c76a14b142cdc9",
       "commands": "mkdir waitfor rm /sbin/pci-server /sbin/msix-rp1 /bin/gpio-rp1 /sbin/fan-rpi5 on /bin/sh /proc/boot/network.sh /opt/score-vision/lifecycle/bin/policy_exec",
       "builtins": ". [ echo exec export kill set",
-      "sources": "/proc/boot/boot-steps.sh",
-      "guarded": "/proc/boot/start-multimedia.sh"
+      "sources": "/proc/boot/boot-steps.sh /opt/score-vision/lifecycle/etc/identities.sh",
+      "guarded": "/proc/boot/start-multimedia.sh /bin/hailo_worker /sbin/hailo8-qnx-pcie-driver"
     },
     "/proc/boot/start-multimedia.sh": {
       "sha256": "7fb18b086aa390b946b4ccdfeb51b5229266e09bf4cba01db783f6e6c3dacec2",

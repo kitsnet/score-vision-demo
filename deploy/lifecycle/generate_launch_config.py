@@ -61,7 +61,9 @@ def launch_config(
             VISION_VIEWER_BACKEND="screen", VISION_VIEWER_MODE="live"
         )
         viewer["component_properties"]["process_arguments"] = ["etc/pose_viewer.json"]
-        if backend == "movenet":
+        if backend == "hailo":
+            estimator["component_properties"]["process_arguments"].append("--hailo")
+        elif backend == "movenet":
             if long_edge not in range(32, 257, 32) or threads not in range(1, 5):
                 raise ValueError("MoveNet requires a multiple of 32 from 32 to 256 and 1 to 4 threads")
             model = f"{config_root}/movenet-multipose.tflite"
@@ -81,7 +83,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("platform", choices=("linux", "qnx", "qnx-secpol"))
     parser.add_argument("--multimedia", action="store_true")
-    parser.add_argument("--backend", choices=("movenet", "dummy"), default="movenet")
+    parser.add_argument("--backend", choices=("movenet", "dummy", "hailo"), default="movenet")
     parser.add_argument("--long-edge", type=int, default=DEFAULT_MULTIMEDIA_LONG_EDGE)
     parser.add_argument("--threads", type=int, default=DEFAULT_MULTIMEDIA_THREADS)
     parser.add_argument("--hud", choices=("0", "1"), default="0")

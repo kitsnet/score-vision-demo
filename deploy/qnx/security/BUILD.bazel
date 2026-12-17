@@ -140,6 +140,18 @@ genrule(
     tools = _POLICY_COMPILER_TOOLS,
 )
 
+# Hailo collection keeps Screen and Sensor restricted, including their
+# normal channel labels. Use the reviewed policy at the collector's path.
+pkg_files(
+    name = "hailo_collection_baseline",
+    srcs = [":policy"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/proc/boot",
+    renames = {":policy": "secpol-collection.bin"},
+    tags = ["manual"],
+    visibility = ["//deploy/qnx:__pkg__"],
+)
+
 pkg_files(
     name = "collection_baseline",
     srcs = [":collection_policy"],

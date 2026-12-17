@@ -178,3 +178,14 @@ pkg_filegroup(
     tags = ["manual"],
     visibility = ["//deploy/qnx/rpi5:__pkg__"],
 )
+
+pkg_filegroup(
+    name = "hailo_collection_payload",
+    srcs = [
+        ":multimedia_payload",
+        "//deploy/qnx/security:collection_startup",
+        "//deploy/qnx/security:hailo_collection_baseline",
+    ],
+    tags = ["manual"],
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+)

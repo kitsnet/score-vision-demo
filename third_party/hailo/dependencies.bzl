@@ -71,6 +71,11 @@ def _hailo_impl(ctx):
         downloaded_file_path = "hailo8_fw.bin",
         sha256 = "7806e36dadc314f5420232a5551ea68a509eb7a0f5a80b2d2d70034b195f07cf",
     )
+    http_file(
+        name = "hailo_model",
+        urls = ["https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v2.11.0/hailo8l/yolov8s_pose.hef"],
+        sha256 = "822b23156945120a14dd8f21ddc89cb0f01ef869d619d3a88ee706cdf1c13f6b",
+    )
     return ctx.extension_metadata(reproducible = False)
 
 hailo = module_extension(implementation = _hailo_impl)

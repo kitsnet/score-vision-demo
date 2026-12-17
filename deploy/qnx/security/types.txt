@@ -24,6 +24,8 @@ type rpi5_pci_t;
 type rpi5_rp1_t;
 type rpi5_gpio_t;
 type rpi5_fan_t;
+type rpi5_hailo_driver_t;
+type rpi5_hailo_probe_t;
 
 attribute rpi5_i2c4_process;
 type rpi5_i2c4_t, rpi5_i2c4_process;

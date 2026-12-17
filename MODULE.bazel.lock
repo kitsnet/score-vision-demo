@@ -1439,7 +1439,7 @@
     },
     "//third_party/hailo:dependencies.bzl%hailo": {
       "general": {
-        "bzlTransitiveDigest": "X6gc/HccWbX0/+mgpFbmDXh5/i6triqU1Nl8vEC3bWI=",
+        "bzlTransitiveDigest": "SeRI6n8am7yt2osOy3tJi9Eup81XRPnRHKLvGJLOOkE=",
         "usagesDigest": "432omWbs/1mvGuUsxAj844a7SrlIGsGWC2mTOAeb4S8=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -1546,6 +1546,15 @@
               ],
               "downloaded_file_path": "hailo8_fw.bin",
               "sha256": "7806e36dadc314f5420232a5551ea68a509eb7a0f5a80b2d2d70034b195f07cf"
+            }
+          },
+          "hailo_model": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_file",
+            "attributes": {
+              "urls": [
+                "https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v2.11.0/hailo8l/yolov8s_pose.hef"
+              ],
+              "sha256": "822b23156945120a14dd8f21ddc89cb0f01ef869d619d3a88ee706cdf1c13f6b"
             }
           }
         }

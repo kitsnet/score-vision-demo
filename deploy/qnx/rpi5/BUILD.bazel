@@ -1,6 +1,7 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
+load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load(":ifs.bzl", "rpi5_ifs")
@@ -144,20 +145,24 @@ genrule(
     target_compatible_with = _QNX_AARCH64,
 )
 
-_IMAGE_INPUTS = [
+_BOARD_INPUTS = [
     ":bsp_bin",
     ":bsp_sbin",
     ":log_channels",
-    ":pci_hardware_module",
     ":platform_executables",
 ]
+
+_IMAGE_INPUTS = _BOARD_INPUTS + [":pci_hardware_module"]
 
 rpi5_ifs(
     name = "image",
     srcs = _IMAGE_INPUTS + ["//deploy/qnx:autonomous_payload"],
     out = "ifs-rpi5.bin",
     build_file = ":firmware.build",
-    extra_build_files = ["system.build"],
+    extra_build_files = [
+        "system.build",
+        "pci.build",
+    ],
     startup = ":startup-bcm2712-rpi5",
     tags = ["manual"],
     target_compatible_with = _QNX_AARCH64,
@@ -168,7 +173,10 @@ rpi5_ifs(
     srcs = _IMAGE_INPUTS + ["//deploy/qnx:autonomous_payload"],
     out = "ifs-rpi5.raw",
     build_file = ":uboot.build",
-    extra_build_files = ["system.build"],
+    extra_build_files = [
+        "system.build",
+        "pci.build",
+    ],
     startup = ":startup-bcm2712-rpi5",
     tags = ["manual"],
     target_compatible_with = _QNX_AARCH64,
@@ -183,7 +191,7 @@ pkg_files(
     target_compatible_with = _QNX_AARCH64,
 )
 
-_MULTIMEDIA_INPUTS = _IMAGE_INPUTS + [
+_MULTIMEDIA_COMPONENTS = [
     ":camera_i2c_driver",
     "//deploy/qnx/rpi5/multimedia:boot_script",
     "//deploy/qnx/rpi5/multimedia:camera_config",
@@ -191,7 +199,10 @@ _MULTIMEDIA_INPUTS = _IMAGE_INPUTS + [
     "@qnx_rpi5_multimedia//:runtime",
 ]
 
+_MULTIMEDIA_INPUTS = _IMAGE_INPUTS + _MULTIMEDIA_COMPONENTS
+
 _MULTIMEDIA_BUILD_FILES = [
+    "pci.build",
     "system.build",
     "//deploy/qnx/rpi5/multimedia:runtime.build",
 ]
@@ -251,6 +262,59 @@ rpi5_ifs(
     out = "ifs-rpi5-multimedia-policy-collection.raw",
     build_file = ":uboot.build",
     extra_build_files = _POLICY_COLLECTION_BUILD_FILES,
+    movenet = _MOVENET,
+    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
+    policy_collection = True,
+    startup = ":startup-bcm2712-rpi5",
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+cc_binary(
+    name = "hailo_probe",
+    srcs = ["hailo_probe.cpp"],
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+    deps = ["@hailo_runtime//:c_api"],
+)
+
+pkg_files(
+    name = "hailo_tools",
+    srcs = [
+        ":hailo_probe",
+        "@hailo_driver//:hailo8-qnx-pcie-driver",
+        "@hailo_firmware//file",
+        "@hailo_model//file",
+        "@hailo_pci//:target/qnx/aarch64le/lib/dll/pci/pci_hw-bcm2712-rpi5.so.3.2",
+        "@hailo_runtime//:libhailort.so",
+    ],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/",
+    renames = {
+        ":hailo_probe": "bin/hailo_probe",
+        "@hailo_driver//:hailo8-qnx-pcie-driver": "sbin/hailo8-qnx-pcie-driver",
+        "@hailo_firmware//file": "lib/firmware/hailo/hailo8_fw.bin",
+        "@hailo_model//file": "etc/yolov8s_pose.hef",
+        "@hailo_pci//:target/qnx/aarch64le/lib/dll/pci/pci_hw-bcm2712-rpi5.so.3.2": "lib/dll/pci/pci_hw-bcm2712-rpi5.so",
+        "@hailo_runtime//:libhailort.so": "lib/libhailort.so.4.14.0",
+    },
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+rpi5_ifs(
+    name = "hailo_policy_collection_image",
+    srcs = _BOARD_INPUTS + _MULTIMEDIA_COMPONENTS + [
+        ":hailo_tools",
+        "//deploy/qnx:hailo_collection_payload",
+    ],
+    out = "ifs-rpi5-hailo-policy-collection.bin",
+    build_file = ":firmware.build",
+    extra_build_files = [
+        "system.build",
+        "//deploy/qnx/rpi5/multimedia:runtime.build",
+        "hailo-collection.build",
+    ],
     movenet = _MOVENET,
     multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
     policy_collection = True,

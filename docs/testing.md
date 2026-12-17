@@ -87,7 +87,7 @@ Bazel places the executables at `bazel-bin/apps/<role>/<role>`, including builds
 bazel test --lockfile_mode=error --config=itf-linux --test_output=errors //tests/linux:restart
 ```
 
-Reuse the generated role manifests when restarting a process within one session. Each independent test draws a fresh pair of service IDs to reduce collisions with retained LoLa state. For orderly teardown, stop the viewer first, then the estimator, then the camera. This lets consumers release subscriptions before each provider stops offering its service.
+Reuse the generated role manifests when restarting a process within one session. Each independent test draws a fresh pair of service IDs to reduce collisions with retained LoLa state. For orderly teardown, stop the viewer first, then the estimator, then the camera. This lets consumers release subscriptions before each provider stops offering its service. See [LoLa state between integration tests](verification/lola-isolation.md) for target lifetimes and fixed-ID reuse.
 
 ## QNX 8 with LoLa in QEMU
 

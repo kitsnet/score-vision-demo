@@ -4,6 +4,10 @@
 
 The Ubuntu 24.04 probes used genuine LoLa and Lifecycle 0.11.0. The dated tables retain the original Linux and QNX comparisons, including Lifecycle 0.10.1 and the retired file transport. For the current setup, use the [Linux quick start](../quickstart/linux.md).
 
+## State Manager recovery policy
+
+On 17 December 2026 the [managed Docker test](../testing.md#lifecycle-and-lola) ran at `231e2c1` with the viewer HUD enabled over genuine LoLa. The test compared the displayed request count with the State Manager’s request log. Two estimator SIGKILLs produced unexpected-exit history. In a separate deployment, SIGSTOP and three loop stalls produced Alive Supervision history. The viewer reported recovery wait during raw video and retained the cause, duration and request count after FullVision returned. Surviving consumers kept their subscriptions. A fifth supervision fault and a separate initialization-failure deployment each left raw video advancing beyond the retry delay after four requests.
+
 ## Linux managed startup in PR #12
 
 The hosted Linux job passed managed crash recovery and the intentional estimator initialization failure. Its supervision invocation failed during initial FullVision readiness. The job output retained restart and shutdown records. The original initialization diagnostics and service IDs were lost with the temporary deployment. [Failed job](https://github.com/kitsnet/score-vision-demo/actions/runs/47209205270/job/144621736231)

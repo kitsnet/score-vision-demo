@@ -81,9 +81,10 @@ jobs:
           ref: ${{ needs.resolve.outputs.commit }}
       - name: Verify CI provisioning and cache policy
         run: python3 -m unittest discover -s .github/ci -p "test_*.py"
-      - name: Report documentation-only validation
+      - &documentation_result
+        name: Report documentation-only validation
         if: needs.resolve.outputs.docs_only == 'true'
-        run: echo "Verified documentation-only changes in the pinned merge candidate."
+        run: echo "The pinned merge candidate changes only documentation. No Bazel build or runtime tests required."
       - name: Set up Bazel and restore eligible caches
         if: needs.resolve.outputs.docs_only != 'true'
         uses: ./.github/actions/bazel-setup
@@ -116,6 +117,8 @@ jobs:
     cache-mode: none
     steps: *matcher_steps
 
+  # Skipped jobs can retain literal name expressions, leaving required checks missing.
+  # Run the selected jobs for docs too, skipping the work inside them.
   application-build:
     name: >-
       ${{ github.event.pull_request.draft && 'Build all applications (draft)' ||
@@ -126,7 +129,6 @@ jobs:
           'Build all applications (cache-enabled path)' || 'Build all applications' }}
     needs: resolve
     if: >-
-      needs.resolve.outputs.docs_only != 'true' &&
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.id == github.event.repository.id) &&
       needs.resolve.outputs.external != 'true' &&
@@ -142,12 +144,15 @@ jobs:
         env:
           CANDIDATE: ${{ needs.resolve.outputs.commit }}
         run: '[[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]'
+      - *documentation_result
       - name: Check out the pinned source
+        if: needs.resolve.outputs.docs_only != 'true'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
           ref: ${{ needs.resolve.outputs.commit }}
       - name: Set up Bazel and restore eligible caches
+        if: needs.resolve.outputs.docs_only != 'true'
         id: bazel
         uses: ./.github/actions/bazel-setup
         with:
@@ -157,8 +162,10 @@ jobs:
             needs.resolve.outputs.external != 'true' &&
             (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') && 'read' || 'none' }}
       - name: Build the vision apps and Logging verification targets
+        if: needs.resolve.outputs.docs_only != 'true'
         run: bash .github/ci/build.sh linux-applications
       - name: Run provider SIGKILL and LoLa reconnection test
+        if: needs.resolve.outputs.docs_only != 'true'
         id: standalone
         run: bazel test --lockfile_mode=error --config=host --test_output=errors //tests:native_restart
       - name: Build lifecycle bundle
@@ -178,7 +185,7 @@ jobs:
           sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar \
             --log-dir "$RUNNER_TEMP/vision-lifecycle" --supervision
       - name: Upload Lifecycle failure logs
-        if: failure()
+        if: failure() && needs.resolve.outputs.docs_only != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-lifecycle-logs
@@ -195,7 +202,6 @@ jobs:
           'Build all applications' || 'Build all applications (cache-disabled path)' }}
     needs: resolve
     if: >-
-      needs.resolve.outputs.docs_only != 'true' &&
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.id != github.event.repository.id ||
        needs.resolve.outputs.external == 'true' ||
@@ -208,12 +214,14 @@ jobs:
   standalone-lola-restart:
     name: ${{ github.event.pull_request.draft && 'Standalone LoLa restart (draft)' || 'Standalone LoLa restart' }}
     needs: [resolve, application-build, application-build-external]
-    if: always() && !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.docs_only != 'true'
+    if: always() && !cancelled() && needs.resolve.result == 'success'
     runs-on: ubuntu-24.04
     permissions: {}
     cache-mode: none
     steps:
+      - *documentation_result
       - name: Require a passing standalone LoLa restart test
+        if: needs.resolve.outputs.docs_only != 'true'
         env:
           RESULT: ${{ needs.application-build.outputs.standalone || needs.application-build-external.outputs.standalone }}
         run: test "$RESULT" = success
@@ -221,12 +229,14 @@ jobs:
   lifecycle-managed-recovery:
     name: ${{ github.event.pull_request.draft && 'Lifecycle managed recovery (draft)' || 'Lifecycle managed recovery' }}
     needs: [resolve, application-build, application-build-external]
-    if: always() && !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.docs_only != 'true'
+    if: always() && !cancelled() && needs.resolve.result == 'success'
     runs-on: ubuntu-24.04
     permissions: {}
     cache-mode: none
     steps:
+      - *documentation_result
       - name: Require passing crash recovery and Alive Supervision
+        if: needs.resolve.outputs.docs_only != 'true'
         env:
           CRASH: ${{ needs.application-build.outputs.managed_crash || needs.application-build-external.outputs.managed_crash }}
           SUPERVISION: ${{ needs.application-build.outputs.managed_supervision || needs.application-build-external.outputs.managed_supervision }}

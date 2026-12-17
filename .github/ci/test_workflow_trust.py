@@ -31,6 +31,52 @@ def script(name, step):
     return textwrap.dedent(re.search(r"^        run: \|\n((?:^          .*\n|^\n)+)", source, re.MULTILINE)[1])
 
 
+class LinuxRequiredChecksTest(unittest.TestCase):
+    def test_docs_only_keeps_required_jobs_scheduled(self):
+        for job_id, name in (
+            ("matcher-and-format", "Matcher and formatting"),
+            ("application-build", "Build all applications"),
+            ("standalone-lola-restart", "Standalone LoLa restart"),
+            ("lifecycle-managed-recovery", "Lifecycle managed recovery"),
+        ):
+            with self.subTest(job=job_id):
+                header, steps = job("linux", job_id).split("    steps:", 1)
+                self.assertIn(f"'{name}'", header)
+                self.assertNotIn("docs_only", header)
+                self.assertIn("documentation_result", steps)
+                if job_id in ("matcher-and-format", "application-build"):
+                    external = job("linux", job_id + "-external")
+                    self.assertIn(f"'{name}'", external)
+                    self.assertNotIn("docs_only", external)
+                    self.assertIn("steps: *" + steps.split("&")[1].splitlines()[0], external)
+        self.assertIn("if: needs.resolve.outputs.docs_only == 'true'", job("linux", "matcher-and-format"))
+
+    def test_docs_only_skips_application_work_and_full_runs_check_outcomes(self):
+        build = job("linux", "application-build").split("      - *documentation_result", 1)[1]
+        for step in build.split("      - name: ")[1:]:
+            with self.subTest(step=step.splitlines()[0]):
+                # The bundle requires Bazel setup and both privileged tests require the bundle.
+                self.assertRegex(
+                    step,
+                    r"if: .*?(needs.resolve.outputs.docs_only != 'true'|steps[.](bazel|bundle)[.]outcome == 'success')",
+                )
+        for job_id, keys in (
+            ("standalone-lola-restart", ["RESULT"]),
+            ("lifecycle-managed-recovery", ["CRASH", "SUPERVISION"]),
+        ):
+            body = job("linux", job_id)
+            self.assertIn("needs.resolve.result == 'success'", body)
+            self.assertIn("if: needs.resolve.outputs.docs_only != 'true'", body)
+            command = body.split("        run: ", 1)[1].strip()
+            for outcome in ("success", "failure", "skipped", ""):
+                for key in keys:
+                    with self.subTest(job=job_id, key=key, outcome=outcome):
+                        env = dict.fromkeys(keys, "success")
+                        env[key] = outcome
+                        result = subprocess.run(["bash", "-c", command], env=env, timeout=10)
+                        self.assertEqual(result.returncode == 0, outcome == "success")
+
+
 class WorkflowPermissionsTest(unittest.TestCase):
     def test_licensed_paths_require_the_canonical_repository_main_and_matching_visibility(self):
         for workflow_name, job_id in (

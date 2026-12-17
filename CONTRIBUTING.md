@@ -25,7 +25,7 @@ The [classifier](.github/ci/documentation_only.sh) from the verified base checks
 - Markdown files directly in `docs/`, `docs/quickstart/`, `docs/tutorials/`, `docs/verification/` or `docs/experiments/`. Names must start with an ASCII letter or digit and use only ASCII letters, digits, hyphens and underscores before `.md`.
 - The tutorial example `docs/tutorials/AGENTS.example.md`
 
-Both sides of a rename count. Empty, unreadable or ambiguous diffs and changes outside this list require full validation. CI still runs its lightweight policy tests, and a fork still needs maintainer review and QNX dispatch. Land classifier changes and their tests before relying on a new directory.
+Both sides of a rename count. Empty, unreadable or ambiguous diffs and changes outside this list require full validation. For documentation-only changes, all four required Linux checks report under their usual names. Matcher and formatting runs the CI policy tests. The build and recovery checks report the classification without running Bazel or launching applications. A fork still needs maintainer review and QNX dispatch. Land classifier changes and their tests before relying on a new directory.
 
 Run `python3 .github/ci/check_links.py` locally before moving or renaming pages. It checks relative links, Markdown headings and explicit HTML anchors across the working tree, including new non-ignored pages. It skips external URLs and reports invalid encodings, symlinks and paths outside the repository as errors.
 

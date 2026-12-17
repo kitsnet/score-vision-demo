@@ -1437,6 +1437,120 @@
         }
       }
     },
+    "//third_party/hailo:dependencies.bzl%hailo": {
+      "general": {
+        "bzlTransitiveDigest": "X6gc/HccWbX0/+mgpFbmDXh5/i6triqU1Nl8vEC3bWI=",
+        "usagesDigest": "432omWbs/1mvGuUsxAj844a7SrlIGsGWC2mTOAeb4S8=",
+        "recordedInputs": [
+          "REPO_MAPPING:,bazel_tools bazel_tools"
+        ],
+        "generatedRepoSpecs": {
+          "hailo_driver": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://codeload.github.com/qnx/hailo8-qnx-pcie-driver/tar.gz/bab8c63a8cc1da58b23b4f166825ce56812d4692"
+              ],
+              "strip_prefix": "hailo8-qnx-pcie-driver-bab8c63a8cc1da58b23b4f166825ce56812d4692",
+              "type": "tar.gz",
+              "sha256": "2f3abf76a8f1af2b0eb0028dbae1bed2ed592af98e9af17cde429b16283dd087",
+              "build_file": "@@//third_party/hailo:driver.BUILD"
+            }
+          },
+          "hailo_runtime": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://codeload.github.com/qnx-ports/hailort/tar.gz/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2"
+              ],
+              "strip_prefix": "hailort-50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2",
+              "type": "tar.gz",
+              "sha256": "05394b5e000b1935ccfce21fd6a2f2267eac6c9f85156cec61b0d1a6df2b28da",
+              "build_file": "@@//third_party/hailo:runtime.BUILD"
+            }
+          },
+          "hailo_spdlog": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://codeload.github.com/gabime/spdlog/tar.gz/e2789531912a5c6ab28a90387f97c52963eec08a"
+              ],
+              "strip_prefix": "spdlog-e2789531912a5c6ab28a90387f97c52963eec08a",
+              "type": "tar.gz",
+              "sha256": "714196bb8df1a4aa11299ab6d02740f136bfd102116ec2993b4f6b22e6c60a41",
+              "build_file": "@@//third_party/hailo:spdlog.BUILD"
+            }
+          },
+          "hailo_protobuf": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://codeload.github.com/protocolbuffers/protobuf/tar.gz/22d0e265de7d2b3d2e9a00d071313502e7d4cccf"
+              ],
+              "strip_prefix": "protobuf-22d0e265de7d2b3d2e9a00d071313502e7d4cccf",
+              "type": "tar.gz",
+              "sha256": "bab1685f92cc4ea5b6420026eef6c7973ae96fc21f4f1a3ee626dc6ca6d77c12",
+              "build_file": "@@//third_party/hailo:protobuf.BUILD"
+            }
+          },
+          "hailo_readerwriterqueue": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://codeload.github.com/cameron314/readerwriterqueue/tar.gz/435e36540e306cac40fcfeab8cc0a22d48464509"
+              ],
+              "strip_prefix": "readerwriterqueue-435e36540e306cac40fcfeab8cc0a22d48464509",
+              "type": "tar.gz",
+              "sha256": "0a15f844f129ac585d751534e4eb1498fcbb890ed9cd08f5041573495b46a4b1",
+              "build_file": "@@//third_party/hailo:readerwriterqueue.BUILD"
+            }
+          },
+          "hailo_pevents": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://codeload.github.com/neosmart/pevents/tar.gz/1209b1fd1bd2e75daab4380cf43d280b90b45366"
+              ],
+              "strip_prefix": "pevents-1209b1fd1bd2e75daab4380cf43d280b90b45366",
+              "type": "tar.gz",
+              "sha256": "f86e3e5dbc714ef9a60b67023c1cf5ea235808b6e1a51e1f28e2b0321730be13",
+              "build_file": "@@//third_party/hailo:pevents.BUILD"
+            }
+          },
+          "hailo_protoc": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://github.com/protocolbuffers/protobuf/releases/download/v3.19.4/protoc-3.19.4-linux-x86_64.zip"
+              ],
+              "sha256": "058d29255a08f8661c8096c92961f3676218704cbd516d3916ec468e139cbd87",
+              "build_file_content": "exports_files([\"bin/protoc\"])"
+            }
+          },
+          "hailo_pci": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://www.qnx.com/download/download/90311/com.qnx.qnx800.target.pci.hw.bcm2712_3.2.0.03100T202609100457L.qpkg"
+              ],
+              "sha256": "d2cf106f7ae0b1ded52ea12bc91be401576fd83d4b5c2048498ed9ff70079bf1",
+              "type": "tar.xz",
+              "build_file_content": "exports_files([\"target/qnx/aarch64le/lib/dll/pci/pci_hw-bcm2712-rpi5.so.3.2\"])"
+            }
+          },
+          "hailo_firmware": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_file",
+            "attributes": {
+              "urls": [
+                "https://hailo-hailort.s3.eu-west-2.amazonaws.com/Hailo8/4.14.0/FW/hailo8_fw.4.14.0.bin"
+              ],
+              "downloaded_file_path": "hailo8_fw.bin",
+              "sha256": "7806e36dadc314f5420232a5551ea68a509eb7a0f5a80b2d2d70034b195f07cf"
+            }
+          }
+        }
+      }
+    },
     "//third_party/tflite:dependencies.bzl%inference": {
       "general": {
         "bzlTransitiveDigest": "VyeqGKjVltdlpOeOM3RvSWIMeyu0X1PSOB7fKIJXQGQ=",

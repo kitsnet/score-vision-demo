@@ -1,0 +1,14 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "readerwriterqueue",
+    hdrs = [
+        "atomicops.h",
+        "readerwriterqueue.h",
+    ],
+    includes = ["."],
+    visibility = ["@hailo_runtime//:__pkg__"],
+)

@@ -1,0 +1,68 @@
+// Copyright 2026 Nikita Belenkiy and contributors
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+#include "apps/pose_estimator/hailo_ipc.h"
+#include "libs/application/frame_time.h"
+#include "score/mw/log/logging.h"
+#include <sys/dispatch.h>
+#include <sys/neutrino.h>
+#include <cerrno>
+#include <cstddef>
+
+namespace vision
+{
+class HailoClient
+{
+  public:
+    ~HailoClient()
+    {
+        if (connection_ >= 0)
+            name_close(connection_);
+    }
+    InferenceTiming estimate(VideoFrame& frame, PoseFrame& pose)
+    {
+        if (connection_ < 0)
+        {
+            if (now_ns() < retry_)
+                return {};
+            connection_ = name_open(hailo::endpoint, _NAME_FLAG_COF_NOEVENT);
+            if (connection_ < 0)
+                return unavailable();
+            score::mw::log::LogInfo("INFR") << "HAILO_CONNECTED";
+        }
+        // One frame in flight. Send only the populated NV12 bytes.
+        uint16_t opcode = hailo::infer;
+        iov_t parts[2], reply;
+        hailo::Result result{};
+        SETIOV(&parts[0], &opcode, sizeof(opcode));
+        SETIOV(&parts[1], &frame, offsetof(VideoFrame, pixels) + frame.size_bytes);
+        SETIOV(&reply, &result, sizeof(result));
+        const uint64_t timeout = 750'000'000;
+        if (TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, nullptr, &timeout, nullptr) < 0 ||
+            MsgSendv(connection_, parts, 2, &reply, 1) != sizeof(result) || result.pose.id != frame.id ||
+            result.pose.count > pose.people.size())
+            return unavailable();
+        pose.count = result.pose.count;
+        pose.people = result.pose.people;
+        return result.timing;
+    }
+
+  private:
+    InferenceTiming unavailable()
+    {
+        const auto now = now_ns();
+        if (now >= log_after_)
+        {
+            score::mw::log::LogWarn("INFR") << "HAILO_UNAVAILABLE" << errno;
+            log_after_ = now + 5'000'000'000;
+        }
+        if (connection_ >= 0)
+            name_close(connection_);
+        connection_ = -1;
+        retry_ = now + 250'000'000;
+        return {};
+    }
+    int connection_{-1};
+    uint64_t retry_{}, log_after_{};
+};
+}  // namespace vision

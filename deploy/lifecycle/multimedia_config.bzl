@@ -12,7 +12,11 @@ def _multimedia_config_impl(ctx):
         ("--threads", "vision_movenet_threads"),
         ("--hud", "vision_viewer_hud"),
     ]:
-        if setting in ctx.var:
+        if setting == "vision_estimator" and ctx.attr.hailo:
+            args.add(option, "hailo")
+        elif setting in ctx.var:
+            if setting == "vision_estimator" and ctx.var[setting] == "hailo":
+                fail("Use the dedicated Hailo live policy collection image")
             args.add(option, ctx.var[setting])
     ctx.actions.run(
         executable = ctx.attr.generator[DefaultInfo].files_to_run,
@@ -27,6 +31,7 @@ multimedia_config = rule(
     attrs = {
         "config": attr.label(allow_single_file = True, mandatory = True),
         "generator": attr.label(cfg = "exec", executable = True, mandatory = True),
+        "hailo": attr.bool(),
         "identities": attr.label(allow_single_file = True, mandatory = True),
         "out": attr.output(mandatory = True),
     },

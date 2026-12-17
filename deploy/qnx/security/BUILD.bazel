@@ -206,3 +206,24 @@ pkg_files(
     tags = ["manual"],
     visibility = ["//deploy/qnx:__pkg__"],
 )
+
+genrule(
+    name = "hailo_live_policy",
+    srcs = _POLICY_INPUTS + ["processes/rpi5_hailo_live.txt"],
+    outs = ["secpol-hailo-live.bin"],
+    cmd = _COMPILE_POLICY,
+    exec_compatible_with = _POLICY_EXEC_PLATFORM,
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:qnx"],
+    tools = _POLICY_COMPILER_TOOLS,
+)
+
+pkg_files(
+    name = "hailo_live_baseline",
+    srcs = [":hailo_live_policy"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/proc/boot",
+    renames = {":hailo_live_policy": "secpol-collection.bin"},
+    tags = ["manual"],
+    visibility = ["//deploy/qnx:__pkg__"],
+)

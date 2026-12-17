@@ -45,6 +45,7 @@ test_suite(
     tags = ["manual"],
     tests = [
         ":format.check",
+        "//apps/pose_estimator:yolo_pose_test",
         "//apps/pose_viewer:hud_model_test",
         "//apps/pose_viewer:live_presentation_test",
         "//apps/pose_viewer:matcher_test",

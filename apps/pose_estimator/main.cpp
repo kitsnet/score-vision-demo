@@ -1,6 +1,9 @@
 // Copyright 2026 Nikita Belenkiy and contributors
 // SPDX-License-Identifier: Apache-2.0
 #include "apps/pose_estimator/movenet.h"
+#ifdef VISION_HAILO_CLIENT
+#include "apps/pose_estimator/hailo_client.h"
+#endif
 #include "interfaces/types.h"
 #include "libs/application/application.h"
 #include "libs/application/frame_time.h"
@@ -47,7 +50,8 @@ void stall_if_requested(const std::string& marker, FrameId frame)
         std::this_thread::sleep_for(25ms);
 }
 
-void estimator(MoveNet* model)
+template <class Model, size_t N, size_t M>
+void estimator(Model* model, const char (&first_label)[N], const char (&frame_label)[M])
 {
     Subscriber<Camera> camera_service;
     Publisher<Pose> pose_service;
@@ -84,6 +88,12 @@ void estimator(MoveNet* model)
                 pose.estimator_epoch = estimator_epoch;
                 pose.start_ns = now_ns();
                 timing = model->estimate(*latest, pose);
+                if (!timing.finished_ns)
+                {
+                    health.report_progress();
+                    std::this_thread::sleep_for(10ms);
+                    continue;
+                }
                 pose.end_ns = timing.finished_ns;
             }
             else
@@ -106,11 +116,11 @@ void estimator(MoveNet* model)
                 if (first_inference)
                 {
                     score::mw::log::LogInfo("INFR")
-                        << "MOVENET_FIRST_NS" << estimator_epoch << preprocess << invoke << postprocess;
+                        << first_label << estimator_epoch << preprocess << invoke << postprocess;
                     first_inference = false;
                 }
                 score::mw::log::LogDebug("INFR")
-                    << "MOVENET_FRAME_NS" << estimator_epoch << pose.id.epoch << pose.id.sequence << pose.count
+                    << frame_label << estimator_epoch << pose.id.epoch << pose.id.sequence << pose.count
                     << pose.capture_ns << pose.start_ns << preprocess << invoke << postprocess << published_ns;
             }
         }
@@ -126,6 +136,14 @@ int main(int argc, char** argv)
         argc,
         argv,
         [&]() {
+#ifdef VISION_HAILO_CLIENT
+            if (argc == 3 && std::string_view(argv[2]) == "--hailo")
+            {
+                HailoClient client;
+                estimator(&client, "HAILO_FIRST_NS", "HAILO_FRAME_NS");
+                return;
+            }
+#endif
             std::optional<MoveNet> model;
             if (argc == 3)
             {
@@ -137,7 +155,7 @@ int main(int argc, char** argv)
                 score::mw::log::LogInfo("INFR")
                     << "MOVENET_LOAD_NS" << getpid() << long_edge << threads << now_ns() - start;
             }
-            estimator(model ? &*model : nullptr);
+            estimator(model ? &*model : nullptr, "MOVENET_FIRST_NS", "MOVENET_FRAME_NS");
         },
         "[model.tflite]");
 }

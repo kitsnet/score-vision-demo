@@ -1,0 +1,19 @@
+--- hailort/libhailort/src/hef/hef.cpp
++++ hailort/libhailort/src/hef/hef.cpp
+@@ -1870,3 +1870,16 @@
+         return HAILO_INTERNAL_FAILURE;
+     }
++    // Model Zoo v2.11.0 Hailo-8L YOLOv8s-pose reports an unpadded width for
++    // conv71. The core sends 24 bytes per row and 4.14 cannot strip this
++    // padding in hardware. Preserve all rows for the NHCW to NHWC transform.
++    if (!hw_padding_supported && (direction == HAILO_D2H_STREAM) &&
++        (info.name() == "yolov8s_pose/conv71") &&
++        (layer_info.format.order == HAILO_FORMAT_ORDER_NHCW) &&
++        (layer_info.hw_data_bytes == 1) && (layer_info.hw_shape.features == 1) &&
++        (layer_info.hw_shape.width == 20) && (layer_info.hw_shape.height == 20) &&
++        (layer_info.nn_stream_config.core_buffers_per_frame == 20) &&
++        (layer_info.nn_stream_config.core_bytes_per_buffer == 24)) {
++        layer_info.hw_shape.width = layer_info.nn_stream_config.core_bytes_per_buffer;
++    }
++
+     layer_info.name = info.name();

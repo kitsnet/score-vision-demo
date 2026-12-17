@@ -1439,7 +1439,7 @@
     },
     "//third_party/hailo:dependencies.bzl%hailo": {
       "general": {
-        "bzlTransitiveDigest": "SeRI6n8am7yt2osOy3tJi9Eup81XRPnRHKLvGJLOOkE=",
+        "bzlTransitiveDigest": "hGEfL9HWQcujnJ85YNNv8ftpsoZkFaBvkc51Q/bZcyM=",
         "usagesDigest": "432omWbs/1mvGuUsxAj844a7SrlIGsGWC2mTOAeb4S8=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -1466,7 +1466,10 @@
               "strip_prefix": "hailort-50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2",
               "type": "tar.gz",
               "sha256": "05394b5e000b1935ccfce21fd6a2f2267eac6c9f85156cec61b0d1a6df2b28da",
-              "build_file": "@@//third_party/hailo:runtime.BUILD"
+              "build_file": "@@//third_party/hailo:runtime.BUILD",
+              "patches": [
+                "@@//third_party/hailo:conv71-padding.patch"
+              ]
             }
           },
           "hailo_spdlog": {

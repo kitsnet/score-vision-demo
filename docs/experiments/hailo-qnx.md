@@ -29,7 +29,7 @@ The runtime output is named `libhailort.so`. Its ELF soname and the example’s 
 
 HailoRT 4.14 [requires HEF header version 0](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/src/hef/hef.cpp#L367). The first eight bytes of the [v2.19.0 YOLOv8s-pose HEF](https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v2.19.0/hailo8l/yolov8s_pose.hef) are `01 48 45 46 00 00 00 02`. The last four bytes encode version 2 in network byte order. That file fails the version check.
 
-Two older YOLOv8s-pose files passed a static inspection. Both have version 0, the declared payload length and MD5, and [architecture 3 (Hailo-8L)](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/hef.proto#L80). Their required extension IDs 0, 3, 4, 12 and 26 appear in the [runtime's supported list](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/src/hef/hef_internal.hpp). Only the diagnostic image downloads the v2.11.0 model.
+Two older YOLOv8s-pose files passed a static inspection. Both have version 0, the declared payload length and MD5, and [architecture 3 (Hailo-8L)](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/hef.proto#L80). Their required extension IDs 0, 3, 4, 12 and 26 appear in the [runtime's supported list](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/src/hef/hef_internal.hpp). Only the Hailo diagnostic images download the v2.11.0 model.
 
 | Model Zoo HEF | Compiler SDK | File SHA-256 |
 | --- | --- | --- |
@@ -81,4 +81,43 @@ The HEF has a 640 × 640 × 3 uint8 input and nine outputs. Each grid has three 
 
 The first image reused the multimedia collector's relabeled channels while keeping multimedia services restricted. Sensor initialization could not connect to Screen and camera startup returned error 2. The revised image uses the reviewed channel labels. On the second cold boot (IFS SHA-256 `e5d9dd1e06090bc9051f983a94e03148b4822ae717ecebc7641c48d095996f3a`), the packaged probe passed twice and again after driver restart. The driver reported firmware already loaded on restart. The managed MoveNet estimator logged its first inference. IMX708 published 150 frames and Screen posted 150 in a five-second interval. Both continued across driver restart. The collector still recorded Screen trace path requests and DRM peer-memory denials during inspection. No application permissions were added.
 
-The probe mapped dynamically allocated physical RAM during inference. Avoid copying observed addresses into a permanent policy. Resolve the DMA access model before granting any managed process accelerator access. Pose decoding, accuracy, timing and enforced operation remain separate checks.
+The probe mapped dynamically allocated physical RAM during inference. Avoid copying observed addresses into a permanent policy. Resolve the DMA access model before granting any managed process accelerator access. The live image below exercises pose decoding separately. Accuracy, timing and enforced operation require their own evidence.
+
+## Live camera image
+
+Build from the repository root with the same package cache as the probe.
+
+```bash
+bazel build --config=qnx-aarch64 --lockfile_mode=error --define=vision_viewer_hud=1 \
+  --distdir="$distdir" --distdir="$HOME/.qnx/swupdate/cache/binary" \
+  //deploy/qnx/rpi5:hailo_live_policy_collection_image
+```
+
+Keep the known-good MoveNet IFS and a backup of the boot configuration. Copy `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-hailo-live-policy-collection.bin` to the boot partition and compare SHA-256 digests before selecting `kernel=ifs-rpi5-hailo-live-policy-collection.bin` in the Pi 5 section. Restore the original Pi 5 kernel line for normal operation. This image has a mutable diagnostic policy. The board script starts the driver and worker automatically. Leave the standalone probe idle while the worker owns the device.
+
+Launch Manager passes `--hailo` to the estimator. The worker uses one persistent set of virtual streams for the pinned 8L HEF. It centers the RGB image in a 640 × 640 square with padding value 114. Each head uses its own quantization. Following the [Hailo YOLOv8 pose decoder](https://github.com/hailo-ai/hailo_model_zoo/blob/master/hailo_model_zoo/core/postprocessing/pose_estimation_postprocessing.py), the worker converts four 16-bin distributions to box distances and applies a sigmoid to joint visibility. This experiment accepts person scores of at least 0.35 and suppresses boxes with intersection over union above 0.5 across all three grids. It removes padding, clears joints outside the camera image and returns at most 16 people.
+
+Check serial for `HAILO worker ready` and five-second counts. The people counter sums detections across frames. The invocation time is for the last frame in the interval. Check the managed log separately.
+
+```sh
+grep -E 'READY|HAILO_|IMX708_|SCREEN_|RAW|OVERLAY' /var/score-vision/lifecycle.log | tail -30
+pidin -F "%a %48_ %n" | grep -E "hailo|vision_"
+```
+
+Require `HAILO_CONNECTED` and `HAILO_FIRST_NS`, sustained capture and presentation, and visible overlays that follow people and disappear in an empty scene. The first timing interval includes transfer to the worker. Compare estimator PIDs and camera epochs across a managed estimator restart. For shutdown, stop Launch Manager first, terminate the worker and wait for it to release the device, then terminate the driver. Follow the [multimedia shutdown sequence](../../deploy/qnx/rpi5/README.md#multimedia-shutdown-and-reboot) and collect policy observations.
+
+### Live diagnostic observations
+
+The first live boot (IFS SHA-256 `3afc4789a9621f93f7fd957baea954c3e778662cd0e9203936fb0320ba9ef27f`) kept IMX708 and Screen running near 30 FPS while the worker rejected the default layout. HailoRT 4.14 preserves FCR for several outputs in automatic mode. A replacement worker in RAM requested NHWC explicitly. The existing estimator connected and recorded its first inference. Two intervals processed 143 frames each in 5.024 and 5.018 seconds, about 28.5 FPS. Sampled accelerator calls took about 20.4 ms. These are single-frame, closed-loop observations with the estimator's 10 ms sleep, not a throughput benchmark.
+
+The HDMI observer saw extra skeletons around a real person. The 20 × 20 score head (`yolov8s_pose/conv71`) reported a logical and padded width of 20, but its HEF core configuration specifies 20 buffers of 24 bytes. Peaks at offsets 234, 258, 282 and 306 in one frame were a row apart. Interpreting them at a stride of 20 paired them with unrelated boxes and joints. Some incorrect detections scored above 0.9. A RAM-only diagnostic indexed the available scores at stride 24 and cleared unavailable cells. The observer confirmed the overlay followed movement without the earlier duplicates. The managed estimator kept PID 327699 and reconnected across worker restarts. The diagnostic did not retain camera images.
+
+A 400-byte buffer cannot hold all 20 padded rows. The [compatibility patch](../../third_party/hailo/conv71-padding.patch) sets the hardware width for this specific output and layout so the existing HailoRT NHCW-to-NHWC conversion can strip the four padding bytes from each row. The HEF and PCIe driver are unchanged. The worker refuses to start unless the physical score stream reports 480 bytes and a 24-element row. The temporary decoder workaround is absent from the image.
+
+### Patched image cold boot
+
+The Pi 5 cold-booted the image built from `7e7ff78` (IFS SHA-256 `6bd0e4d2e15754b6e0a7d1b76c6f9be3694e75c08989ab926a7851afdc19b5f3`) under selective policy collection. The packaged driver and worker started automatically. The estimator ran as UID and GID 21002 in `vision_estimator_t`, connected and recorded its first inference. The HDMI observer confirmed that the skeleton followed movement without the earlier duplicates and disappeared when the person left the scene.
+
+The worker completed 143 frames in 5.031 seconds and 143 in 5.019 seconds, about 28.5 FPS. The last accelerator calls in those intervals took 20.36 and 20.35 ms. In a steady interval IMX708 published 150 frames in 5.001 seconds and Screen posted 150 in 5.003 seconds at 1920 × 1080 with 768 × 432 buffers. The optional Ethernet link timed out independently. The collector reported Screen trace-path requests.
+
+A managed SIGKILL of estimator PID 327701 triggered RawVision. The State Manager requested FullVision once. Replacement PID 856086 connected to the existing worker and completed inference with a new estimator epoch. The HUD reported 3.04 seconds from fallback to restored FullVision. Camera 327698, viewer 327699, worker 401437 and driver 413706 retained their PIDs. The next steady worker interval reached 143 frames in 5.016 seconds. This run covered estimator process exit. A separate Alive supervision fault on a fresh boot, controlled accuracy comparisons and operation under immutable policy remain open.

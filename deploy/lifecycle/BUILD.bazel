@@ -363,6 +363,7 @@ py_test(
         ":autonomous_platform_config",
         ":control_manifest_template",
         ":deployment_manifests",
+        ":hailo_platform_config",
         ":logging_config",
         ":multimedia_platform_config",
         ":platform_config",
@@ -410,4 +411,31 @@ py_library(
         "//tests/qnx:__pkg__",
     ],
     deps = ["//:manifests"],
+)
+
+multimedia_config(
+    name = "hailo_platform_config",
+    out = "hailo/launch_manager_config.json",
+    config = "launch_manager_config.json",
+    generator = ":generate_launch_config",
+    hailo = True,
+    identities = "identities.json",
+)
+
+launch_manager_config(
+    name = "hailo_config",
+    config = ":hailo/launch_manager_config.json",
+)
+
+pkg_files(
+    name = "qnx_hailo_config",
+    srcs = [
+        "logging.json",
+        ":hailo_config_lm_bin",
+    ],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/opt/score-vision/lifecycle/etc",
+    strip_prefix = strip_prefix.files_only(),
+    target_compatible_with = ["@platforms//os:qnx"],
+    visibility = ["//deploy/qnx:__pkg__"],
 )

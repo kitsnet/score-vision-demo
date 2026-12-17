@@ -1,0 +1,3 @@
+# The diagnostic worker runs in the probe domain. Only the estimator
+# connects to it. DMA access stays outside the managed application.
+allow vision_estimator_t rpi5_hailo_probe_t:channel connect;

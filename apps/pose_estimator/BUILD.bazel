@@ -1,18 +1,29 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 
 cc_binary(
     name = "pose_estimator",
     srcs = [
+        "inference_timing.h",
         "main.cpp",
         "movenet.cpp",
         "movenet.h",
-    ],
+    ] + select({
+        ":pi": [
+            "hailo_client.h",
+            "hailo_ipc.h",
+        ],
+        "//conditions:default": [],
+    }),
     linkopts = select({
         "@platforms//os:qnx": [],
         "//conditions:default": ["-ldl"],
+    }),
+    local_defines = select({
+        ":pi": ["VISION_HAILO_CLIENT"],
+        "//conditions:default": [],
     }),
     visibility = [
         "//:__pkg__",
@@ -30,5 +41,56 @@ cc_binary(
         "//libs/transport",
         "@score_baselibs//score/mw/log",
         "@score_logging//score/mw/log/backend:remote",
+    ],
+)
+
+config_setting(
+    name = "pi",
+    constraint_values = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:qnx",
+    ],
+)
+
+cc_library(
+    name = "yolo_pose",
+    srcs = ["yolo_pose.cpp"],
+    hdrs = ["yolo_pose.h"],
+    deps = [
+        "//interfaces",
+        "//libs/image",
+    ],
+)
+
+cc_binary(
+    name = "hailo_worker",
+    srcs = [
+        "hailo_ipc.h",
+        "hailo_worker.cpp",
+        "inference_timing.h",
+    ],
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:qnx",
+    ],
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+    deps = [
+        ":yolo_pose",
+        "//interfaces",
+        "//libs/application:frame_time",
+        "@hailo_runtime//:c_api",
+    ],
+)
+
+cc_test(
+    name = "yolo_pose_test",
+    size = "small",
+    srcs = ["yolo_pose_test.cpp"],
+    deps = [
+        ":yolo_pose",
+        "//interfaces",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )

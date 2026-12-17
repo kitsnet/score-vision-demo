@@ -219,6 +219,13 @@ class ManifestTest(unittest.TestCase):
                     self.assertEqual(sandbox["supplementary_group_ids"], [])
                     self.assertEqual(sandbox.get("security_policy"), identity["security_type"] if enforced else None)
 
+    def test_hailo_config_selects_live_estimator_only(self):
+        config = json.loads((DIRECTORY / "hailo" / "launch_manager_config.json").read_text())
+        estimator = config["components"]["pose_estimator"]
+        self.assertEqual(estimator["component_properties"]["process_arguments"], ["etc/pose_estimator.json", "--hailo"])
+        self.assertNotIn("VISION_TFLITE_LIBRARY", estimator["deployment_config"]["environmental_variables"])
+        self.assertEqual(estimator["deployment_config"]["sandbox"]["security_policy"], "vision_estimator_t")
+
     def test_multimedia_config_preserves_managed_lifecycle(self):
         default = json.loads((DIRECTORY / "autonomous" / "launch_manager_config.json").read_text())
         multimedia = json.loads((DIRECTORY / "multimedia" / "launch_manager_config.json").read_text())

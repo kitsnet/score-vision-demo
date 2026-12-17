@@ -189,3 +189,16 @@ pkg_filegroup(
     tags = ["manual"],
     visibility = ["//deploy/qnx/rpi5:__pkg__"],
 )
+
+pkg_filegroup(
+    name = "hailo_live_payload",
+    srcs = [
+        ":shared_payload",
+        "//deploy/lifecycle:qnx_hailo_config",
+        "//deploy/lifecycle:qnx_multimedia_binaries",
+        "//deploy/qnx/security:collection_startup",
+        "//deploy/qnx/security:hailo_live_baseline",
+    ],
+    tags = ["manual"],
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+)

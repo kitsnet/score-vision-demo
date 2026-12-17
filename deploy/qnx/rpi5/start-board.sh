@@ -53,3 +53,18 @@ start_network &
 if [ -x /proc/boot/start-multimedia.sh ]; then
     /proc/boot/start-multimedia.sh &
 fi
+
+# Only the live diagnostic image includes this worker.
+start_hailo() {
+    boot_scope=hailo
+    . /opt/score-vision/lifecycle/etc/identities.sh
+    "$policy_exec" rpi5_hailo_driver_t /sbin/hailo8-qnx-pcie-driver &
+    driver_pid=$!
+    boot_step driver-ready waitfor /dev/hailo 10
+    boot_step driver-running kill -0 "$driver_pid"
+    export HAILORT_LOGGER_PATH=NONE
+    exec "$policy_exec" rpi5_hailo_probe_t /bin/hailo_worker "${pose_estimator_credentials%:*}"
+}
+if [ -x /bin/hailo_worker ]; then
+    start_hailo &
+fi

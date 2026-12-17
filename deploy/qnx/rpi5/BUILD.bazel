@@ -322,3 +322,33 @@ rpi5_ifs(
     tags = ["manual"],
     target_compatible_with = _QNX_AARCH64,
 )
+
+pkg_files(
+    name = "hailo_worker",
+    srcs = ["//apps/pose_estimator:hailo_worker"],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/bin",
+    strip_prefix = strip_prefix.files_only(),
+    tags = ["manual"],
+)
+
+rpi5_ifs(
+    name = "hailo_live_policy_collection_image",
+    srcs = _BOARD_INPUTS + _MULTIMEDIA_COMPONENTS + [
+        ":hailo_tools",
+        ":hailo_worker",
+        "//deploy/qnx:hailo_live_payload",
+    ],
+    out = "ifs-rpi5-hailo-live-policy-collection.bin",
+    build_file = ":firmware.build",
+    extra_build_files = [
+        "system.build",
+        "//deploy/qnx/rpi5/multimedia:runtime.build",
+        "hailo-collection.build",
+    ],
+    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
+    policy_collection = True,
+    startup = ":startup-bcm2712-rpi5",
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)

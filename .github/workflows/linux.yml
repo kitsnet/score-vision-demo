@@ -137,8 +137,7 @@ jobs:
     cache-mode: read
     outputs: &integration_outputs
       standalone: ${{ steps.standalone.outcome }}
-      managed_crash: ${{ steps.managed_crash.outcome }}
-      managed_supervision: ${{ steps.managed_supervision.outcome }}
+      managed: ${{ steps.managed.outcome }}
     steps: &application_steps
       - name: Require a resolved candidate
         env:
@@ -164,32 +163,27 @@ jobs:
       - name: Build the vision apps and Logging verification targets
         if: needs.resolve.outputs.docs_only != 'true'
         run: bash .github/ci/build.sh linux-applications
-      - name: Run provider SIGKILL and LoLa reconnection test
+      - name: Run standalone LoLa restart in ITF Docker
         if: needs.resolve.outputs.docs_only != 'true'
         id: standalone
-        run: bazel test --lockfile_mode=error --config=host --test_output=errors //tests:native_restart
-      - name: Build lifecycle bundle
-        id: bundle
+        run: |
+          bazel test --lockfile_mode=error --config=itf-linux --nocache_test_results \
+            --test_output=errors //tests/linux:restart
+      - name: Verify crash recovery, failed initialization and Alive Supervision in ITF Docker
+        id: managed
         if: ${{ !cancelled() && steps.bazel.outcome == 'success' }}
-        run: bash .github/ci/build.sh linux-lifecycle
-      - name: Verify managed identities and lifecycle recovery
-        id: managed_crash
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
-          sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar \
-            --log-dir "$RUNNER_TEMP/vision-lifecycle"
-      - name: Verify Alive Supervision and bounded stall recovery
-        id: managed_supervision
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
-        run: |
-          sudo -n python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar \
-            --log-dir "$RUNNER_TEMP/vision-lifecycle" --supervision
+          bazel test --lockfile_mode=error --config=itf-linux --define=vision_viewer_hud=1 \
+            --nocache_test_results --nozip_undeclared_test_outputs --test_output=errors //tests/linux:lifecycle
+          for scenario in recovery initialization-failure supervision; do
+            test -s "bazel-testlogs/tests/linux/lifecycle/test.outputs/$scenario.log"
+          done
       - name: Upload Lifecycle failure logs
         if: failure() && needs.resolve.outputs.docs_only != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-lifecycle-logs
-          path: ${{ runner.temp }}/vision-lifecycle/*.log
+          path: bazel-testlogs/tests/linux/lifecycle/test.outputs/*.log
           if-no-files-found: ignore
 
   application-build-external:
@@ -235,9 +229,8 @@ jobs:
     cache-mode: none
     steps:
       - *documentation_result
-      - name: Require passing crash recovery and Alive Supervision
+      - name: Require all three managed scenarios
         if: needs.resolve.outputs.docs_only != 'true'
         env:
-          CRASH: ${{ needs.application-build.outputs.managed_crash || needs.application-build-external.outputs.managed_crash }}
-          SUPERVISION: ${{ needs.application-build.outputs.managed_supervision || needs.application-build-external.outputs.managed_supervision }}
-        run: test "$CRASH" = success && test "$SUPERVISION" = success
+          RESULT: ${{ needs.application-build.outputs.managed || needs.application-build-external.outputs.managed }}
+        run: test "$RESULT" = success

@@ -11,9 +11,9 @@ build:host --config=_common
 build:host --cxxopt=-std=c++17
 build:host --cxxopt=-Wno-error=deprecated-declarations
 build:host --cxxopt=-Wno-error=mismatched-new-delete
-test:itf-linux --config=host
-test:itf-linux --define=vision_logging=remote-diagnostic
-test:itf-linux --@rules_python//python/config_settings:bootstrap_impl=script
+build:itf-linux --config=host
+build:itf-linux --define=vision_logging=remote-diagnostic
+build:itf-linux --@rules_python//python/config_settings:bootstrap_impl=script
 
 # QNX builds need a myQNX account with a QNX 8 license. For eligible personal
 # non-commercial use, see https://www.qnx.com/products/everywhere/.

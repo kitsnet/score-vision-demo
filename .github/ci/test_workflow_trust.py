@@ -55,26 +55,47 @@ class LinuxRequiredChecksTest(unittest.TestCase):
         build = job("linux", "application-build").split("      - *documentation_result", 1)[1]
         for step in build.split("      - name: ")[1:]:
             with self.subTest(step=step.splitlines()[0]):
-                # The bundle requires Bazel setup and both privileged tests require the bundle.
                 self.assertRegex(
                     step,
-                    r"if: .*?(needs.resolve.outputs.docs_only != 'true'|steps[.](bazel|bundle)[.]outcome == 'success')",
+                    r"if: .*?(needs.resolve.outputs.docs_only != 'true'|steps[.]bazel[.]outcome == 'success')",
                 )
-        for job_id, keys in (
-            ("standalone-lola-restart", ["RESULT"]),
-            ("lifecycle-managed-recovery", ["CRASH", "SUPERVISION"]),
-        ):
+        for job_id, output in (("standalone-lola-restart", "standalone"), ("lifecycle-managed-recovery", "managed")):
             body = job("linux", job_id)
             self.assertIn("needs.resolve.result == 'success'", body)
             self.assertIn("if: needs.resolve.outputs.docs_only != 'true'", body)
             command = body.split("        run: ", 1)[1].strip()
+            for source in ("application-build", "application-build-external"):
+                self.assertIn(f"needs.{source}.outputs.{output}", body)
             for outcome in ("success", "failure", "skipped", ""):
-                for key in keys:
-                    with self.subTest(job=job_id, key=key, outcome=outcome):
-                        env = dict.fromkeys(keys, "success")
-                        env[key] = outcome
-                        result = subprocess.run(["bash", "-c", command], env=env, timeout=10)
-                        self.assertEqual(result.returncode == 0, outcome == "success")
+                with self.subTest(job=job_id, outcome=outcome):
+                    result = subprocess.run(["bash", "-c", command], env={"RESULT": outcome}, timeout=10)
+                    self.assertEqual(result.returncode == 0, outcome == "success")
+
+    def test_linux_runs_uncached_itf_and_requires_all_managed_logs(self):
+        build = job("linux", "application-build")
+        steps = build.split("      - name: ")
+        standalone = next(step for step in steps if "//tests/linux:restart" in step)
+        managed = next(step for step in steps if "//tests/linux:lifecycle" in step)
+        for step in (standalone, managed):
+            self.assertIn("--config=itf-linux", step)
+            self.assertIn("--nocache_test_results", step)
+        self.assertIn("--define=vision_viewer_hud=1", managed)
+        self.assertIn("--nozip_undeclared_test_outputs", managed)
+        outputs = Path("bazel-testlogs/tests/linux/lifecycle/test.outputs")
+        self.assertIn(f"path: {outputs}/*.log", build)
+        command = textwrap.dedent(managed.split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as work:
+            logs = Path(work) / outputs
+            logs.mkdir(parents=True)
+            for missing in ("recovery", "initialization-failure", "supervision", None):
+                for name in ("recovery", "initialization-failure", "supervision"):
+                    (logs / f"{name}.log").write_text("" if missing == name else "console output")
+                for status in (0, 1):
+                    with self.subTest(missing=missing, status=status):
+                        result = subprocess.run(
+                            ["bash", "-ec", f"bazel() {{ return {status}; }}\n" + command], cwd=work, timeout=10
+                        )
+                        self.assertEqual(result.returncode == 0, missing is None and status == 0)
 
 
 class WorkflowPermissionsTest(unittest.TestCase):

@@ -8,22 +8,18 @@ The [communication integration rule](https://github.com/eclipse-score/communicat
 
 | Environment | Decision |
 | --- | --- |
-| [Native Linux CI](../../.github/workflows/linux.yml) | Keep application, middleware and Logging builds and the portable tests on the runner. Move real LoLa runtime checks to ITF Docker. Until then, keep randomized IDs and managed vision occupancy checks on the shared runner. |
+| [Linux CI](../../.github/workflows/linux.yml) | Keep application, middleware and Logging builds and portable tests on the runner. Run genuine LoLa integration scenarios in ITF Docker. |
 | Direct Linux shell | Preserve unprivileged startup and randomized IDs for development. Concurrent sessions and interrupted runs can share state. Random selection reduces collision risk without reserving IDs. |
-| Linux Docker | Fixed IDs are suitable for standalone restart in a fresh container. Before adopting them for managed tests, give crash recovery, failed initialization and supervision separate fresh targets. The [current test](../../tests/linux/test_lifecycle.py) runs all three in one function. Keep randomized IDs for shared targets. |
+| Linux Docker | Each of the four cases gets a fresh container. Fixed IDs are suitable within that boundary. Keep randomized IDs for shared targets. |
 | QNX QEMU | Fixed IDs are suitable for standalone restart with one fresh guest per test invocation. Retain the distinct randomized, manually staged Lifecycle tests and the existing fixed autonomous manifests. Keep crash and supervision in separate autonomous boots. |
 
-These are recommendations for a follow-up. Allocation is unchanged. Never sweep shared discovery directories or shared memory. If teardown is interrupted, discard the owned target before retrying. Avoid sharing the host's LoLa paths or IPC namespace with test containers.
+Service ID allocation is unchanged. Never sweep shared discovery directories or shared memory. If teardown is interrupted, discard the owned target before retrying. Avoid sharing the host's LoLa paths or IPC namespace with test containers.
 
 ## Linux CI migration
 
-The [Docker restart test](../../tests/linux/test_restart.py) runs the same [standalone scenario](../../tests/restart.py) as `//tests:native_restart`. The [Docker Lifecycle test](../../tests/linux/test_lifecycle.py) invokes the same [managed scenarios](../../tests/lifecycle.py) as the runner. No current application assertion requires the runner's own IPC namespace. Docker coverage alone does not verify a developer host's permissions or behavior with stale state.
+The [Docker restart test](../../tests/linux/test_restart.py) runs the same [standalone scenario](../../tests/restart.py) as `//tests:native_restart` under UID and GID 22000 with supplementary groups cleared. The [Docker Lifecycle test](../../tests/linux/test_lifecycle.py) runs the [managed scenarios](../../tests/lifecycle.py) as separate pytest cases. Each requires a new deployment directory. Reusing the container with `--keep-target` fails before a second deployment starts.
 
-Before switching the required checks to Docker and adopting fixed IDs, verify the following on a hosted runner.
-
-1. Run the standalone scenario as an explicitly unprivileged user. The current Docker command inherits the image's root user. Keep managed credential transitions and checks for each application's UID, GID and supplementary groups.
-2. Give standalone restart, managed crash recovery, failed initialization and Alive Supervision independent containers. Split the two deployments currently combined by the default managed command. Preserve manifests, proxies and subscriptions across restarts within each scenario.
-3. Keep the existing required check names and propagate failures from every scenario. Preserve HUD and remote logging assertions. Collect complete failure logs before container teardown and retain the `linux-lifecycle-logs` artifact.
+The managed harness downloads each complete Launch Manager log before fixture teardown, including on assertion failure. CI requires all three logs and retains the `linux-lifecycle-logs` failure artifact. The crash case observes multicast DLTv1 and the recovery tests check the HUD. Docker coverage does not verify a developer host's permissions or behavior with stale state.
 
 An optional diagnostic aid is ITF's [on-target DLT receiver](https://github.com/eclipse-score/itf/blob/v0.7.0/score/itf/plugins/dlt/__init__.py). A temporary Docker probe at `f851606` ran it alongside the existing multicast assertions. It captured 683 records in a standard `.dlt` file, including replacement estimator readiness. The CI migration can proceed independently of trace collection.
 

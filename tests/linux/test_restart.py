@@ -32,7 +32,8 @@ def test_three_process_restart(target):
         target.upload(str(runfiles / file), f"{directory}/{file}")
 
     result = target.execute(
-        f"cd {directory} && python3 -u -m tests.restart --bin-dir . --logging-config logging --manifest config/mw_com_config.json"
+        f"cd {directory} && setpriv --reuid=22000 --regid=22000 --clear-groups --no-new-privs "
+        "python3 -u -m tests.restart --bin-dir . --logging-config logging --manifest config/mw_com_config.json"
     )
     print(result.output.decode(errors="replace"), end="")
     assert result.exit_code == 0

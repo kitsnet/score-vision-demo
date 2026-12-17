@@ -59,9 +59,9 @@ bazel build --lockfile_mode=error --config=host --define=vision_logging=diagnost
 sudo python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar
 ```
 
-Pass `--log-dir` to collect complete Launch Manager and application console logs for each scenario. On failure, the console excerpt includes the start of the log, application errors and the shutdown records. Linux CI uploads the complete logs as `linux-lifecycle-logs` when the managed job fails.
+Use `--recovery` or `--initialization-failure` to select one deployment. Without a selector the native command still runs both. Pass `--log-dir` to collect complete Launch Manager and application console logs for each scenario. On failure, the console excerpt includes the start of the log, application errors and the shutdown records. Linux CI uploads the complete logs as `linux-lifecycle-logs` when the managed job fails.
 
-For ITF, use either a local Docker daemon or the QNX setup below. The QNX lifecycle test uses a separate guest image target and stages its own manifests for each run.
+For ITF, use either a local Docker daemon or the QNX setup below. The Linux target runs three pytest cases in fresh containers. Leave `--keep-target` off. With `--nozip_undeclared_test_outputs`, the complete logs are under `bazel-testlogs/tests/linux/lifecycle/test.outputs/`. The QNX lifecycle test uses a separate guest image target and stages its own manifests for each run.
 
 ```sh
 bazel test --lockfile_mode=error --config=itf-linux --define=vision_viewer_hud=1 --test_output=all //tests/linux:lifecycle
@@ -185,7 +185,7 @@ Use the Actions result and its recorded checkout SHA when reporting hosted verif
 
 ## Linux CI
 
-The Linux workflow exposes **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, and **Lifecycle managed recovery**. One runner builds the four applications and both Logging verification executables, then runs the standalone SIGKILL and managed Lifecycle scenarios using the same Bazel output base. The managed scenarios verify decoded multicast DLTv1, bounded initialization failure, and Alive supervision. They use the runner's passwordless sudo to apply process credentials. The two integration checks report their respective step results.
+The Linux workflow exposes **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, and **Lifecycle managed recovery**. One runner builds the four applications and both Logging verification executables, then runs the standalone SIGKILL and managed Lifecycle scenarios using the same Bazel output base. ITF runs standalone restart as UID and GID 22000 with no supplementary groups. Each managed case starts its own container with a privileged Launch Manager and checks application credentials. The standalone check reports its own result. The managed check requires all three cases and their logs, including crash recovery with decoded multicast DLTv1, bounded initialization failure and Alive Supervision. Both Bazel test invocations disable result caching.
 
 Matcher and manifest unit tests and the C++, Python and Starlark format tests run in one Bazel invocation on a separate runner. The Linux jobs validate GitHub's prospective merge commit on internal and fork PRs using a read-only contents token. Drafts run the CI policy tests, which also run for proven documentation-only changes. Full validation remains available through manual dispatch. [PR events and dispatch](../CONTRIBUTING.md#pre-merge-ci)
 

@@ -9,15 +9,10 @@ case "$1" in
     time bazel build --lockfile_mode=error --config=host \
       //apps/camera_provider //apps/pose_estimator //apps/pose_viewer //apps/vision_state_manager //tests/logging
     ;;
-  linux-lifecycle)
-    time bazel build --lockfile_mode=error --config=host --define=vision_logging=remote-diagnostic \
-      --define=vision_viewer_hud=1 \
-      //deploy/lifecycle:bundle
-    ;;
   linux-cache)
     bash "$0" linux-applications
-    bash "$0" linux-lifecycle
-    time bazel build --lockfile_mode=error --config=host //tests:native_restart
+    time bazel build --lockfile_mode=error --config=itf-linux --define=vision_viewer_hud=1 \
+      //tests/linux:restart //tests/linux:lifecycle
     time bazel build --lockfile_mode=error //:linux_portable_tests
     ;;
   qnx-x86_64|qnx-x86_64-runtime)

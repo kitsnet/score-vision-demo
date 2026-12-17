@@ -615,6 +615,9 @@ def main():
     scenarios.add_argument("--recovery", action="store_true", help="run only crash recovery")
     scenarios.add_argument("--initialization-failure", action="store_true", help="run only failed initialization")
     parser.add_argument("--log-dir", type=Path, help="copy complete Launch Manager logs to this directory")
+    parser.add_argument(
+        "--isolated-target", action="store_true", help="use fixed service IDs on a fresh private target"
+    )
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("Launch Manager needs privileges to apply the deployment's process credentials")
@@ -622,12 +625,17 @@ def main():
         args.log_dir.mkdir(parents=True, exist_ok=True)
     # Preserve the native command's two deployments unless a single case was requested.
     single_case = args.supervision or args.recovery or args.initialization_failure
+    if args.isolated_target and not single_case:
+        parser.error("select one scenario per isolated target")
     for failure in (args.initialization_failure,) if single_case else (False, True):
         with tempfile.TemporaryDirectory(prefix="vision-lifecycle-") as work:
             directory = Path(work)
             with tarfile.open(args.bundle) as bundle:
                 bundle.extractall(directory, filter="data")
-            subprocess.run([sys.executable, directory / "prepare.py"], check=True)
+            prepare = [sys.executable, directory / "prepare.py"]
+            if args.isolated_target:
+                prepare.append("--isolated-target")
+            subprocess.run(prepare, check=True)
             identities = json.loads((directory / "identities.json").read_text())
             if failure:
                 manifest = directory / "etc/pose_estimator.json"

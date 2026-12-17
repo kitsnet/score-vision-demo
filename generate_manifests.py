@@ -11,6 +11,7 @@ import secrets
 
 
 SERVICE_TEMPLATE = Path(__file__).parent / "config" / "mw_com_config.json"
+DEPLOYMENT_VISION_IDS = {"/Vision/Camera": 50001, "/Vision/Pose": 50002, "/Vision/Status": 50006}
 APPLICATION_IDS = {
     "camera_provider": 11001,
     "pose_estimator": 11002,

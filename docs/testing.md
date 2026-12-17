@@ -28,7 +28,7 @@ The live presentation test advances the camera independently of irregular pose a
 
 The [parser test](../tests/parser_test.py) checks complete console lines, DIAG filtering, frame identities and DLT datagrams without starting any processes or opening sockets.
 
-The manifest test checks the actual build-time JSON outputs, service and application IDs, and the randomized mode used by independent test runs.
+The manifest test checks the actual build-time JSON outputs, service and application IDs, and the randomized mode used on shared hosts.
 
 The Pi shell dependency test compares every repository script in the review with its recorded SHA-256 digest, including both policy activators. After a script changes, review its commands, builtins and sourced files before updating [the review](../deploy/qnx/rpi5/shell-dependencies.json). The licensed image build also checks the packed bytes, generated files and SDK inputs.
 
@@ -87,7 +87,7 @@ Bazel places the executables at `bazel-bin/apps/<role>/<role>`, including builds
 bazel test --lockfile_mode=error --config=itf-linux --test_output=errors //tests/linux:restart
 ```
 
-Reuse the generated role manifests when restarting a process within one session. Each independent test draws a fresh pair of service IDs to reduce collisions with retained LoLa state. For orderly teardown, stop the viewer first, then the estimator, then the camera. This lets consumers release subscriptions before each provider stops offering its service. See [LoLa state between integration tests](verification/lola-isolation.md) for target lifetimes and fixed-ID reuse.
+Reuse the generated role manifests when restarting a process within one session. Native Linux runs draw a fresh pair of service IDs to reduce collisions with retained LoLa state. Standalone ITF tests use Camera 50001 and Pose 50002 in a fresh Docker container or QNX guest. Managed Docker tests also use Control 50003 and Status 50006. Discard the target before repeating a scenario. For orderly teardown, stop the viewer first, then the estimator, then the camera. This lets consumers release subscriptions before each provider stops offering its service. See [LoLa state between integration tests](verification/lola-isolation.md) for target lifetimes and fixed-ID reuse.
 
 ## QNX 8 with LoLa in QEMU
 

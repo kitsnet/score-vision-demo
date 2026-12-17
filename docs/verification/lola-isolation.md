@@ -10,10 +10,10 @@ The [communication integration rule](https://github.com/eclipse-score/communicat
 | --- | --- |
 | [Linux CI](../../.github/workflows/linux.yml) | Keep application, middleware and Logging builds and portable tests on the runner. Run genuine LoLa integration scenarios in ITF Docker. |
 | Direct Linux shell | Preserve unprivileged startup and randomized IDs for development. Concurrent sessions and interrupted runs can share state. Random selection reduces collision risk without reserving IDs. |
-| Linux Docker | Each of the four cases gets a fresh container. Fixed IDs are suitable within that boundary. Keep randomized IDs for shared targets. |
-| QNX QEMU | Fixed IDs are suitable for standalone restart with one fresh guest per test invocation. Retain the distinct randomized, manually staged Lifecycle tests and the existing fixed autonomous manifests. Keep crash and supervision in separate autonomous boots. |
+| Linux Docker | Each of the four cases gets a fresh container. Each uses the fixed deployment IDs for its services. Keep randomized IDs for shared targets. |
+| QNX QEMU | Standalone restart uses fixed IDs in one fresh guest per test invocation. Retain the distinct randomized, manually staged Lifecycle tests and the existing fixed autonomous manifests. Keep crash and supervision in separate autonomous boots. |
 
-Service ID allocation is unchanged. Never sweep shared discovery directories or shared memory. If teardown is interrupted, discard the owned target before retrying. Avoid sharing the host's LoLa paths or IPC namespace with test containers.
+The Docker wrappers opt into fixed IDs with `--isolated-target`. Managed preparation rejects retained markers or shared-memory objects for those IDs. Each standalone wrapper creates a new deployment directory and fails if it already exists. Never sweep shared discovery directories or shared memory. If teardown is interrupted, discard the owned target before retrying. Avoid sharing the host's LoLa paths or IPC namespace with test containers.
 
 ## Linux CI migration
 

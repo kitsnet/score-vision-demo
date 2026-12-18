@@ -143,3 +143,11 @@ bazel build --config=qnx-aarch64 --lockfile_mode=error --define=vision_viewer_hu
 ```
 
 Verify the SHA-256 of the copied `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-hailo-live.bin` before selecting `kernel=ifs-rpi5-hailo-live.bin` in the Pi 5 section. Keep a known-good boot option. Confirm that `/opt/score-vision/lifecycle/bin/policy_exec` reports an immutable policy, the collector is absent and the worker and driver run in their intended types. Repeat the [live checks](#live-camera-image) and service restart under enforcement. The standalone Hailo probe is absent from this image.
+
+### Verification on the Pi 5
+
+The HDMI observer confirmed live tracking and a nonzero pose rate. On the subsequent boot, firmware loaded 101166400 bytes from `ifs-rpi5-hailo-live.bin` (SHA-256 `3763e40994582e5c9ee9805ede11937816baf3cebf894f5b7dc804b57be5df86`). QNX reported immutable policy ID 2263495609 before Launch Manager started. The collector endpoint, collector executable and standalone Hailo probe were absent. The worker processed 143 frames in 5.023 seconds. Camera published 150 frames in 5.000 seconds and Screen posted 150 in 5.002 seconds.
+
+Effective abilities showed the driver restricted to the three reviewed physical ranges, IRQ 287 and I/O level 0. The worker had physical access through `0x3defffff` and no interrupt or I/O ability. The estimator ran as 21002:21002 without physical mapping, interrupt or I/O abilities. These are policy and process inspections. This run did not inject unauthorized device requests.
+
+Stopping worker 376858 and then driver 389130 removed both endpoints. The estimator reported `HAILO_UNAVAILABLE` while video continued. After manual restart in the same types, driver 888842 and worker 905237 served the original estimator 303122. It reconnected about 15 seconds after the first unavailable record. Camera 303121 and viewer 303124 also survived. No Alive expiry or recovery request appeared. The worker processed 143 frames in 5.025 seconds. The known notification and device identity warnings recurred on restart. The worker and driver remain outside managed recovery.

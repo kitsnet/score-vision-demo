@@ -128,4 +128,18 @@ On a fresh Pi 5 boot with the packaged Hailo worker under selective policy colle
 
 The State Manager requested FullVision once. Replacement estimator PID 811027 subscribed to Camera, reconnected to the worker and recorded its first inference with a new estimator epoch. Alive supervision returned to OK. The HUD measured 3.04 seconds from fallback to restored FullVision, excluding the missed reporting windows. Camera 327698, viewer 327700, worker 401435 and driver 413706 retained their PIDs. The worker subsequently processed 143 frames in 5.018 seconds. The HDMI observer confirmed that tracking resumed and the HUD retained **ALIVE SUPERVISION FAILURE**.
 
-Launch Manager's LoLa log contained an `Inotify Read() failed` error at initial startup and another at the FullVision request. Neither record included a numeric error code. Both activations completed. The cause remains open, as do controlled accuracy comparisons and operation under immutable policy.
+Launch Manager's LoLa log contained an `Inotify Read() failed` error at initial startup and another at the FullVision request. Neither record included a numeric error code. Both activations completed. The cause and controlled accuracy comparisons remain open.
+
+## Immutable live image
+
+After the supervision run, Launch Manager exited with status zero. The worker and driver stopped, restarted and reached worker readiness, then stopped again before multimedia shutdown. Both Hailo endpoints disappeared. The collector showed changing physical descriptor pages within the BSP's low memory pool, two PCI controller mappings, the HAT register window and IRQ 287. The remaining errors were Screen trace paths. The [policy](../security.md#raspberry-pi-5-hailo-trust-boundary) scopes endpoint registration to the two service names and omits collector plumbing and unrelated Screen requests.
+
+Build with the same prerequisites and HUD setting as the live collector.
+
+```bash
+bazel build --config=qnx-aarch64 --lockfile_mode=error --define=vision_viewer_hud=1 \
+  --distdir="$distdir" --distdir="$HOME/.qnx/swupdate/cache/binary" \
+  //deploy/qnx/rpi5:hailo_live_image
+```
+
+Verify the SHA-256 of the copied `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-hailo-live.bin` before selecting `kernel=ifs-rpi5-hailo-live.bin` in the Pi 5 section. Keep a known-good boot option. Confirm that `/opt/score-vision/lifecycle/bin/policy_exec` reports an immutable policy, the collector is absent and the worker and driver run in their intended types. Repeat the [live checks](#live-camera-image) and service restart under enforcement. The standalone Hailo probe is absent from this image.

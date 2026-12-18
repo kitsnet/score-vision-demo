@@ -29,6 +29,9 @@ def _rpi5_ifs_impl(ctx):
     if ctx.file.multimedia_inventory:
         audit_args.add("--multimedia-inventory", ctx.file.multimedia_inventory)
         audit_inputs.append(ctx.file.multimedia_inventory)
+    if ctx.file.hailo_policy:
+        audit_args.add("--hailo-policy", ctx.file.hailo_policy)
+        audit_inputs.append(ctx.file.hailo_policy)
     if ctx.attr.policy_collection:
         audit_args.add("--policy-collection")
     if ctx.attr.movenet:
@@ -49,6 +52,7 @@ rpi5_ifs = rule(
     implementation = _rpi5_ifs_impl,
     attrs = dict(
         COMMON_RULES_ATTRS,
+        hailo_policy = attr.label(allow_single_file = True),
         multimedia_inventory = attr.label(allow_single_file = True),
         movenet = attr.bool(),
         policy_collection = attr.bool(),

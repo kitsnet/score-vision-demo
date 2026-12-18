@@ -54,7 +54,7 @@ if [ -x /proc/boot/start-multimedia.sh ]; then
     /proc/boot/start-multimedia.sh &
 fi
 
-# Only the live diagnostic image includes this worker.
+# Only the live Hailo images include this worker.
 start_hailo() {
     boot_scope=hailo
     . /opt/score-vision/lifecycle/etc/identities.sh

@@ -279,9 +279,8 @@ cc_binary(
 )
 
 pkg_files(
-    name = "hailo_tools",
+    name = "hailo_runtime",
     srcs = [
-        ":hailo_probe",
         "@hailo_driver//:hailo8-qnx-pcie-driver",
         "@hailo_firmware//file",
         "@hailo_model//file",
@@ -291,7 +290,6 @@ pkg_files(
     attributes = pkg_attributes(mode = "0555"),
     prefix = "/",
     renames = {
-        ":hailo_probe": "bin/hailo_probe",
         "@hailo_driver//:hailo8-qnx-pcie-driver": "sbin/hailo8-qnx-pcie-driver",
         "@hailo_firmware//file": "lib/firmware/hailo/hailo8_fw.bin",
         "@hailo_model//file": "etc/yolov8s_pose.hef",
@@ -302,10 +300,21 @@ pkg_files(
     target_compatible_with = _QNX_AARCH64,
 )
 
+pkg_files(
+    name = "hailo_probe_binary",
+    srcs = [":hailo_probe"],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/bin",
+    strip_prefix = strip_prefix.files_only(),
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
 rpi5_ifs(
     name = "hailo_policy_collection_image",
     srcs = _BOARD_INPUTS + _MULTIMEDIA_COMPONENTS + [
-        ":hailo_tools",
+        ":hailo_probe_binary",
+        ":hailo_runtime",
         "//deploy/qnx:hailo_collection_payload",
     ],
     out = "ifs-rpi5-hailo-policy-collection.bin",
@@ -335,7 +344,8 @@ pkg_files(
 rpi5_ifs(
     name = "hailo_live_policy_collection_image",
     srcs = _BOARD_INPUTS + _MULTIMEDIA_COMPONENTS + [
-        ":hailo_tools",
+        ":hailo_probe_binary",
+        ":hailo_runtime",
         ":hailo_worker",
         "//deploy/qnx:hailo_live_payload",
     ],
@@ -348,6 +358,26 @@ rpi5_ifs(
     ],
     multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
     policy_collection = True,
+    startup = ":startup-bcm2712-rpi5",
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+rpi5_ifs(
+    name = "hailo_live_image",
+    srcs = _BOARD_INPUTS + _MULTIMEDIA_COMPONENTS + [
+        ":hailo_runtime",
+        ":hailo_worker",
+        "//deploy/qnx:hailo_enforced_payload",
+    ],
+    out = "ifs-rpi5-hailo-live.bin",
+    build_file = ":firmware.build",
+    extra_build_files = [
+        "system.build",
+        "//deploy/qnx/rpi5/multimedia:runtime.build",
+    ],
+    hailo_policy = "//deploy/qnx/security:hailo_enforced_policy",
+    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
     startup = ":startup-bcm2712-rpi5",
     tags = ["manual"],
     target_compatible_with = _QNX_AARCH64,

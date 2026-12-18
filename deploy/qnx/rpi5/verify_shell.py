@@ -311,6 +311,7 @@ def main():
     parser.add_argument("--multimedia-inventory", type=Path)
     parser.add_argument("--policy-collection", action="store_true")
     parser.add_argument("--movenet", action="store_true")
+    parser.add_argument("--hailo-policy", type=Path)
     args = parser.parse_args()
     sdk_host = Path(os.environ["QNX_HOST"])
     sdk_target = Path(os.environ["QNX_TARGET"])
@@ -324,6 +325,20 @@ def main():
             with inventory.open() as file:
                 entries = {"/" + posixpath.join(row[0], row[1]): row for row in csv.reader(file)}
             multimedia = json.loads(args.multimedia_inventory.read_text()) if args.multimedia_inventory else None
+            if args.hailo_policy:
+                if args.policy_collection or args.movenet or "/bin/hailo_probe" in entries:
+                    raise ValueError("Unexpected diagnostic or MoveNet input in enforced Hailo image")
+                if (root / "proc/boot/secpol.bin").read_bytes() != args.hailo_policy.read_bytes():
+                    raise ValueError("Packed policy differs from the compiled Hailo policy")
+                for path in (
+                    "bin/hailo_worker",
+                    "sbin/hailo8-qnx-pcie-driver",
+                    "lib/libhailort.so.4.14.0",
+                    "etc/yolov8s_pose.hef",
+                    "lib/firmware/hailo/hailo8_fw.bin",
+                ):
+                    if not (root / path).is_file():
+                        raise ValueError(f"Missing enforced Hailo input /{path}")
             report = audit(
                 root,
                 entries,

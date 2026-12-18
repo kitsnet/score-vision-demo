@@ -227,3 +227,31 @@ pkg_files(
     tags = ["manual"],
     visibility = ["//deploy/qnx:__pkg__"],
 )
+
+genrule(
+    name = "hailo_enforced_policy",
+    srcs = _POLICY_INPUTS + [
+        "processes/rpi5_hailo_live.txt",
+        "processes/rpi5_hailo.txt",
+    ],
+    outs = ["secpol-hailo-enforced.bin"],
+    cmd = _COMPILE_POLICY,
+    exec_compatible_with = _POLICY_EXEC_PLATFORM,
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:qnx",
+    ],
+    tools = _POLICY_COMPILER_TOOLS,
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+)
+
+pkg_files(
+    name = "hailo_enforced_image_policy",
+    srcs = [":hailo_enforced_policy"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/proc/boot",
+    renames = {":hailo_enforced_policy": "secpol.bin"},
+    tags = ["manual"],
+    visibility = ["//deploy/qnx:__pkg__"],
+)

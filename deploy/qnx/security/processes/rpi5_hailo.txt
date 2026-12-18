@@ -1,0 +1,22 @@
+# The PCI client maps both controller register blocks. The single HAT uses
+# the first 36 KiB of the external PCI window and MSI 287 on this Pi 5.
+# The pinned driver runs its interrupt thread at priority 254.
+allow rpi5_hailo_driver_t rpi5_pci_t:channel connect;
+allow_attach rpi5_hailo_driver_t /dev/hailo;
+allow rpi5_hailo_driver_t self:ability {
+    public_channel
+    io:0
+    interrupt:287
+    priority:0-254
+    mem_phys:0x1000110000-0x1000119fff,0x1000120000-0x1000129fff,0x1800000000-0x1800008fff
+};
+
+# Only the worker is packaged in this domain. HailoRT remaps the driver's
+# contiguous descriptor lists by physical address. Bound the grant to the
+# BSP's /memory/below4G/ram/below1G pool, excluding the VC reservation.
+allow rpi5_hailo_probe_t rpi5_hailo_driver_t:channel connect;
+allow_attach rpi5_hailo_probe_t /dev/name/local/vision-hailo;
+allow rpi5_hailo_probe_t self:ability {
+    public_channel
+    mem_phys:0-0x3defffff
+};

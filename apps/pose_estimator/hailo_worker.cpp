@@ -8,6 +8,7 @@
 #include <sys/dispatch.h>
 #include <sys/iomsg.h>
 #include <sys/neutrino.h>
+#include <unistd.h>
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -169,7 +170,14 @@ class Network
     std::vector<uint8_t> rgb_;
 };
 
-void serve(Network& network, uid_t estimator)
+// The board supervisor supplies a private nonblocking pipe. Keep standalone use.
+void progress(int fd, char event)
+{
+    if (fd >= 0)
+        (void)write(fd, &event, 1);
+}
+
+void serve(Network& network, uid_t estimator, int fd)
 {
     auto frame = std::make_unique<VideoFrame>();
     // The default name_attach channel sets _NTO_CHF_UNBLOCK, which requires
@@ -207,7 +215,12 @@ void serve(Network& network, uid_t estimator)
         const auto rcvid = MsgReceive(channel->chid, &header, sizeof(header), &info);
         if (rcvid < 0)
         {
-            if (errno == EINTR || errno == ETIMEDOUT)
+            if (errno == ETIMEDOUT)
+            {
+                progress(fd, 'I');
+                continue;
+            }
+            if (errno == EINTR)
                 continue;
             throw std::runtime_error("MsgReceive failed");
         }
@@ -242,6 +255,7 @@ void serve(Network& network, uid_t estimator)
         // The estimator may already have abandoned this frame.
         if (MsgReply(rcvid, sizeof(result), &result, sizeof(result)) < 0)
             continue;
+        progress(fd, 'F');
         ++frames;
         people += result.pose.count;
         if (result.timing.finished_ns - last >= 5'000'000'000)
@@ -261,7 +275,7 @@ void serve(Network& network, uid_t estimator)
 int main(int argc, char** argv)
 {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    if (argc != 2)
+    if (argc != 2 && argc != 3)
         return EXIT_FAILURE;
     uid_t uid{};
     const auto end = argv[1] + std::strlen(argv[1]);
@@ -269,11 +283,24 @@ int main(int argc, char** argv)
     if (parsed.ec != std::errc{} || parsed.ptr != end || !uid)
         return EXIT_FAILURE;
     std::signal(SIGTERM, stop);
+    int fd = -1;
+    if (argc == 3)
+    {
+        const auto limit = argv[2] + std::strlen(argv[2]);
+        const auto parsed_fd = std::from_chars(argv[2], limit, fd);
+        if (parsed_fd.ec != std::errc{} || parsed_fd.ptr != limit || fd < 3)
+            return EXIT_FAILURE;
+        // Keep driver readiness checks out of the supervising process.
+        while (!stopping && access("/dev/hailo", F_OK) != 0)
+            usleep(100000);
+        if (stopping)
+            return EXIT_SUCCESS;
+    }
     try
     {
         Network network;
         network.open();
-        serve(network, uid);
+        serve(network, uid, fd);
         return EXIT_SUCCESS;
     }
     catch (const std::exception& e)

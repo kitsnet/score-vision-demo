@@ -104,7 +104,7 @@ grep -E 'READY|HAILO_|IMX708_|SCREEN_|RAW|OVERLAY' /var/score-vision/lifecycle.l
 pidin -F "%a %48_ %n" | grep -E "hailo|vision_"
 ```
 
-Require `HAILO_CONNECTED` and `HAILO_FIRST_NS`, sustained capture and presentation, and visible overlays that follow people and disappear in an empty scene. The first timing interval includes transfer to the worker. Compare estimator PIDs and camera epochs across a managed estimator restart. For shutdown, stop Launch Manager first, terminate the worker and wait for it to release the device, then terminate the driver. Follow the [multimedia shutdown sequence](../../deploy/qnx/rpi5/README.md#multimedia-shutdown-and-reboot) and collect policy observations.
+Require `HAILO_CONNECTED` and `HAILO_FIRST_NS`, sustained capture and presentation, and visible overlays that follow people and disappear in an empty scene. The first timing interval includes transfer to the worker. Compare estimator PIDs and camera epochs across a managed estimator restart. For shutdown, stop Launch Manager first, then [stop the supervisor](#automatic-service-recovery) and check that both services have exited. Follow the [multimedia shutdown sequence](../../deploy/qnx/rpi5/README.md#multimedia-shutdown-and-reboot) and collect policy observations.
 
 ### Live diagnostic observations
 
@@ -196,7 +196,7 @@ The [QNX server-monitor](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neu
 
 ### Worker timeout regression check
 
-Boot the immutable live image. Confirm steady inference and record the estimator, worker and driver PIDs by security type. From the serial shell, set `wp` and `ep` to the current worker and estimator PIDs and suspend only the worker. Use a timed resume so the test finishes without further input.
+This procedure reproduces the PR #50 result on an image without automatic service recovery. For current images use the [supervised checks](#automatic-service-recovery). Confirm steady inference and record the estimator, worker and driver PIDs by security type. From the serial shell, set `wp` and `ep` to the current worker and estimator PIDs and suspend only the worker. Use a timed resume so the test finishes without further input.
 
 ```sh
 r=/var/score-vision
@@ -218,3 +218,19 @@ The immutable image from [PR #50](https://github.com/kitsnet/score-vision-demo/p
 | 1093653 | The worker continued serving requests. | The estimator logged `HAILO_RESUMED` without another `HAILO_CONNECTED`. The same worker processed 143 frames in 5.026 s. |
 
 Neither pause expired Alive supervision. Screen continued posting about 30 frames per second. Camera 303121, estimator 303122, viewer 303123, State Manager 303124 and driver 389130 kept their PIDs. The client timeout protected estimator progress in both cases. Recovery must also account for a worker that exits on resume.
+
+### Automatic service recovery
+
+The two live images start `/bin/hailo_supervisor`. The standalone probe and MoveNet images do not. The [Linux process tests](../../deploy/qnx/rpi5/hailo_supervisor_test.cpp) exercise the production supervisor with substitute child processes, short deadlines and temporary endpoint files. They cover idle operation, worker replacement, pair escalation, startup timeout, driver death, suspension, budget exhaustion and endpoint conflicts.
+
+On the immutable Pi image, check `pidin -F "%a %48_ %n"` and wait for `HAILO inference confirmed attempt=0` on serial. Record the managed PIDs and refresh worker and driver PIDs after every fault. Inject one fault at a time, waiting for another confirmed inference and steady frame counts before proceeding.
+
+| Fault | Expected behavior |
+| --- | --- |
+| TERM the worker | The worker exits and the replacement reuses the driver. |
+| STOP the worker during inference | The estimator times out. The supervisor detects missing progress and replaces both services. Leave the worker stopped for the supervisor to handle. |
+| KILL the driver | The supervisor stops any surviving worker and launches a fresh pair. |
+
+Check `/var/score-vision/lifecycle.log` for continuing Screen posts, no Alive expiry and renewed pose processing. A registered endpoint alone does not demonstrate recovery. These three replacements use the full budget. On another failure, expect teardown and `HAILO recovery budget exhausted`. Reboot to start a fresh test.
+
+For orderly shutdown, stop Launch Manager first. Identify the supervisor by executable in `pidin` and send it SIGTERM. Wait for the supervisor and both children to exit and verify that `/dev/hailo` and `/dev/name/local/vision-hailo` are absent before stopping multimedia. Terminating a child directly requests recovery while the supervisor is active.

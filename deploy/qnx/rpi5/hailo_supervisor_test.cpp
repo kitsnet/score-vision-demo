@@ -61,6 +61,18 @@ int service(int argc, char** argv)
     }
     if (scenario == "startup" && attempt == 1)
         pause();
+    if (scenario == "shutdown")
+    {
+        std::signal(SIGTERM, stop);
+        if (write(fd, "F", 1) != 1)
+            return 2;
+        kill(getppid(), SIGUSR1);
+        while (!stopping)
+            sleep_for(1ms);
+        if (write(fd, "I", 1) == 1)
+            std::ofstream("final-report").put('x');
+        return 0;
+    }
     if (scenario == "idle")
     {
         for (int i = 0; i < 40; ++i)
@@ -100,7 +112,7 @@ class HailoSupervisor : public testing::Test
     void SetUp() override
     {
         stopping = 0;
-        for (const auto* path : {"workers", "drivers", "worker.endpoint", "fail-driver"})
+        for (const auto* path : {"workers", "drivers", "worker.endpoint", "fail-driver", "final-report"})
             unlink(path);
     }
 
@@ -114,6 +126,11 @@ class HailoSupervisor : public testing::Test
     }
 };
 
+TEST_F(HailoSupervisor, KeepsProgressReaderOpenUntilWorkerShutdown)
+{
+    check("shutdown", 1, 1);
+    EXPECT_EQ(access("final-report", F_OK), 0);
+}
 TEST_F(HailoSupervisor, IdleReceiveCyclesKeepWorkerAliveUntilOrderlyShutdown)
 {
     check("idle", 1, 1);

@@ -234,3 +234,19 @@ On the immutable Pi image, check `pidin -F "%a %48_ %n"` and wait for `HAILO inf
 Check `/var/score-vision/lifecycle.log` for continuing Screen posts, no Alive expiry and renewed pose processing. A registered endpoint alone does not demonstrate recovery. These three replacements use the full budget. On another failure, expect teardown and `HAILO recovery budget exhausted`. Reboot to start a fresh test.
 
 For orderly shutdown, stop Launch Manager first. Identify the supervisor by executable in `pidin` and send it SIGTERM. Wait for the supervisor and both children to exit and verify that `/dev/hailo` and `/dev/name/local/vision-hailo` are absent before stopping multimedia. Terminating a child directly requests recovery while the supervisor is active.
+
+#### Supervised Pi 5 results
+
+The Pi loaded the 101186664-byte image from `7f9fae2` under immutable policy 2263495609. Supervisor 315402 started driver 393243 and worker 405527. The table measures the interval from the first estimator `HAILO_UNAVAILABLE` record to `HAILO_RESUMED` using the log's 100 µs ticks. The interval excludes time spent waiting for the initial error.
+
+| Fault | Driver after recovery | Worker after recovery | Interval |
+| --- | --- | --- | --- |
+| TERM worker 405527 | 393243 | 782359 | 1.35 s |
+| STOP worker 782359 | 884759 | 884763 | 3.96 s |
+| KILL driver 884759 | 958491 | 958493 | 2.68 s |
+
+The first STOP sample caught the estimator sleeping. Its next request timed out after 750374 µs. Killing the driver produced HailoRT transfer and cleanup errors before the new pair restored 143 frames in 5.005 s. A fourth fault (TERM worker 958493) exhausted the budget. The supervisor stopped the driver, removed both services and exited. Screen continued posting about 30 frames per second.
+
+A manual supervisor relaunch on the same boot restored inference. KILL of worker 1081366 allowed worker 1138710 to reuse driver 1081365. This run did not reproduce the earlier lingering driver call. STOP of worker 1138710 caught estimator thread 1 in `REPLY`. Its request timed out after 750251 µs. The worker failed with `HAILO_TIMEOUT` on resume. The supervisor replaced both services and inference resumed 3.96 s after the first unavailable record. Camera 303121, estimator 303123, viewer 303124 and State Manager 303122 survived all faults without Alive expiry.
+
+Sending TERM to the supervisor during active inference removed both endpoints, but the worker exited on signal 13. The supervisor had closed its pipe before the worker's final report. The Linux regression test reproduced the same SIGPIPE. The corrected supervisor keeps the reader open through teardown. The regression test now requires successful delivery of the final report.

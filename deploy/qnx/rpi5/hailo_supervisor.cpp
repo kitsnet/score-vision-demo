@@ -176,8 +176,15 @@ int supervise(const Services& s, const char* uid, const volatile std::sig_atomic
                 sleep_for(s.poll);
             }
         }
+        // Keep the reader alive through the worker's final reply or idle
+        // report. Closing it before TERM can kill the worker with SIGPIPE.
         if (stopping || attempt == budget)
-            break;
+        {
+            const bool clean = clear_pair(worker, driver, s);
+            if (!stopping)
+                std::fprintf(stderr, "HAILO recovery budget exhausted\n");
+            return stopping && clean ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
         // Try the same driver once after a confirmed worker has fully exited.
         // An unsuccessful replacement or a stalled process requires pair teardown.
         if (confirmed && !worker.running() && driver.running() && absent(s.worker))
@@ -185,9 +192,6 @@ int supervise(const Services& s, const char* uid, const volatile std::sig_atomic
         if (!clear_pair(worker, driver, s))
             return EXIT_FAILURE;
     }
-    const bool clean = clear_pair(worker, driver, s);
-    if (!stopping)
-        std::fprintf(stderr, "HAILO recovery budget exhausted\n");
-    return stopping && clean ? EXIT_SUCCESS : EXIT_FAILURE;
+    return clear_pair(worker, driver, s) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 }  // namespace vision::board

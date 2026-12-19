@@ -151,3 +151,20 @@ The HDMI observer confirmed live tracking and a nonzero pose rate. On the subseq
 Effective abilities showed the driver restricted to the three reviewed physical ranges, IRQ 287 and I/O level 0. The worker had physical access through `0x3defffff` and no interrupt or I/O ability. The estimator ran as 21002:21002 without physical mapping, interrupt or I/O abilities. These are policy and process inspections. This run did not inject unauthorized device requests.
 
 Stopping worker 376858 and then driver 389130 removed both endpoints. The estimator reported `HAILO_UNAVAILABLE` while video continued. After manual restart in the same types, driver 888842 and worker 905237 served the original estimator 303122. It reconnected about 15 seconds after the first unavailable record. Camera 303121 and viewer 303124 also survived. No Alive expiry or recovery request appeared. The worker processed 143 frames in 5.025 seconds. The known notification and device identity warnings recurred on restart. The worker and driver remain outside managed recovery.
+
+### Hailo service faults
+
+On a fresh Pi 5 boot with immutable policy 2263495609, the serial observer injected the following faults in order. The worker processed live camera frames with zero people detected. Frame completions, thread states, connection records and process IDs provided the evidence. All restarts below were manual, using the same policy types and estimator UID as [board startup](../../deploy/qnx/rpi5/start-board.sh).
+
+| Intervention | Observed behavior | Recovery |
+| --- | --- | --- |
+| Suspend worker 376860 during inference | After three seconds, estimator thread 1 was still in `REPLY` waiting on 376860. | `SIGCONT` restored processing to 143 frames in 5.014 s. The pause ended before the Alive expiry window. |
+| Send `SIGKILL` to worker 376860 | Its name remained registered. A replacement started after three seconds failed with `HAILO_DEVICE_IN_USE`. The original worker still had one thread in `REPLY` waiting on driver 389130. | Sending `SIGTERM` to the driver cleared both processes and endpoints. Starting the driver and then the worker restored 141 frames in 5.019 s. |
+| Send `SIGKILL` to driver 1097738 during inference | The interrupt thread reported `HAILO_DRIVER_FAIL`. A 500 ms stream timeout and cleanup errors followed. Worker 1114133 exited with `HAILO_TIMEOUT`. Both endpoints disappeared. | Starting the driver and then the worker restored 140 frames in 5.026 s. |
+| Send `SIGTERM` to worker 1253397 | The worker exited cleanly and its name disappeared. Driver 1237002 stayed running. | Worker 1347605 reused the driver and processed 143 frames in 5.002 s after warm-up. |
+
+Camera 303121, estimator 303122, viewer 307219 and State Manager 307216 retained their PIDs throughout. Screen continued posting about 30 frames per second during the outages. The sampling intervals above measure throughput after restart. They include no estimate of automatic recovery latency.
+
+The [client](../../apps/pose_estimator/hailo_client.h) requests a 750 ms send and reply timeout. The suspended-worker observation shows that this does not bound the estimator's wait for a reply. The [worker](../../apps/pose_estimator/hailo_worker.cpp) handles disconnect pulses and executes inference on its receive thread. A stopped process cannot service cancellation there. This experiment did not test a prolonged suspension through Alive expiry.
+
+For automatic recovery, first keep the estimator loop responsive during a stalled request. Distinguish an idle camera from a pending inference that has stopped progressing. Allow a clean worker restart to reuse the driver. After an abnormal failure, bound the wait for teardown, check both process exits and endpoint removal, then start the driver before the worker. Confirm recovery with a completed inference. A registered name alone survived a failed worker in this run.

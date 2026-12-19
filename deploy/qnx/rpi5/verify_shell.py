@@ -331,6 +331,7 @@ def main():
                 if (root / "proc/boot/secpol.bin").read_bytes() != args.hailo_policy.read_bytes():
                     raise ValueError("Packed policy differs from the compiled Hailo policy")
                 for path in (
+                    "bin/hailo_supervisor",
                     "bin/hailo_worker",
                     "sbin/hailo8-qnx-pcie-driver",
                     "lib/libhailort.so.4.14.0",

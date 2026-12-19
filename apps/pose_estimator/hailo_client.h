@@ -21,13 +21,13 @@ class HailoClient
     }
     InferenceTiming estimate(VideoFrame& frame, PoseFrame& pose)
     {
+        if (now_ns() < retry_)
+            return {};
         if (connection_ < 0)
         {
-            if (now_ns() < retry_)
-                return {};
             connection_ = name_open(hailo::endpoint, _NAME_FLAG_COF_NOEVENT);
             if (connection_ < 0)
-                return unavailable();
+                return unavailable(errno, pose.start_ns);
             score::mw::log::LogInfo("INFR") << "HAILO_CONNECTED";
         }
         // One frame in flight. Send only the populated NV12 bytes.
@@ -38,27 +38,40 @@ class HailoClient
         SETIOV(&parts[1], &frame, offsetof(VideoFrame, pixels) + frame.size_bytes);
         SETIOV(&reply, &result, sizeof(result));
         const uint64_t timeout = 750'000'000;
-        if (TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, nullptr, &timeout, nullptr) < 0 ||
-            MsgSendv(connection_, parts, 2, &reply, 1) != sizeof(result) || result.pose.id != frame.id ||
-            result.pose.count > pose.people.size())
-            return unavailable();
+        if (TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, nullptr, &timeout, nullptr) < 0)
+            return unavailable(errno, pose.start_ns);
+        const auto size = MsgSendv(connection_, parts, 2, &reply, 1);
+        if (size < 0)
+            return unavailable(errno, pose.start_ns);
+        if (size != sizeof(result) || result.pose.id != frame.id || result.pose.count > pose.people.size())
+            return unavailable(EPROTO, pose.start_ns);
+        if (retry_)
+        {
+            score::mw::log::LogInfo("INFR") << "HAILO_RESUMED";
+            retry_ = 0;
+            log_after_ = 0;
+        }
         pose.count = result.pose.count;
         pose.people = result.pose.people;
         return result.timing;
     }
 
   private:
-    InferenceTiming unavailable()
+    InferenceTiming unavailable(int error, uint64_t started)
     {
         const auto now = now_ns();
         if (now >= log_after_)
         {
-            score::mw::log::LogWarn("INFR") << "HAILO_UNAVAILABLE" << errno;
+            score::mw::log::LogWarn("INFR") << "HAILO_UNAVAILABLE" << error << "elapsed_us" << (now - started) / 1000;
             log_after_ = now + 5'000'000'000;
         }
-        if (connection_ >= 0)
+        // A timeout leaves the connection usable. Avoid reopening a stalled
+        // endpoint and queuing disconnect pulses for each retry.
+        if (connection_ >= 0 && error != ETIMEDOUT)
+        {
             name_close(connection_);
-        connection_ = -1;
+            connection_ = -1;
+        }
         retry_ = now + 250'000'000;
         return {};
     }

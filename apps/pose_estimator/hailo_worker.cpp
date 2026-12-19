@@ -172,9 +172,21 @@ class Network
 void serve(Network& network, uid_t estimator)
 {
     auto frame = std::make_unique<VideoFrame>();
-    std::unique_ptr<name_attach_t, void (*)(name_attach_t*)> channel(name_attach(nullptr, hailo::endpoint, 0),
+    // The default name_attach channel sets _NTO_CHF_UNBLOCK, which requires
+    // the worker to cooperate even when the client's reply timer expires.
+    const int chid = ChannelCreate(_NTO_CHF_DISCONNECT);
+    if (chid < 0)
+        throw std::runtime_error("ChannelCreate failed");
+    std::unique_ptr<dispatch_t, decltype(&dispatch_destroy)> dispatch(dispatch_create_channel(chid, 0),
+                                                                      dispatch_destroy);
+    if (!dispatch)
+    {
+        ChannelDestroy(chid);
+        throw std::runtime_error("dispatch_create_channel failed");
+    }
+    std::unique_ptr<name_attach_t, void (*)(name_attach_t*)> channel(name_attach(dispatch.get(), hailo::endpoint, 0),
                                                                      [](name_attach_t* p) {
-                                                                         name_detach(p, 0);
+                                                                         name_detach(p, NAME_FLAG_DETACH_SAVEDPP);
                                                                      });
     if (!channel)
         throw std::runtime_error("name_attach failed");
@@ -227,7 +239,9 @@ void serve(Network& network, uid_t estimator)
             continue;
         }
         const auto result = network.run(*frame);
-        MsgReply(rcvid, sizeof(result), &result, sizeof(result));
+        // The estimator may already have abandoned this frame.
+        if (MsgReply(rcvid, sizeof(result), &result, sizeof(result)) < 0)
+            continue;
         ++frames;
         people += result.pose.count;
         if (result.timing.finished_ns - last >= 5'000'000'000)

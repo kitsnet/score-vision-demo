@@ -168,3 +168,17 @@ Camera 303121, estimator 303122, viewer 307219 and State Manager 307216 retained
 The [client](../../apps/pose_estimator/hailo_client.h) requests a 750 ms send and reply timeout. The suspended-worker observation shows that this does not bound the estimator's wait for a reply. The [worker](../../apps/pose_estimator/hailo_worker.cpp) handles disconnect pulses and executes inference on its receive thread. A stopped process cannot service cancellation there. This experiment did not test a prolonged suspension through Alive expiry.
 
 For automatic recovery, first keep the estimator loop responsive during a stalled request. Distinguish an idle camera from a pending inference that has stopped progressing. Allow a clean worker restart to reuse the driver. After an abnormal failure, bound the wait for teardown, check both process exits and endpoint removal, then start the driver before the worker. Confirm recovery with a completed inference. A registered name alone survived a failed worker in this run.
+
+### Worker timeout regression check
+
+Boot the immutable live image. Confirm steady inference and record the estimator, worker and driver PIDs by security type. From the serial shell, set `wp` to the current worker PID and suspend only that process. Use a timed resume so the test finishes without further input.
+
+```sh
+r=/var/score-vision
+kill -STOP "$wp" && sleep 15 && kill -CONT "$wp"
+sleep 6
+grep -E 'HAILO_|EXPIRED|READY pose_estimator|HUD_STATUS' "$r/lifecycle.log" | tail -15
+pidin -F '%a %48_ %n' | grep -E 'hailo|vision_'
+```
+
+Look for repeated `HAILO_UNAVAILABLE` records with timeout durations near 750000 microseconds while the worker is stopped. Check that the estimator survives beyond the Alive expiry window and that Screen continues posting frames. After resume, require `HAILO_RESUMED` and renewed worker throughput with unchanged PIDs. An empty scene is sufficient. To distinguish an outstanding reply from a send waiting for acceptance, sample the estimator's main thread with `pidin -p <estimator-pid> threads` immediately after suspension. Repeat if only the send path was observed.

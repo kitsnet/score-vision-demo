@@ -165,9 +165,9 @@ On a fresh Pi 5 boot with immutable policy 2263495609, the serial observer injec
 
 Camera 303121, estimator 303122, viewer 307219 and State Manager 307216 retained their PIDs throughout. Screen continued posting about 30 frames per second during the outages. The sampling intervals above measure throughput after restart. They include no estimate of automatic recovery latency.
 
-The [client](../../apps/pose_estimator/hailo_client.h) requests a 750 ms send and reply timeout. The suspended-worker observation shows that this does not bound the estimator's wait for a reply. The [worker](../../apps/pose_estimator/hailo_worker.cpp) handles disconnect pulses and executes inference on its receive thread. A stopped process cannot service cancellation there. This experiment did not test a prolonged suspension through Alive expiry.
+On the original channel, the [client](../../apps/pose_estimator/hailo_client.h) requested a 750 ms send and reply timeout but remained blocked beyond that deadline. The [worker](../../apps/pose_estimator/hailo_worker.cpp) handles disconnect pulses and executes inference on its receive thread. A stopped process cannot service cancellation there. This experiment did not test a prolonged suspension through Alive expiry.
 
-For automatic recovery, first keep the estimator loop responsive during a stalled request. Distinguish an idle camera from a pending inference that has stopped progressing. Allow a clean worker restart to reuse the driver. After an abnormal failure, bound the wait for teardown, check both process exits and endpoint removal, then start the driver before the worker. Confirm recovery with a completed inference. A registered name alone survived a failed worker in this run.
+For automatic recovery, distinguish an idle camera from a pending inference that has stopped progressing. Allow a clean worker restart to reuse the driver. After an abnormal failure, bound the wait for teardown, check both process exits and endpoint removal, then start the driver before the worker. Confirm recovery with a completed inference. A registered name alone survived a failed worker in this run.
 
 ### QNX reply timeout experiment
 
@@ -196,14 +196,25 @@ The [QNX server-monitor](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neu
 
 ### Worker timeout regression check
 
-Boot the immutable live image. Confirm steady inference and record the estimator, worker and driver PIDs by security type. From the serial shell, set `wp` to the current worker PID and suspend only that process. Use a timed resume so the test finishes without further input.
+Boot the immutable live image. Confirm steady inference and record the estimator, worker and driver PIDs by security type. From the serial shell, set `wp` and `ep` to the current worker and estimator PIDs and suspend only the worker. Use a timed resume so the test finishes without further input.
 
 ```sh
 r=/var/score-vision
-kill -STOP "$wp" && sleep 15 && kill -CONT "$wp"
+kill -STOP "$wp" && { pidin -p "$ep" threads | head -3; sleep 15; kill -CONT "$wp"; }
 sleep 6
-grep -E 'HAILO_|EXPIRED|READY pose_estimator|HUD_STATUS' "$r/lifecycle.log" | tail -15
+grep -E 'HAILO_|EXPIRED|READY pose_estimator|HUD_STATUS|SCREEN_STATS' "$r/lifecycle.log" | tail -15
 pidin -F '%a %48_ %n' | grep -E 'hailo|vision_'
 ```
 
-Look for repeated `HAILO_UNAVAILABLE` records with timeout durations near 750000 microseconds while the worker is stopped. Check that the estimator survives beyond the Alive expiry window and that Screen continues posting frames. After resume, require `HAILO_RESUMED` and renewed worker throughput with unchanged PIDs. An empty scene is sufficient. To distinguish an outstanding reply from a send waiting for acceptance, sample the estimator's main thread with `pidin -p <estimator-pid> threads` immediately after suspension. Repeat if only the send path was observed.
+Require `REPLY` on the worker PID in the first thread sample. Repeat if only the send path was observed. Look for repeated `HAILO_UNAVAILABLE` records near 750000 microseconds, continuous Screen posts and no Alive expiry. Check the worker PID and endpoint after resume. If the worker exited, record its error and restore service before repeating. Require `HAILO_RESUMED` and renewed worker throughput to confirm recovery. An empty scene is sufficient.
+
+#### Pi 5 results
+
+The immutable image from [PR #50](https://github.com/kitsnet/score-vision-demo/pull/50) ran under policy 2263495609 without the collector endpoint. In two 15-second suspensions on the same boot, `pidin` showed estimator thread 1 in `REPLY` on the stopped worker. The first logged calls returned QNX error 260 (`ETIMEDOUT`) after 750277 and 750970 microseconds. Later retries also timed out while the worker was stopped. In the second run, the thread was already in `NANOSLEEP` two seconds into the pause.
+
+| Worker | After SIGCONT | Evidence of recovery |
+| --- | --- | --- |
+| 376858 | HailoRT reported a 500 ms output stream timeout on `conv43`. The worker exited and the estimator reported error 2. | Manually starting worker 1093653 on the existing driver produced `HAILO_CONNECTED` and `HAILO_RESUMED`. It processed 140 frames in 5.034 s. |
+| 1093653 | The worker continued serving requests. | The estimator logged `HAILO_RESUMED` without another `HAILO_CONNECTED`. The same worker processed 143 frames in 5.026 s. |
+
+Neither pause expired Alive supervision. Screen continued posting about 30 frames per second. Camera 303121, estimator 303122, viewer 303123, State Manager 303124 and driver 389130 kept their PIDs. The client timeout protected estimator progress in both cases. Recovery must also account for a worker that exits on resume.

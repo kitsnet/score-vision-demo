@@ -1,0 +1,24 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+[-optional]
+[image=0x3600000]
+[virtual=x86_64,multiboot] boot = {
+    startup-x86 -D8250..115200 -zz
+    PATH=/proc/boot
+    LD_LIBRARY_PATH=/proc/boot
+    [+keeplinked] procnto-smp-instr
+}
+[+script] startup-script = {
+    devc-ser8250 &
+    waitfor /dev/ser1
+    reopen /dev/ser1
+    /proc/boot/reply_timeout
+    display_msg REPLY_TEST_DONE
+}
+/usr/lib/ldqnx-64.so.2=ldqnx-64.so.2
+libc.so.6
+libsecpol.so.1
+libc++.so.2
+libm.so
+libgcc_s.so.1
+devc-ser8250

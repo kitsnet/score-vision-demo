@@ -169,6 +169,31 @@ The [client](../../apps/pose_estimator/hailo_client.h) requests a 750 ms send an
 
 For automatic recovery, first keep the estimator loop responsive during a stalled request. Distinguish an idle camera from a pending inference that has stopped progressing. Allow a clean worker restart to reuse the driver. After an abnormal failure, bound the wait for teardown, check both process exits and endpoint removal, then start the driver before the worker. Confirm recovery with a completed inference. A registered name alone survived a failed worker in this run.
 
+### QNX reply timeout experiment
+
+The [standalone test](../../tests/qnx/reply_timeout.cpp) runs the server and client in separate processes in a minimal QNX 8 x86_64 image. It uses no Hailo hardware, network, Lifecycle or server monitor. Run locally with explicit software emulation.
+
+```sh
+bazel build --config=qnx-x86_64 --lockfile_mode=error //tests/qnx:reply_timeout_image
+timeout 20s qemu-system-x86_64 -accel tcg -machine pc -cpu max -smp 2 -m 1G \
+  -display none -monitor none -serial stdio -nic none -no-reboot \
+  -kernel bazel-bin/tests/qnx/reply_timeout.ifs
+```
+
+Look for `REPLY_TEST_PASS` on serial. The guest stays up after the test, so the outer timeout ends QEMU with status 124 even on success. A missing pass marker is a failure.
+
+The client arms a 750 ms send and reply timer immediately before `MsgSendv`. After receiving the request the server checks the sending thread with `DCMD_PROC_TIDSTATUS` and requires `STATE_REPLY`. It waits 1250 ms before sampling the state again and replying. On three independent TCG boots, all nine initial state checks passed.
+
+| Channel | First client call, elapsed ms | State before delayed reply | Unblock pulse | Delayed reply |
+| --- | --- | --- | --- | --- |
+| Default `name_attach` | 1293, 1287, 1287 | REPLY | Yes | Success |
+| `_NTO_CHF_DISCONNECT \| _NTO_CHF_UNBLOCK` | 1282, 1278, 1282 | REPLY | Yes | Success |
+| `_NTO_CHF_DISCONNECT` | 752, 751, 752 | SEND on retry | No | Failed with `ESRCH` |
+
+Only the last case returned `ETIMEDOUT` before the server replied. All retries received the distinct second result over the same connection. These timings are guest observations under emulation. The Pi test below covers application integration.
+
+The [QNX server-monitor](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/server-monitor.html) can take action against a server that fails to handle an unblock pulse. The revised inference channel requests no such pulse.
+
 ### Worker timeout regression check
 
 Boot the immutable live image. Confirm steady inference and record the estimator, worker and driver PIDs by security type. From the serial shell, set `wp` to the current worker PID and suspend only that process. Use a timed resume so the test finishes without further input.

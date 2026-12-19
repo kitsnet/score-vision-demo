@@ -250,3 +250,9 @@ The first STOP sample caught the estimator sleeping. Its next request timed out 
 A manual supervisor relaunch on the same boot restored inference. KILL of worker 1081366 allowed worker 1138710 to reuse driver 1081365. This run did not reproduce the earlier lingering driver call. STOP of worker 1138710 caught estimator thread 1 in `REPLY`. Its request timed out after 750251 µs. The worker failed with `HAILO_TIMEOUT` on resume. The supervisor replaced both services and inference resumed 3.96 s after the first unavailable record. Camera 303121, estimator 303123, viewer 303124 and State Manager 303122 survived all faults without Alive expiry.
 
 Sending TERM to the supervisor during active inference removed both endpoints, but the worker exited on signal 13. The supervisor had closed its pipe before the worker's final report. The Linux regression test reproduced the same SIGPIPE. The corrected supervisor keeps the reader open through teardown. The regression test now requires successful delivery of the final report.
+
+#### Shutdown verification on the Pi 5
+
+The corrected image from `1dd1503` (SHA-256 `abab201792af07e780ab34c81cb95884d41ea1b832cb57eaf9144f1db46c65ff`) booted under immutable policy 2263495609. To exercise the final report race, the observer kept the managed pipeline running and sent TERM only to the supervisor. Workers 401435, 847894 and 905238 each exited with status zero. Their drivers stopped on TERM and both endpoints disappeared after each shutdown. Immediately before the third TERM, `pidin` showed estimator thread 1 in REPLY on worker 905238. Both supervisors launched from the shell also returned zero.
+
+The observer manually relaunched the supervisor after each intentional shutdown. Estimator 303123 logged three `HAILO_RESUMED` records without Alive expiry. All four managed PIDs stayed unchanged. The final worker processed 143 frames in 5.009 s and Screen posted 150 frames in 5.006 s.

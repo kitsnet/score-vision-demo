@@ -4,6 +4,8 @@ The demo runs on Linux x86_64, QNX 8 x86_64 under KVM and a physical Raspberry P
 
 [Choose a first run](../README.md#run-the-demo-or-build-your-own) · [Reproduce the checks](testing.md#verification-strategy) · [Review the authorization model](security.md)
 
+The [independent Linux tutorial counter](tutorials/linux-counter-restart.md) also passed managed startup, publisher SIGKILL and recovery with one consumer subscription. Alive expiry and budget exhaustion remain unverified for the counter.
+
 ## Verification matrix
 
 | Configuration | Verified behavior | Evidence |

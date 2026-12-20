@@ -8,7 +8,20 @@ Follow [Reference Integration's Drive Replay](https://github.com/eclipse-score/r
 
 1. Add `score_lifecycle` 0.11.0, `rules_pkg` 1.2.0 and `rules_python` 1.9.0 to `MODULE.bazel`. Use the 3.12 Python toolchain declarations in the [reference module](../../MODULE.bazel) for generators. For the demo's C++17 setup, copy the [Lifecycle patches](../../deploy/lifecycle/patches/) with their `BUILD.bazel`, preserve the local `single_version_override` stanza, and set `build:counter --@score_lifecycle//config:use_cout_log=true`. The console compatibility patch is relevant to that setting. The other Lifecycle patches preserve error and cause reporting used in the later acceptance checks. Take the Baselibs console-record patch and override if the same log is shared across roles.
 2. Create `libs/application/health.h` and a private Bazel library using the [health implementation and dependencies](../../libs/application/). Adapt `ApplicationHealth`, using `COUNTER_MANAGED` and an agreed interval such as `COUNTER_ALIVE_INTERVAL_MS=250`. Keep the Alive object on the reporting thread. Use the same component names in C++ and the JSON. Call `score_mw_lifecycle_report_running()` after local setup and before waiting for a peer or a sample slot. Call `ReportAlive()` after a completed loop iteration, rate-limited to the interval. An empty consumer poll counts as progress. Keep the health calls inactive for direct shell runs.
-3. Create `apps/state_manager/{BUILD.bazel,main.cpp}`. Add `@score_lifecycle//score/launch_manager:control_cc` and the health and Logging dependencies. Adapt the [control connection and recovery loop](../../apps/vision_state_manager/main.cpp), dropping the vision status publisher and frame timing. Initialize the control manifest via `InitializeRuntime`, create `ILmControl` for `StateManager/LaunchManager/Instance`, wait for the connection and record Run Target activations through the callback. Keep callback state alive until after the client is destroyed. On a settled automatic fallback, schedule a delayed request for `Full`, recheck the active target before requesting it, and bound attempts for each State Manager lifetime. Keep explicit operator target selection authoritative.
+3. Create `apps/state_manager/{BUILD.bazel,main.cpp}`. Add `@score_lifecycle//score/launch_manager:control_cc` and the health and Logging dependencies. Adapt the [control connection and recovery loop](../../apps/vision_state_manager/main.cpp), dropping the vision status publisher and frame timing. Initialize the control manifest via `InitializeRuntime`, create `ILmControl` for `StateManager/LaunchManager/Instance`, wait for the connection and record Run Target activations through the callback. Keep callback state alive until after the client is destroyed. On a settled automatic fallback, schedule a delayed request for `Full`, recheck the active target before requesting it, and bound attempts for each State Manager lifetime. Check for `fallback_run_target` in both the activation callback and the active target query. Its dependency `Degraded` describes which processes remain running. An explicit `Degraded` request must stay in effect.
+
+### GCC 14 console logging
+
+If GCC reports an ambiguous `operator<<` for `RunTargetActivationSource` in `lm_control_impl.hpp`, append this hunk to the end of the counter copy of `deploy/lifecycle/patches/cxx17_console_log.patch`. It prints the numeric source in one debug record. The callback still receives the typed source.
+
+```diff
+@@ -456,4 +457,4 @@
+         LM_LOG_DEBUG() << "LmControl: activation_result received: run_target=" << sample->activated_run_target
+-                       << "source=" << sample->activation_source;
++                       << "source=" << static_cast<unsigned>(sample->activation_source);
+         if (!callback)
+         {
+```
 
 ## Describe and package the deployment
 
@@ -70,4 +83,4 @@ Confirm the two roles reach readiness with their assigned credentials and that a
 
 > **Codex task:** Add a test for each cause and assert the unchanged consumer PID and a new publisher epoch. Document the permitted fault operations and the recovery budget before testing.
 
-This chapter adapts the vision deployment. The managed counter still needs its own build and runtime check. Continue with [virtual QNX](04-virtual-qnx.md).
+The [independent Linux check](linux-counter-restart.md) covers managed startup, publisher SIGKILL, recovery on the original subscription and shutdown. SIGSTOP and budget exhaustion remain exercises. Continue with [virtual QNX](04-virtual-qnx.md).

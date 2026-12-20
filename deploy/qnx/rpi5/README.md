@@ -258,6 +258,8 @@ The physical Screen and IMX708 probes passed before shutdown and after reboot un
 
 ### Multimedia shutdown and reboot
 
+On live Hailo images, pause the sequence below after checking Launch Manager's exit status. [Stop the Hailo supervisor](../../../docs/experiments/hailo-qnx.md#automatic-service-recovery) and verify that both children and endpoints have disappeared before running the five multimedia stop commands.
+
 After the managed acceptance run or standalone diagnostics, capture the running types and credentials. Expect `520:21003` for DRM and Screen, `521:21001` for Sensor Framework and `0:21001` for each camera I²C driver. Stop Launch Manager first, then stop the five platform services in reverse dependency order. The commands look up each PID on the current boot by its runtime type.
 
 ```sh

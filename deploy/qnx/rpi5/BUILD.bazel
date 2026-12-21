@@ -1,7 +1,7 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load(":ifs.bzl", "rpi5_ifs")
@@ -332,9 +332,37 @@ rpi5_ifs(
     target_compatible_with = _QNX_AARCH64,
 )
 
+cc_library(
+    name = "hailo_supervision",
+    srcs = ["hailo_supervisor.cpp"],
+    hdrs = ["hailo_supervisor.h"],
+)
+
+cc_binary(
+    name = "hailo_supervisor",
+    srcs = ["hailo_supervisor_main.cpp"],
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+    deps = [":hailo_supervision"],
+)
+
+cc_test(
+    name = "hailo_supervisor_test",
+    size = "small",
+    srcs = ["hailo_supervisor_test.cpp"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":hailo_supervision",
+        "@googletest//:gtest",
+    ],
+)
+
 pkg_files(
     name = "hailo_worker",
-    srcs = ["//apps/pose_estimator:hailo_worker"],
+    srcs = [
+        ":hailo_supervisor",
+        "//apps/pose_estimator:hailo_worker",
+    ],
     attributes = pkg_attributes(mode = "0555"),
     prefix = "/bin",
     strip_prefix = strip_prefix.files_only(),

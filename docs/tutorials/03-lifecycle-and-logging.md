@@ -8,15 +8,35 @@ Follow [Reference Integration's Drive Replay](https://github.com/eclipse-score/r
 
 1. Add `score_lifecycle` 0.11.0, `rules_pkg` 1.2.0 and `rules_python` 1.9.0 to `MODULE.bazel`. Use the 3.12 Python toolchain declarations in the [reference module](../../MODULE.bazel) for generators. For the demo's C++17 setup, copy the [Lifecycle patches](../../deploy/lifecycle/patches/) with their `BUILD.bazel`, preserve the local `single_version_override` stanza, and set `build:counter --@score_lifecycle//config:use_cout_log=true`. The console compatibility patch is relevant to that setting. The other Lifecycle patches preserve error and cause reporting used in the later acceptance checks. Take the Baselibs console-record patch and override if the same log is shared across roles.
 2. Create `libs/application/health.h` and a private Bazel library using the [health implementation and dependencies](../../libs/application/). Adapt `ApplicationHealth`, using `COUNTER_MANAGED` and an agreed interval such as `COUNTER_ALIVE_INTERVAL_MS=250`. Keep the Alive object on the reporting thread. Use the same component names in C++ and the JSON. Call `score_mw_lifecycle_report_running()` after local setup and before waiting for a peer or a sample slot. Call `ReportAlive()` after a completed loop iteration, rate-limited to the interval. An empty consumer poll counts as progress. Keep the health calls inactive for direct shell runs.
-3. Create `apps/state_manager/{BUILD.bazel,main.cpp}`. Add `@score_lifecycle//score/launch_manager:control_cc` and the health and Logging dependencies. Adapt the [control connection and recovery loop](../../apps/vision_state_manager/main.cpp), dropping the vision status publisher and frame timing. Initialize the control manifest via `InitializeRuntime`, create `ILmControl` for `StateManager/LaunchManager/Instance`, wait for the connection and record Run Target activations through the callback. Keep callback state alive until after the client is destroyed. On a settled automatic fallback, schedule a delayed request for `Full`, recheck the active target before requesting it, and bound attempts for each State Manager lifetime. Keep explicit operator target selection authoritative.
+3. Create `apps/state_manager/{BUILD.bazel,main.cpp}`. Add `@score_lifecycle//score/launch_manager:control_cc` and the health and Logging dependencies. Adapt the [control connection and recovery loop](../../apps/vision_state_manager/main.cpp), dropping the vision status publisher and frame timing. Initialize the control manifest via `InitializeRuntime`, create `ILmControl` for `StateManager/LaunchManager/Instance`, wait for the connection and record Run Target activations through the callback. Keep callback state alive until after the client is destroyed. On a settled automatic fallback, schedule a delayed request for `Full`, recheck the active target before requesting it, and bound attempts for each State Manager lifetime. Check for `fallback_run_target` in both the activation callback and the active target query. Its dependency `Degraded` describes which processes remain running. An explicit `Degraded` request must stay in effect.
+
+### GCC 14 console logging
+
+If GCC reports an ambiguous `operator<<` for `RunTargetActivationSource` in `lm_control_impl.hpp`, append this hunk to the end of the counter copy of `deploy/lifecycle/patches/cxx17_console_log.patch`. It prints the numeric source in one debug record. The callback still receives the typed source.
+
+```diff
+@@ -456,4 +457,4 @@
+         LM_LOG_DEBUG() << "LmControl: activation_result received: run_target=" << sample->activated_run_target
+-                       << "source=" << sample->activation_source;
++                       << "source=" << static_cast<unsigned>(sample->activation_source);
+         if (!callback)
+         {
+```
 
 ## Describe and package the deployment
 
 Create `deploy/lifecycle/identities.json` with UID, GID, security type and short log ID for `publisher`, `consumer`, `state_manager` and any separate operator client. Reserve distinct unprivileged UIDs and GIDs available in your development environment. The LoLa application IDs (12001, 12002 and new IDs for control roles), OS IDs and log IDs are separate namespaces. Derive their use consistently from the inventory. Give each managed role only its own configuration and required access.
 
-Adapt `config/generate.py` to take publisher and consumer UIDs from that inventory instead of the invoking UID for managed builds. Give the State Manager a separate manifest derived from `@score_lifecycle//score/launch_manager:example_com_config`. Use the same Lifecycle service IDs and instance specifier in the manager and control client manifests, with the manager permitted to publish and the authorized State Manager permitted to consume. Adapt the [managed manifest builder](../../deploy/lifecycle/manifests.py) for the control endpoint and the [Linux installer](../../deploy/lifecycle/prepare.py) for directory permissions. Keep shell-run manifests unprivileged.
+Adapt `config/generate.py` to take publisher and consumer UIDs from that inventory instead of the invoking UID for managed builds. Give the State Manager a separate manifest derived from `@score_lifecycle//score/launch_manager:example_com_config`. Keep the service ID and numeric instance ID identical in both manifests. Preserve the two different instance specifiers from the template.
 
-Create `deploy/lifecycle/launch_manager_config.json`. Start with the v2 schema defaults in the reference. Set `bin_dir` for the unpacked bundle (`/proc/self/cwd/bin` on Linux), give each component its own binary and manifest argument, and set `sandbox.uid`, `sandbox.gid` and an empty supplementary group list from your inventory. Use the `Reporting_And_Supervised` profile and `Running` readiness. With a 2000 ms supervision window, 250 ms reports leave room within a window of 1–12 indications. Specify the policy for missed windows and lifecycle timeouts in your configuration.
+| File | Instance specifier | Access |
+| --- | --- | --- |
+| `etc/mw_com_config.json` | `LaunchManager/StateManager/Instance` | Launch Manager provides the control service. |
+| `etc/state_manager.json` | `StateManager/LaunchManager/Instance` | State Manager consumes it through `ILmControl`. |
+
+On Linux, set `allowedProvider.QM` to `[0]` for the privileged Launch Manager and `allowedConsumer.QM` to the authorized control client UIDs in both strict bindings. Keep the counter data endpoint restricted to the unprivileged publisher and consumer. Adapt the [managed manifest builder](../../deploy/lifecycle/manifests.py) for the control endpoint and the [Linux installer](../../deploy/lifecycle/prepare.py) for directory permissions. Keep shell-run manifests unprivileged.
+
+Create `deploy/lifecycle/launch_manager_config.json`. Start with the v2 schema defaults in the reference. Set `bin_dir` for the unpacked bundle (`/proc/self/cwd/bin` on Linux), give each component its own binary and manifest argument, and set `sandbox.uid`, `sandbox.gid` and an empty `sandbox.supplementary_group_ids` list from your inventory. Use the `Reporting_And_Supervised` profile and `Running` readiness. With a 2000 ms supervision window, 250 ms reports leave room within a window of 1–12 indications. Specify the policy for missed windows and lifecycle timeouts in your configuration.
 
 The target section of that JSON can start here:
 
@@ -32,7 +52,7 @@ The target section of that JSON can start here:
 }
 ```
 
-Add `deploy/lifecycle/BUILD.bazel`. Declare the generated platform JSON as an input to `launch_manager_config` and package the compiler output (here `:config_lm_bin`). Include all three executables and `@score_lifecycle//score/launch_manager:launch_manager` in a `pkg_tar(name = "bundle", out = "counter.tar", ...)` with `bin/` and `etc/` mappings. Include the manifest generator or Linux bundle preparation script in the bundle. Keep a working directory with access to the manifest and log paths the configuration provides.
+Add `deploy/lifecycle/BUILD.bazel`. In each of the three application `cc_binary` rules, set `visibility = ["//deploy/lifecycle:__pkg__"]` so this package can collect the executables. Declare the generated platform JSON as an input to `launch_manager_config` and package the compiler output (here `:config_lm_bin`). Include all three executables and `@score_lifecycle//score/launch_manager:launch_manager` in a `pkg_tar(name = "bundle", out = "counter.tar", ...)` with `bin/` and `etc/` mappings. Include the manifest generator or Linux bundle preparation script in the bundle. Keep a working directory with access to the manifest and log paths the configuration provides.
 
 ```starlark
 load("@score_lifecycle//:defs.bzl", "launch_manager_config")
@@ -63,4 +83,4 @@ Confirm the two roles reach readiness with their assigned credentials and that a
 
 > **Codex task:** Add a test for each cause and assert the unchanged consumer PID and a new publisher epoch. Document the permitted fault operations and the recovery budget before testing.
 
-This chapter adapts the vision deployment. The managed counter still needs its own build and runtime check. Continue with [virtual QNX](04-virtual-qnx.md).
+The [independent Linux check](linux-counter-restart.md) covers managed startup, publisher SIGKILL, recovery on the original subscription and shutdown. SIGSTOP and budget exhaustion remain exercises. Continue with [virtual QNX](04-virtual-qnx.md).

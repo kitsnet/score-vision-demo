@@ -33,7 +33,7 @@ The public repository enforces four Linux checks and `qnx/validation`. Automatic
 
 ## Open work
 
-- [Prevent serial diagnostics from blocking Hailo inference](experiments/hailo-qnx.md#serial-output-can-stall-inference) and repeat the short and long console reads.
+- Repeat the [short and long serial reads](experiments/hailo-qnx.md#serial-output-can-stall-inference) on the Pi with throughput logging moved to the estimator.
 - Investigate why Launch Manager [restarted the camera and State Manager](verification/qnx-x86_64.md#staged-initialization-failure-on-kvm) during one staged estimator initialization failure on KVM. The isolated retry and the full remote logging run passed.
 - Complete the [synthetic board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification) for the release image, including SSH, effective authorization, crash recovery, Alive Supervision and shutdown.
 - Verify the [external contribution path](ci-trust-model.md#trusted-qnx-paths) end to end in this repository, including maintainer review, dispatch and merge enforcement.

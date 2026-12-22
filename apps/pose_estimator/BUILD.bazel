@@ -14,6 +14,7 @@ cc_binary(
         ":pi": [
             "hailo_client.h",
             "hailo_ipc.h",
+            "hailo_stats.h",
         ],
         "//conditions:default": [],
     }),
@@ -90,6 +91,19 @@ cc_test(
     deps = [
         ":yolo_pose",
         "//interfaces",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "hailo_stats_test",
+    size = "small",
+    srcs = [
+        "hailo_stats.h",
+        "hailo_stats_test.cpp",
+    ],
+    deps = [
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

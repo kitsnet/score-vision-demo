@@ -198,9 +198,6 @@ void serve(Network& network, uid_t estimator, int fd)
                                                                      });
     if (!channel)
         throw std::runtime_error("name_attach failed");
-    std::puts("HAILO worker ready");
-    unsigned frames = 0, people = 0;
-    auto last = now_ns();
     while (!stopping)
     {
         union
@@ -256,25 +253,11 @@ void serve(Network& network, uid_t estimator, int fd)
         if (MsgReply(rcvid, sizeof(result), &result, sizeof(result)) < 0)
             continue;
         progress(fd, 'F');
-        ++frames;
-        people += result.pose.count;
-        if (result.timing.finished_ns - last >= 5'000'000'000)
-        {
-            std::printf(
-                "HAILO frames=%u people=%u elapsed_ms=%llu invoke_us=%llu\n",
-                frames,
-                people,
-                static_cast<unsigned long long>((result.timing.finished_ns - last) / 1000000),
-                static_cast<unsigned long long>((result.timing.inferred_ns - result.timing.preprocessed_ns) / 1000));
-            frames = people = 0;
-            last = result.timing.finished_ns;
-        }
     }
 }
 }  // namespace
 int main(int argc, char** argv)
 {
-    std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc != 2 && argc != 3)
         return EXIT_FAILURE;
     uid_t uid{};

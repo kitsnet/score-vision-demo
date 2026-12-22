@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 #include "apps/pose_estimator/hailo_ipc.h"
+#include "apps/pose_estimator/hailo_stats.h"
 #include "libs/application/frame_time.h"
 #include "score/mw/log/logging.h"
 #include <sys/dispatch.h>
@@ -53,6 +54,12 @@ class HailoClient
         }
         pose.count = result.pose.count;
         pose.people = result.pose.people;
+        if (const auto report = stats_.completed(now_ns(), pose.count))
+        {
+            const auto invoke_us = (result.timing.inferred_ns - result.timing.preprocessed_ns) / 1000;
+            score::mw::log::LogInfo("INFR") << "HAILO_STATS frames people elapsed_ms invoke_us" << report->frames
+                                            << report->people << report->elapsed_ms << invoke_us;
+        }
         return result.timing;
     }
 
@@ -75,6 +82,7 @@ class HailoClient
         retry_ = now + 250'000'000;
         return {};
     }
+    hailo::Stats stats_{now_ns()};
     int connection_{-1};
     uint64_t retry_{}, log_after_{};
 };

@@ -2,6 +2,8 @@
 
 Begin with an empty directory on x86_64 Linux. Build a synthetic counter in two processes with a single typed event, then take that same application through managed startup, a QNX virtual machine, CI and a Raspberry Pi 5. The counter keeps the application logic small so you can debug one platform boundary at a time. If you want to run the vision demo as it ships, start with the [Linux quick start](../quickstart/linux.md).
 
+**Linux-only route.** Complete Chapters 1–3 on x86_64 Linux. Finish by [restarting the managed publisher](linux-counter-restart.md) and checking that the same consumer receives a new epoch without subscribing again. You can stop here without a QNX SDK, VM or board. Chapters 4–7 extend the same application to QNX.
+
 Each chapter names files to create in your repository and supplies either working example source or an adaptation procedure. When adapting a reference file, copy its relevant implementation into your repository and preserve license notices. Replace project paths, application identities, interfaces and authorization rules with yours. Commands for the resulting counter are run from its own repository root.
 
 | Chapter | Build or observe | Evidence |

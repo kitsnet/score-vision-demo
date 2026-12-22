@@ -131,6 +131,19 @@ def audit(root, entries, review, sdk_host, sdk_target, multimedia, policy_collec
     check_bootstrap_signature(image_file("/proc/boot/procnto-smp-instr"))
     report.append("procnto-smp-instr bootstrap signature verified at the ELF entry point")
 
+    # Both variants install as pose_estimator. Check the actual client endpoint
+    # in the packed ELF, including on the probe image that still uses MoveNet.
+    estimator = image_file("/opt/score-vision/lifecycle/bin/pose_estimator").read_bytes()
+    launch = image_file("/opt/score-vision/lifecycle/etc/launch_manager_config.bin").read_bytes()
+    hailo_inputs = (
+        b"--hailo" in launch,
+        b"vision-hailo\0" in estimator,
+        "/bin/hailo_worker" in executables,
+        "/bin/hailo_supervisor" in executables,
+    )
+    if any(hailo_inputs) and not all(hailo_inputs):
+        errors.append("Hailo launch argument, client, worker and supervisor must be deployed together")
+
     settings = image_file(review["settings"])
     for line in settings.read_text().splitlines():
         if not re.fullmatch(r"[a-z_]+=(?:[a-zA-Z0-9_:]+|'[0-9 ]+')", line):

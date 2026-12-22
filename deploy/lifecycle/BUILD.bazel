@@ -8,7 +8,6 @@ load("@score_lifecycle//:defs.bzl", "launch_manager_config")
 load(":multimedia_config.bzl", "multimedia_config")
 
 _SHARED_BINARIES = [
-    "//apps/pose_estimator",
     "//apps/vision_state_manager",
     "@score_lifecycle//score/launch_manager:launch_manager",
     "@score_logging//score/datarouter",
@@ -16,6 +15,7 @@ _SHARED_BINARIES = [
 
 _BINARIES = _SHARED_BINARIES + [
     "//apps/camera_provider",
+    "//apps/pose_estimator",
     "//apps/pose_viewer",
 ]
 
@@ -224,23 +224,30 @@ pkg_files(
     ],
 )
 
-pkg_files(
-    name = "qnx_multimedia_binaries",
-    srcs = _MULTIMEDIA_BINARIES,
-    attributes = pkg_attributes(mode = "0755"),
-    prefix = "/opt/score-vision/lifecycle/bin",
-    renames = {
-        "//apps/camera_provider:camera_provider_multimedia": "camera_provider",
-        "//apps/pose_viewer:pose_viewer_multimedia": "pose_viewer",
-    },
-    strip_prefix = strip_prefix.files_only(),
-    tags = ["manual"],
-    target_compatible_with = [
-        "@platforms//cpu:aarch64",
-        "@platforms//os:qnx",
-    ],
-    visibility = ["//deploy/qnx:__pkg__"],
-)
+[
+    pkg_files(
+        name = name,
+        srcs = _MULTIMEDIA_BINARIES + [estimator],
+        attributes = pkg_attributes(mode = "0755"),
+        prefix = "/opt/score-vision/lifecycle/bin",
+        renames = {
+            "//apps/camera_provider:camera_provider_multimedia": "camera_provider",
+            "//apps/pose_viewer:pose_viewer_multimedia": "pose_viewer",
+            estimator: "pose_estimator",
+        },
+        strip_prefix = strip_prefix.files_only(),
+        tags = ["manual"],
+        target_compatible_with = [
+            "@platforms//cpu:aarch64",
+            "@platforms//os:qnx",
+        ],
+        visibility = ["//deploy/qnx:__pkg__"],
+    )
+    for name, estimator in [
+        ("qnx_multimedia_binaries", "//apps/pose_estimator"),
+        ("qnx_hailo_binaries", "//apps/pose_estimator:pose_estimator_hailo"),
+    ]
+]
 
 genrule(
     name = "autonomous_platform_config",

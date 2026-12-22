@@ -83,4 +83,6 @@ Confirm the two roles reach readiness with their assigned credentials and that a
 
 > **Codex task:** Add a test for each cause and assert the unchanged consumer PID and a new publisher epoch. Document the permitted fault operations and the recovery budget before testing.
 
-The [independent Linux check](linux-counter-restart.md) covers managed startup, publisher SIGKILL, recovery on the original subscription and shutdown. SIGSTOP and budget exhaustion remain exercises. Continue with [virtual QNX](04-virtual-qnx.md).
+The [independent Linux check](linux-counter-restart.md) covers managed startup, publisher SIGKILL, recovery on the original subscription and shutdown. SIGSTOP and budget exhaustion remain exercises.
+
+**Linux checkpoint.** After publisher recovery, compare the consumer PID, subscription count and publisher epoch with the values before the crash. The same consumer should receive a new epoch through its original subscription. Shut down Launch Manager and check for a clean exit. This completes the Linux route. To deploy the same counter on a second platform, continue with [virtual QNX](04-virtual-qnx.md).

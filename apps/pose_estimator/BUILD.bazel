@@ -3,28 +3,32 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 
+cc_library(
+    name = "estimator",
+    hdrs = [
+        "estimator.h",
+        "inference_timing.h",
+    ],
+    deps = [
+        "//interfaces",
+        "//libs/application",
+        "//libs/application:frame_time",
+        "//libs/synthetic_scene",
+        "//libs/transport",
+        "@score_baselibs//score/mw/log",
+    ],
+)
+
 cc_binary(
     name = "pose_estimator",
     srcs = [
-        "inference_timing.h",
         "main.cpp",
         "movenet.cpp",
         "movenet.h",
-    ] + select({
-        ":pi": [
-            "hailo_client.h",
-            "hailo_ipc.h",
-            "hailo_stats.h",
-        ],
-        "//conditions:default": [],
-    }),
+    ],
     linkopts = select({
         "@platforms//os:qnx": [],
         "//conditions:default": ["-ldl"],
-    }),
-    local_defines = select({
-        ":pi": ["VISION_HAILO_CLIENT"],
-        "//conditions:default": [],
     }),
     visibility = [
         "//:__pkg__",
@@ -34,22 +38,37 @@ cc_binary(
         "//tests/qnx:__pkg__",
     ],
     deps = [
+        ":estimator",
         "//interfaces",
         "//libs/application",
         "//libs/application:frame_time",
         "//libs/image",
-        "//libs/synthetic_scene",
-        "//libs/transport",
         "@score_baselibs//score/mw/log",
         "@score_logging//score/mw/log/backend:remote",
     ],
 )
 
-config_setting(
-    name = "pi",
-    constraint_values = [
+cc_binary(
+    name = "pose_estimator_hailo",
+    srcs = [
+        "hailo_client.h",
+        "hailo_ipc.h",
+        "hailo_main.cpp",
+        "hailo_stats.h",
+    ],
+    tags = ["manual"],
+    target_compatible_with = [
         "@platforms//cpu:aarch64",
         "@platforms//os:qnx",
+    ],
+    visibility = ["//deploy/lifecycle:__pkg__"],
+    deps = [
+        ":estimator",
+        "//interfaces",
+        "//libs/application",
+        "//libs/application:frame_time",
+        "@score_baselibs//score/mw/log",
+        "@score_logging//score/mw/log/backend:remote",
     ],
 )
 

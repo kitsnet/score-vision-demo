@@ -4,7 +4,7 @@ Preserve the application boundary that already works. In the counter, a board so
 
 Keep the tutorial application small. Let the platform start and recover its drivers and services. For example, a publisher can skip a reading when its device is unavailable and resume when fresh data arrives. It need not know how to restart the driver.
 
-Use typed LoLa events for application data. If a separate process needs a communication pattern LoLa cannot provide, use S-CORE `message_passing` for that exchange. The [advanced Hailo experiment](../architecture.md#advanced-hailo-integration) uses native QNX messaging between the estimator and a privileged worker. Leave that protocol and its supervisor out of the counter.
+Use typed LoLa events for application data. If a separate process needs a communication pattern LoLa cannot provide, use S-CORE `message_passing` for that exchange. The [advanced Hailo experiment](../architecture.md#advanced-hailo-integration) uses native QNX messaging between the estimator and a privileged worker. For an in-process backend, follow the [standard estimator](../../apps/pose_estimator/main.cpp). The live Hailo images select a [separate entry point](../../apps/pose_estimator/hailo_main.cpp) at packaging time. Leave that protocol and its supervisor out of the counter.
 
 ## Add a backend without moving the boundary
 

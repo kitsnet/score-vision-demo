@@ -201,8 +201,8 @@ pkg_filegroup(
     name = "hailo_live_payload",
     srcs = [
         ":shared_payload",
+        "//deploy/lifecycle:qnx_hailo_binaries",
         "//deploy/lifecycle:qnx_hailo_config",
-        "//deploy/lifecycle:qnx_multimedia_binaries",
         "//deploy/qnx/security:collection_startup",
         "//deploy/qnx/security:hailo_live_baseline",
     ],
@@ -214,8 +214,8 @@ pkg_filegroup(
     name = "hailo_enforced_payload",
     srcs = [
         ":common_runtime",
+        "//deploy/lifecycle:qnx_hailo_binaries",
         "//deploy/lifecycle:qnx_hailo_config",
-        "//deploy/lifecycle:qnx_multimedia_binaries",
         "//deploy/qnx/security:enforced_startup",
         "//deploy/qnx/security:hailo_enforced_image_policy",
     ],

@@ -284,3 +284,9 @@ A shorter read of 105 log lines started about 4.46 s after a worker report. A ba
 The original worker printed unbuffered statistics on the inference thread after reporting progress. A busy console delayed the next receive long enough to trigger recovery. The [estimator client](../../apps/pose_estimator/hailo_client.h) now reports throughput through `mw::log`. The [worker](../../apps/pose_estimator/hailo_worker.cpp) retains its nonblocking progress pipe and only writes to stderr on fatal failure.
 
 To repeat the check, record the worker, driver and estimator PIDs and wait for steady `HAILO_STATS` reports. Read 105 lines, then 520 lines, over the debug UART. On a fresh boot with a short log, repeat complete records to reproduce the same serial volume. Check for continued five-second reports across both reads, unchanged PIDs, no `HAILO_UNAVAILABLE`, no supervisor restart and no Alive expiry.
+
+#### UART regression with estimator logging
+
+The Pi 5 booted the live HUD image from `20aabf7` (SHA-256 `54f02e5ebab95741fb31bd9c0f67d62b454e683a03c3a2a4743c145caa007d0d`) under immutable policy `2263495609`. The serial observer repeated recent IMX708 and Screen records from the short boot log. The host received exactly 105 and 520 records in the two bursts at 115200 baud.
+
+After excluding the startup interval, all 11 distinct `HAILO_STATS` intervals through the first minute contained 143 validated replies each, totalling 1,573 in 55.199 s (28.50 FPS). Estimator 303121, worker 405532, driver 393242 and supervisor 315402 kept their PIDs, as did Launch Manager, State Manager, camera and viewer. The managed log showed one initial connection, no `HAILO_UNAVAILABLE`, no reconnection and no Alive expiry. The test covered steady inference during console traffic. It did not exercise supervisor diagnostics during a concurrent service failure.

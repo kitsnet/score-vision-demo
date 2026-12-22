@@ -128,7 +128,7 @@ On a fresh Pi 5 boot with the packaged Hailo worker under selective policy colle
 
 The State Manager requested FullVision once. Replacement estimator PID 811027 subscribed to Camera, reconnected to the worker and recorded its first inference with a new estimator epoch. Alive supervision returned to OK. The HUD measured 3.04 seconds from fallback to restored FullVision, excluding the missed reporting windows. Camera 327698, viewer 327700, worker 401435 and driver 413706 retained their PIDs. The worker subsequently processed 143 frames in 5.018 seconds. The HDMI observer confirmed that tracking resumed and the HUD retained **ALIVE SUPERVISION FAILURE**.
 
-Launch Manager's LoLa log contained an `Inotify Read() failed` error at initial startup and another at the FullVision request. Neither record included a numeric error code. Both activations completed. The cause and controlled accuracy comparisons remain open.
+Launch Manager's LoLa log contained an `Inotify Read() failed` error at initial startup and another at the FullVision request. Neither record included a numeric error code. Both activations completed. The pinned [LoLa discovery loop](https://github.com/eclipse-score/communication/blob/5fb9ce19b40dd745232ebbf379f766f0b9d4ed20/score/mw/com/impl/bindings/lola/service_discovery/client/service_discovery_client.cpp#L125-L134) reads again after handling an error. Its [worker test](https://github.com/eclipse-score/communication/blob/5fb9ce19b40dd745232ebbf379f766f0b9d4ed20/score/mw/com/impl/bindings/lola/service_discovery/client/service_discovery_client_worker_thread_test.cpp#L200-L224) verifies a second read after an injected generic error. The Pi error's cause and controlled accuracy comparisons remain open.
 
 ## Immutable live image
 
@@ -256,3 +256,29 @@ Sending TERM to the supervisor during active inference removed both endpoints, b
 The corrected image from `1dd1503` (SHA-256 `abab201792af07e780ab34c81cb95884d41ea1b832cb57eaf9144f1db46c65ff`) booted under immutable policy 2263495609. To exercise the final report race, the observer kept the managed pipeline running and sent TERM only to the supervisor. Workers 401435, 847894 and 905238 each exited with status zero. Their drivers stopped on TERM and both endpoints disappeared after each shutdown. Immediately before the third TERM, `pidin` showed estimator thread 1 in REPLY on worker 905238. Both supervisors launched from the shell also returned zero.
 
 The observer manually relaunched the supervisor after each intentional shutdown. Estimator 303123 logged three `HAILO_RESUMED` records without Alive expiry. All four managed PIDs stayed unchanged. The final worker processed 143 frames in 5.009 s and Screen posted 150 frames in 5.006 s.
+
+### Sustained inference and serial console traffic
+
+The Pi ran live IMX708 capture, Hailo inference and Screen under immutable policy `2263495609`. The worker and supervisor matched the files extracted from the [corrected image](#shutdown-verification-on-the-pi-5). The observation started about 39 minutes into the boot. The worker reported zero people throughout the steady run. No images were saved.
+
+Collect the worker's five-second serial records continuously. Once a minute, sample `pidin info`, the first thread of each process in `pidin mem`, `df -k /tmp_discovery` and the size of `/var/score-vision/lifecycle.log`. Compare sums of counts divided by sums of elapsed times. The worker and Lifecycle counters use independent intervals. Keep serial queries short during measurement.
+
+| Observation | Result |
+| --- | --- |
+| Worker | 34,463 completed frames in 241 reports covering 1,208.145 s, averaging 28.53 FPS. The first and last 12 reports averaged 28.54 and 28.52 FPS. |
+| IMX708 | 36,053 frames published in 240 intervals at 30.03 FPS. One discard and one cadence gap occurred in the same interval. No invalid frames, driver drops or publication drops. |
+| Screen | 36,056 posts in 240 intervals at 30.03 FPS. No replacements, busy or unavailable counts. |
+| Processes | All 21 snapshots showed the same eight PIDs and unchanged data sizes at the precision of `pidin mem`. The worker showed 84M, driver 36M and supervisor 300K. The sampling pipeline saw 35 processes and 268 threads each time. |
+| RAM filesystem | Used space rose by 98 KiB while the [bounded Lifecycle log](../../deploy/qnx/common/bounded_log.cpp) grew by 100,320 bytes. |
+
+There was no inference outage, service replacement or Alive expiry during this interval. The only LoLa inotify error in the log occurred at startup. The snapshots cannot exclude small leaks or establish cleanup across repeated crashes.
+
+After the console tests below, the [read-only BCM2712 AVS probe](../verification/inference.md#sustained-selected-profile) sampled the Pi SoC every ten seconds for two minutes. The 13 readings ranged from 57.30 to 59.50 °C with a median of 58.95 °C. The fan setting was 200 of 255. This separate sample covers neither the accelerator temperature nor the full steady run. Ambient temperature and throttle flags were unavailable.
+
+#### Serial output can stall inference
+
+After the steady run, reading 520 camera and Screen records in one burst over the 115200 baud debug UART coincided with a worker progress timeout. The estimator timed out in 750,493 µs. The supervisor replaced worker 401436 and driver 393243 with worker 2379804 and driver 2379803 on attempt 1. Inference resumed 7.91 s after the first unavailable record. All managed PIDs survived without Alive expiry.
+
+A shorter read of 105 log lines started about 4.46 s after a worker report. A background observer saved thread states to RAM one second into the read. Worker thread 1 was REPLY-blocked on PID 3 (`devc-serpl011-rpi5`) and estimator thread 1 was SEND-blocked on the worker. The estimator timed out in 750,305 µs and resumed 0.57 s after the unavailable record on the same connection. The next worker interval dropped to 106 frames in 5.015 s.
+
+The [worker](../../apps/pose_estimator/hailo_worker.cpp) prints unbuffered statistics on the inference thread after reporting progress. A busy console can therefore delay the next receive long enough to trigger recovery. Keep periodic diagnostics off that thread and repeat both reads when validating a fix. Increasing the supervisor deadline would leave the console dependency in place.

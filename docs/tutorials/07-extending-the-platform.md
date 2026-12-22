@@ -2,6 +2,10 @@
 
 Preserve the application boundary that already works. In the counter, a board source can replace the synthetic producer while the consumer and Lifecycle contract stay useful. A library can provide a second implementation for portable work in one application. Use the vision demo as a worked reference for the points where vendor calls, buffer ownership and the deployed runtime meet. [Vision component layout](../architecture.md#component-dependencies)
 
+Keep the tutorial application small. Let the platform start and recover its drivers and services. For example, a publisher can skip a reading when its device is unavailable and resume when fresh data arrives. It need not know how to restart the driver.
+
+Use typed LoLa events for application data. If a separate process needs a communication pattern LoLa cannot provide, use S-CORE `message_passing` for that exchange. The [advanced Hailo experiment](../architecture.md#advanced-hailo-integration) uses native QNX messaging between the estimator and a privileged worker. Leave that protocol and its supervisor out of the counter.
+
 ## Add a backend without moving the boundary
 
 1. In `apps/publisher/`, extract a local source interface such as `NextReading()` returning an optional value and `Close()` for orderly shutdown. Move the current counter implementation into `synthetic_source.cpp`. If your hardware produces a new physical quantity, define a versioned event with units and validity in `interfaces/` before changing the publisher and consumer. Keep producer epoch and sequence across this implementation change.

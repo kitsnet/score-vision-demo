@@ -3,6 +3,7 @@
 #pragma once
 #include "apps/pose_estimator/hailo_ipc.h"
 #include "apps/pose_estimator/hailo_stats.h"
+#include "libs/application/error.h"
 #include "libs/application/frame_time.h"
 #include "score/mw/log/logging.h"
 #include <sys/dispatch.h>
@@ -20,10 +21,10 @@ class HailoClient
         if (connection_ >= 0)
             name_close(connection_);
     }
-    InferenceTiming estimate(VideoFrame& frame, PoseFrame& pose)
+    score::Result<InferenceTiming> estimate(VideoFrame& frame, PoseFrame& pose)
     {
         if (now_ns() < retry_)
-            return {};
+            return score::MakeUnexpected(AppError::unavailable);
         if (connection_ < 0)
         {
             connection_ = name_open(hailo::endpoint, _NAME_FLAG_COF_NOEVENT);
@@ -44,7 +45,8 @@ class HailoClient
         const auto size = MsgSendv(connection_, parts, 2, &reply, 1);
         if (size < 0)
             return unavailable(errno, pose.start_ns);
-        if (size != sizeof(result) || result.pose.id != frame.id || result.pose.count > pose.people.size())
+        if (size != sizeof(result) || result.pose.id != frame.id || result.pose.count > pose.people.size() ||
+            !result.timing.finished_ns)
             return unavailable(EPROTO, pose.start_ns);
         if (retry_)
         {
@@ -64,7 +66,7 @@ class HailoClient
     }
 
   private:
-    InferenceTiming unavailable(int error, uint64_t started)
+    score::Unexpected unavailable(int error, uint64_t started)
     {
         const auto now = now_ns();
         if (now >= log_after_)
@@ -80,7 +82,7 @@ class HailoClient
             connection_ = -1;
         }
         retry_ = now + 250'000'000;
-        return {};
+        return score::MakeUnexpected(AppError::unavailable);
     }
     hailo::Stats stats_{now_ns()};
     int connection_{-1};

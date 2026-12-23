@@ -4,6 +4,7 @@
 
 #include "apps/pose_estimator/inference_timing.h"
 #include "interfaces/types.h"
+#include "libs/application/error.h"
 #include <memory>
 
 namespace vision
@@ -14,16 +15,18 @@ class MoveNet
     static constexpr unsigned default_long_edge = 256;
     static constexpr unsigned default_threads = 2;
 
-    MoveNet(const char* library,
-            const char* model,
-            unsigned long_edge = default_long_edge,
-            unsigned threads = default_threads);
+    static score::Result<MoveNet> load(const char* library,
+                                       const char* model,
+                                       unsigned long_edge = default_long_edge,
+                                       unsigned threads = default_threads);
+    MoveNet(MoveNet&&) noexcept;
     ~MoveNet();
 
-    InferenceTiming estimate(const VideoFrame& frame, PoseFrame& pose);
+    score::Result<InferenceTiming> estimate(const VideoFrame& frame, PoseFrame& pose);
 
   private:
     struct Interpreter;
+    explicit MoveNet(std::unique_ptr<Interpreter> interpreter);
     std::unique_ptr<Interpreter> interpreter_;
 };
 }  // namespace vision

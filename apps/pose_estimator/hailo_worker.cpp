@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "apps/pose_estimator/hailo_ipc.h"
 #include "apps/pose_estimator/yolo_pose.h"
+#include "libs/application/error.h"
 #include "libs/application/frame_time.h"
 #include <charconv>
 #include <hailo/hailort.h>
@@ -16,7 +17,6 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
-#include <stdexcept>
 
 namespace
 {
@@ -27,10 +27,10 @@ void stop(int)
     stopping = 1;
 }
 
-void check(hailo_status status)
+score::Unexpected hailo_error(hailo_status status)
 {
-    if (status != HAILO_SUCCESS)
-        throw std::runtime_error(hailo_get_status_message(status));
+    const char* message = hailo_get_status_message(status);
+    return score::MakeUnexpected(AppError::inference, message ? message : "unknown HailoRT status");
 }
 
 struct Buffer
@@ -38,16 +38,17 @@ struct Buffer
     void* data{};
     size_t size{};
     template <class T>
-    void bind(yolo::Tensor<T>& tensor, const hailo_vstream_info_t& info)
+    bool bind(yolo::Tensor<T>& tensor, const hailo_vstream_info_t& info)
     {
         if (tensor.scale != 0 || !(info.quant_info.qp_scale > 0) || !std::isfinite(info.quant_info.qp_scale) ||
             !std::isfinite(info.quant_info.qp_zp) ||
             info.format.type != (sizeof(T) == 1 ? HAILO_FORMAT_TYPE_UINT8 : HAILO_FORMAT_TYPE_UINT16))
-            throw std::runtime_error("invalid YOLO tensor");
+            return false;
         tensor.scale = info.quant_info.qp_scale;
         tensor.zero = info.quant_info.qp_zp;
         data = tensor.data.data();
         size = tensor.data.size() * sizeof(T);
+        return true;
     }
 };
 
@@ -55,80 +56,104 @@ struct Buffer
 class Network
 {
   public:
-    void open()
+    score::Result<void> open()
     {
         hailo_device_id_t id{};
         size_t count = 1;
-        check(hailo_scan_devices(nullptr, &id, &count));
+        if (const auto status = hailo_scan_devices(nullptr, &id, &count); status != HAILO_SUCCESS)
+            return hailo_error(status);
         if (count != 1)
-            throw std::runtime_error("expected one Hailo device");
-        check(hailo_create_device_by_id(&id, &device_));
-        check(hailo_create_hef_file(&hef_, "/etc/yolov8s_pose.hef"));
+            return score::MakeUnexpected(AppError::inference, "expected one Hailo device");
+        if (const auto status = hailo_create_device_by_id(&id, &device_); status != HAILO_SUCCESS)
+            return hailo_error(status);
+        if (const auto status = hailo_create_hef_file(&hef_, "/etc/yolov8s_pose.hef"); status != HAILO_SUCCESS)
+            return hailo_error(status);
         hailo_configured_network_group group{};
-        check(hailo_configure_device(device_, hef_, nullptr, &group, &count));
+        if (const auto status = hailo_configure_device(device_, hef_, nullptr, &group, &count); status != HAILO_SUCCESS)
+            return hailo_error(status);
         if (count != 1)
-            throw std::runtime_error("expected one group");
+            return score::MakeUnexpected(AppError::inference, "expected one group");
         // A 400-byte hardware frame loses the final rows and pairs scores
         // with unrelated boxes. Require the corrected stride before inference.
         std::array<hailo_stream_info_t, 9> streams{};
         size_t total{};
-        check(hailo_network_group_get_output_stream_infos(group, streams.data(), streams.size(), &total));
+        if (const auto status =
+                hailo_network_group_get_output_stream_infos(group, streams.data(), streams.size(), &total);
+            status != HAILO_SUCCESS)
+            return hailo_error(status);
         const auto scores = std::find_if(streams.begin(), streams.end(), [](const auto& stream) {
             return std::strcmp(stream.name, "yolov8s_pose/conv71") == 0;
         });
         if (total != streams.size() || scores == streams.end() || scores->hw_shape.width != 24 ||
             scores->hw_frame_size != 480)
-            throw std::runtime_error("expected 20 rows of 24 bytes on conv71");
+            return score::MakeUnexpected(AppError::inference, "expected 20 rows of 24 bytes on conv71");
         hailo_input_vstream_params_by_name_t input{};
-        check(hailo_make_input_vstream_params(group, true, HAILO_FORMAT_TYPE_AUTO, &input, &count));
+        if (const auto status = hailo_make_input_vstream_params(group, true, HAILO_FORMAT_TYPE_AUTO, &input, &count);
+            status != HAILO_SUCCESS)
+            return hailo_error(status);
         if (count != 1)
-            throw std::runtime_error("expected one input");
+            return score::MakeUnexpected(AppError::inference, "expected one input");
         input.params.timeout_ms = 500;
-        check(hailo_create_input_vstreams(group, &input, 1, &input_));
+        if (const auto status = hailo_create_input_vstreams(group, &input, 1, &input_); status != HAILO_SUCCESS)
+            return hailo_error(status);
         hailo_vstream_info_t info{};
-        check(hailo_get_input_vstream_info(input_, &info));
-        check(hailo_get_input_vstream_user_format(input_, &info.format));
+        if (const auto status = hailo_get_input_vstream_info(input_, &info); status != HAILO_SUCCESS)
+            return hailo_error(status);
+        if (const auto status = hailo_get_input_vstream_user_format(input_, &info.format); status != HAILO_SUCCESS)
+            return hailo_error(status);
         if (info.shape.width != yolo::edge || info.shape.height != yolo::edge || info.shape.features != 3 ||
             info.format.type != HAILO_FORMAT_TYPE_UINT8 || info.format.order != HAILO_FORMAT_ORDER_NHWC)
-            throw std::runtime_error("expected 640x640 RGB");
+            return score::MakeUnexpected(AppError::inference, "expected 640x640 RGB");
         hailo_output_vstream_params_by_name_t params[9]{};
         count = outputs_.size();
-        check(hailo_make_output_vstream_params(group, true, HAILO_FORMAT_TYPE_AUTO, params, &count));
+        if (const auto status = hailo_make_output_vstream_params(group, true, HAILO_FORMAT_TYPE_AUTO, params, &count);
+            status != HAILO_SUCCESS)
+            return hailo_error(status);
         if (count != outputs_.size())
-            throw std::runtime_error("expected nine outputs");
+            return score::MakeUnexpected(AppError::inference, "expected nine outputs");
         for (auto& param : params)
         {
             // AUTO preserves FCR on several heads in HailoRT 4.14.
             param.params.user_buffer_format.order = HAILO_FORMAT_ORDER_NHWC;
             param.params.timeout_ms = 500;
         }
-        check(hailo_create_output_vstreams(group, params, count, outputs_.data()));
+        if (const auto status = hailo_create_output_vstreams(group, params, count, outputs_.data());
+            status != HAILO_SUCCESS)
+            return hailo_error(status);
         output_count_ = count;
         for (size_t i = 0; i < count; ++i)
         {
-            check(hailo_get_output_vstream_info(outputs_[i], &info));
-            check(hailo_get_output_vstream_user_format(outputs_[i], &info.format));
+            if (const auto status = hailo_get_output_vstream_info(outputs_[i], &info); status != HAILO_SUCCESS)
+                return hailo_error(status);
+            if (const auto status = hailo_get_output_vstream_user_format(outputs_[i], &info.format);
+                status != HAILO_SUCCESS)
+                return hailo_error(status);
             auto head = std::find_if(heads_.begin(), heads_.end(), [&](const auto& h) {
                 return h.grid == info.shape.width;
             });
             if (head == heads_.end() || info.shape.height != head->grid || info.format.order != HAILO_FORMAT_ORDER_NHWC)
-                throw std::runtime_error("unexpected grid or layout");
+                return score::MakeUnexpected(AppError::inference, "unexpected grid or layout");
+            bool bound{};
             switch (info.shape.features)
             {
                 case 64:
-                    buffers_[i].bind(head->boxes, info);
+                    bound = buffers_[i].bind(head->boxes, info);
                     break;
                 case 1:
-                    buffers_[i].bind(head->scores, info);
+                    bound = buffers_[i].bind(head->scores, info);
                     break;
                 case 51:
-                    buffers_[i].bind(head->joints, info);
+                    bound = buffers_[i].bind(head->joints, info);
                     break;
                 default:
-                    throw std::runtime_error("unexpected channel count");
+                    return score::MakeUnexpected(AppError::inference, "unexpected channel count");
             }
+            if (!bound)
+                return score::MakeUnexpected(AppError::inference, "invalid YOLO tensor");
         }
-        check(hailo_activate_network_group(group, nullptr, &active_));
+        if (const auto status = hailo_activate_network_group(group, nullptr, &active_); status != HAILO_SUCCESS)
+            return hailo_error(status);
+        return {};
     }
     ~Network()
     {
@@ -143,13 +168,17 @@ class Network
         if (device_)
             hailo_release_device(device_);
     }
-    hailo::Result run(const VideoFrame& frame)
+    score::Result<hailo::Result> run(const VideoFrame& frame)
     {
         const auto crop = yolo::prepare(frame, rgb_);
         const auto prepared = now_ns();
-        check(hailo_vstream_write_raw_buffer(input_, rgb_.data(), rgb_.size()));
+        if (const auto status = hailo_vstream_write_raw_buffer(input_, rgb_.data(), rgb_.size());
+            status != HAILO_SUCCESS)
+            return hailo_error(status);
         for (size_t i = 0; i < output_count_; ++i)
-            check(hailo_vstream_read_raw_buffer(outputs_[i], buffers_[i].data, buffers_[i].size));
+            if (const auto status = hailo_vstream_read_raw_buffer(outputs_[i], buffers_[i].data, buffers_[i].size);
+                status != HAILO_SUCCESS)
+                return hailo_error(status);
         const auto inferred = now_ns();
         hailo::Result result{};
         result.pose.id = frame.id;
@@ -177,27 +206,27 @@ void progress(int fd, char event)
         (void)write(fd, &event, 1);
 }
 
-void serve(Network& network, uid_t estimator, int fd)
+score::Result<void> serve(Network& network, uid_t estimator, int fd)
 {
     auto frame = std::make_unique<VideoFrame>();
     // The default name_attach channel sets _NTO_CHF_UNBLOCK, which requires
     // the worker to cooperate even when the client's reply timer expires.
     const int chid = ChannelCreate(_NTO_CHF_DISCONNECT);
     if (chid < 0)
-        throw std::runtime_error("ChannelCreate failed");
+        return score::MakeUnexpected(AppError::io, "ChannelCreate failed");
     std::unique_ptr<dispatch_t, decltype(&dispatch_destroy)> dispatch(dispatch_create_channel(chid, 0),
                                                                       dispatch_destroy);
     if (!dispatch)
     {
         ChannelDestroy(chid);
-        throw std::runtime_error("dispatch_create_channel failed");
+        return score::MakeUnexpected(AppError::io, "dispatch_create_channel failed");
     }
     std::unique_ptr<name_attach_t, void (*)(name_attach_t*)> channel(name_attach(dispatch.get(), hailo::endpoint, 0),
                                                                      [](name_attach_t* p) {
                                                                          name_detach(p, NAME_FLAG_DETACH_SAVEDPP);
                                                                      });
     if (!channel)
-        throw std::runtime_error("name_attach failed");
+        return score::MakeUnexpected(AppError::io, "name_attach failed");
     while (!stopping)
     {
         union
@@ -208,7 +237,7 @@ void serve(Network& network, uid_t estimator, int fd)
         _msg_info info{};
         const uint64_t timeout = 250'000'000;
         if (TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, nullptr, &timeout, nullptr) < 0)
-            throw std::runtime_error("TimerTimeout failed");
+            return score::MakeUnexpected(AppError::io, "TimerTimeout failed");
         const auto rcvid = MsgReceive(channel->chid, &header, sizeof(header), &info);
         if (rcvid < 0)
         {
@@ -219,7 +248,7 @@ void serve(Network& network, uid_t estimator, int fd)
             }
             if (errno == EINTR)
                 continue;
-            throw std::runtime_error("MsgReceive failed");
+            return score::MakeUnexpected(AppError::io, "MsgReceive failed");
         }
         if (rcvid == 0)
         {
@@ -249,11 +278,22 @@ void serve(Network& network, uid_t estimator, int fd)
             continue;
         }
         const auto result = network.run(*frame);
+        if (!result)
+            return score::Unexpected{result.error()};
         // The estimator may already have abandoned this frame.
-        if (MsgReply(rcvid, sizeof(result), &result, sizeof(result)) < 0)
+        if (MsgReply(rcvid, sizeof(*result), &*result, sizeof(*result)) < 0)
             continue;
         progress(fd, 'F');
     }
+    return {};
+}
+
+score::Result<void> run_worker(uid_t uid, int fd)
+{
+    Network network;
+    if (auto opened = network.open(); !opened)
+        return opened;
+    return serve(network, uid, fd);
 }
 }  // namespace
 int main(int argc, char** argv)
@@ -279,16 +319,12 @@ int main(int argc, char** argv)
         if (stopping)
             return EXIT_SUCCESS;
     }
-    try
+    const auto result = run_worker(uid, fd);
+    if (!result)
     {
-        Network network;
-        network.open();
-        serve(network, uid, fd);
-        return EXIT_SUCCESS;
-    }
-    catch (const std::exception& e)
-    {
-        std::fprintf(stderr, "HAILO worker failed: %s\n", e.what());
+        const auto message = result.error().UserMessage();
+        std::fprintf(stderr, "HAILO worker failed: %.*s\n", static_cast<int>(message.size()), message.data());
         return EXIT_FAILURE;
     }
+    return EXIT_SUCCESS;
 }

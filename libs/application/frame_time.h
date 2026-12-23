@@ -4,22 +4,21 @@
 
 #include <cstdint>
 #include <ctime>
-#include <random>
-#include <stdexcept>
+#include <exception>
 
 namespace vision
 {
-inline uint64_t now_ns()
+inline uint64_t clock_ns(clockid_t clock) noexcept
 {
     timespec t{};
-    if (clock_gettime(CLOCK_MONOTONIC, &t))
-        throw std::runtime_error("clock_gettime");
+    // Timing and supervision cannot safely continue with a fabricated timestamp.
+    if (clock_gettime(clock, &t) != 0)
+        std::terminate();
     return uint64_t(t.tv_sec) * 1000000000ULL + t.tv_nsec;
 }
-inline uint64_t new_epoch()
+inline uint64_t now_ns() noexcept
 {
-    std::random_device r;
-    return ((uint64_t(r()) << 32) ^ r()) | 1ULL;
+    return clock_ns(CLOCK_MONOTONIC);
 }
 inline bool fresh(uint64_t t, uint64_t now, uint64_t max_age = 1000000000ULL)
 {

@@ -1,13 +1,38 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+
+cc_library(
+    name = "error",
+    hdrs = ["error.h"],
+    visibility = ["//apps:__subpackages__"],
+    deps = ["@score_baselibs//score/result"],
+)
+
+cc_library(
+    name = "epoch",
+    hdrs = ["epoch.h"],
+    visibility = [
+        "//apps/camera_provider:__pkg__",
+        "//apps/pose_estimator:__pkg__",
+    ],
+    deps = [":error"],
+)
+
+cc_library(
+    name = "parse_unsigned",
+    hdrs = ["parse_unsigned.h"],
+    visibility = ["//apps:__subpackages__"],
+)
 
 cc_library(
     name = "application",
     hdrs = ["application.h"],
     visibility = ["//apps:__subpackages__"],
     deps = [
+        ":error",
+        ":parse_unsigned",
         "//interfaces",
         "//libs/transport",
         "@score_baselibs//score/mw/log",
@@ -35,5 +60,15 @@ cc_library(
     deps = [
         ":frame_time",
         "@score_baselibs//score/mw/log",
+    ],
+)
+
+cc_test(
+    name = "frame_time_test",
+    size = "small",
+    srcs = ["frame_time_test.cpp"],
+    deps = [
+        ":frame_time",
+        "@googletest//:gtest_main",
     ],
 )

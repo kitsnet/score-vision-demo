@@ -5,6 +5,8 @@
 #include "apps/pose_estimator/inference_timing.h"
 #include "interfaces/types.h"
 #include "libs/application/application.h"
+#include "libs/application/epoch.h"
+#include "libs/application/error.h"
 #include "libs/application/frame_time.h"
 #include "libs/synthetic_scene/synthetic_scene.h"
 #include "libs/transport/score_transport.h"
@@ -31,19 +33,26 @@ inline void stall_if_requested(const std::string& marker, FrameId frame)
 }
 
 template <class Model, size_t N, size_t M>
-void estimator(Model* model, const char (&first_label)[N], const char (&frame_label)[M])
+score::Result<void> estimator(Model* model, const char (&first_label)[N], const char (&frame_label)[M])
 {
     using namespace std::chrono_literals;
     Subscriber<Camera> camera_service;
-    Publisher<Pose> pose_service;
-    const auto estimator_epoch = new_epoch();
+    auto pose_service = Publisher<Pose>::offer();
+    if (!pose_service)
+        return score::Unexpected{pose_service.error()};
+    const auto epoch = new_epoch();
+    if (!epoch)
+        return score::Unexpected{epoch.error()};
+    const auto estimator_epoch = *epoch;
     auto latest = std::make_unique<VideoFrame>();
     FrameId last_processed{};
     bool first_inference = true;
     const auto stall_marker = lifecycle_managed() ? ".fault-stall-estimator." + std::to_string(getpid()) + '.' +
                                                         std::to_string(estimator_epoch)
                                                   : std::string{};
-    ApplicationHealth health("pose_estimator");
+    ApplicationHealth health;
+    if (auto ready = health.report_ready("pose_estimator"); !ready)
+        return ready;
     while (!stop_requested)
     {
         bool received = false;
@@ -68,13 +77,16 @@ void estimator(Model* model, const char (&first_label)[N], const char (&frame_la
                 pose.capture_ns = latest->capture_ns;
                 pose.estimator_epoch = estimator_epoch;
                 pose.start_ns = now_ns();
-                timing = model->estimate(*latest, pose);
-                if (!timing.finished_ns)
+                const auto result = model->estimate(*latest, pose);
+                if (!result)
                 {
+                    if (result.error() != AppError::unavailable)
+                        return score::Unexpected{result.error()};
                     health.report_progress();
                     std::this_thread::sleep_for(10ms);
                     continue;
                 }
+                timing = *result;
                 pose.end_ns = timing.finished_ns;
             }
             else
@@ -83,7 +95,7 @@ void estimator(Model* model, const char (&first_label)[N], const char (&frame_la
                 std::this_thread::sleep_for(65ms);
                 pose.end_ns = now_ns();
             }
-            const bool published = pose_service.send([&](auto& sample) {
+            const bool published = pose_service->send([&](auto& sample) {
                 sample = pose;
             });
             const auto published_ns = model && published ? now_ns() : 0;
@@ -108,5 +120,6 @@ void estimator(Model* model, const char (&first_label)[N], const char (&frame_la
         health.report_progress();
         std::this_thread::sleep_for(10ms);
     }
+    return {};
 }
 }  // namespace vision

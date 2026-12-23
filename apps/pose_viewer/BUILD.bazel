@@ -90,7 +90,11 @@ cc_test(
 cc_library(
     name = "viewer_settings",
     hdrs = ["viewer_settings.h"],
-    deps = [":live_presentation"],
+    deps = [
+        ":live_presentation",
+        "//libs/application:error",
+        "//libs/application:parse_unsigned",
+    ],
 )
 
 cc_library(
@@ -107,11 +111,15 @@ cc_library(
 cc_test(
     name = "viewer_test",
     size = "small",
-    srcs = ["viewer_test.cpp"],
+    srcs = [
+        "ppm_output.h",
+        "viewer_test.cpp",
+    ],
     deps = [
         ":presentation",
         ":viewer_settings",
         "//interfaces",
+        "//libs/application:error",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -131,6 +139,7 @@ _DEPS = [
     ":viewer_settings",
     "//interfaces",
     "//libs/application",
+    "//libs/application:error",
     "//libs/application:frame_time",
     "//libs/image",
     "//libs/transport",

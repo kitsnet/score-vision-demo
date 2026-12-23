@@ -27,7 +27,7 @@ cc_library(
 #pragma once
 
 #include <cstdint>
-#include <stdexcept>
+#include <exception>
 #include <string>
 #include <utility>
 #include <array>
@@ -52,23 +52,21 @@ class Interface : public Trait::Base {
 using Skeleton = com::AsSkeleton<Interface>;
 using Proxy = com::AsProxy<Interface>;
 
-template <class Result>
-auto require(Result result, const char* message) {
-    if (!result.has_value()) {
-        throw std::runtime_error(message);
-    }
-    return std::move(result).value();
-}
-
 inline auto initialize(const char* manifest) {
     const std::string path{manifest};
     const std::array<score::safecpp::zstring_view, 3> args{
         "score_counter", "--service_instance_manifest", path};
     com::runtime::InitializeRuntime({args.data(), args.size()});
-    return require(com::InstanceSpecifier::Create("Counter/Source"), "bad specifier");
+    auto instance = com::InstanceSpecifier::Create("Counter/Source");
+    if (!instance.has_value()) {
+        std::terminate();  // A malformed built-in name is a programming error.
+    }
+    return std::move(instance).value();
 }
 }  // namespace counter
 ```
+
+Check each middleware result before accessing its value. A malformed name in the source code breaks an invariant. A failed offer is a startup error the publisher can report. An absent publisher is normal for the consumer, which can retry discovery on its next poll. [S-CORE error handling](https://eclipse-score.github.io/score/v0.7.6/contribute/development/cpp/coding_guidelines.html#error-handling)
 
 ### `apps/publisher/main.cpp`
 
@@ -90,32 +88,32 @@ int main(int argc, char** argv) {
         std::cerr << "usage: publisher MANIFEST\n";
         return 2;
     }
-    try {
-        std::signal(SIGINT, stop);
-        std::signal(SIGTERM, stop);
-        auto service = counter::Skeleton::Create(counter::initialize(argv[1]));
-        auto publisher = counter::require(std::move(service), "create skeleton");
-        if (!publisher.OfferService().has_value()) {
-            throw std::runtime_error("offer Counter/Source");
-        }
-        const auto epoch = static_cast<std::uint64_t>(
-            std::chrono::steady_clock::now().time_since_epoch().count());
-        for (std::uint64_t sequence = 1; !stopping; ++sequence) {
-            auto slot = publisher.reading.Allocate();
-            if (slot.has_value()) {
-                auto sample = std::move(slot).value();
-                *sample = {epoch, sequence};
-                if (!publisher.reading.Send(std::move(sample)).has_value()) {
-                    std::cerr << "send failed\n";
-                }
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        }
-        publisher.StopOfferService();
-    } catch (const std::exception& error) {
-        std::cerr << error.what() << '\n';
+    std::signal(SIGINT, stop);
+    std::signal(SIGTERM, stop);
+    auto service = counter::Skeleton::Create(counter::initialize(argv[1]));
+    if (!service.has_value()) {
+        std::cerr << "cannot create Counter/Source skeleton\n";
         return 1;
     }
+    auto publisher = std::move(service).value();
+    if (!publisher.OfferService().has_value()) {
+        std::cerr << "cannot offer Counter/Source\n";
+        return 1;
+    }
+    const auto epoch = static_cast<std::uint64_t>(
+        std::chrono::steady_clock::now().time_since_epoch().count());
+    for (std::uint64_t sequence = 1; !stopping; ++sequence) {
+        auto slot = publisher.reading.Allocate();
+        if (slot.has_value()) {
+            auto sample = std::move(slot).value();
+            *sample = {epoch, sequence};
+            if (!publisher.reading.Send(std::move(sample)).has_value()) {
+                std::cerr << "send failed\n";
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    publisher.StopOfferService();
 }
 ```
 
@@ -140,41 +138,36 @@ int main(int argc, char** argv) {
         std::cerr << "usage: consumer MANIFEST\n";
         return 2;
     }
-    try {
-        std::signal(SIGINT, stop);
-        std::signal(SIGTERM, stop);
-        const auto instance = counter::initialize(argv[1]);
-        std::optional<counter::Proxy> proxy;
-        while (!stopping) {
-            if (!proxy) {
-                auto handles = counter::Proxy::FindService(instance);
-                if (handles.has_value() && !handles.value().empty()) {
-                    auto candidate = counter::Proxy::Create(handles.value().front());
-                    if (candidate.has_value() && candidate.value().reading.Subscribe(4U).has_value()) {
-                        proxy.emplace(std::move(candidate).value());
-                        std::cout << "SUBSCRIBED" << std::endl;
-                    }
+    std::signal(SIGINT, stop);
+    std::signal(SIGTERM, stop);
+    const auto instance = counter::initialize(argv[1]);
+    std::optional<counter::Proxy> proxy;
+    while (!stopping) {
+        if (!proxy) {
+            auto handles = counter::Proxy::FindService(instance);
+            if (handles.has_value() && !handles.value().empty()) {
+                auto candidate = counter::Proxy::Create(handles.value().front());
+                if (candidate.has_value() && candidate.value().reading.Subscribe(4U).has_value()) {
+                    proxy.emplace(std::move(candidate).value());
+                    std::cout << "SUBSCRIBED" << std::endl;
                 }
             }
-            if (proxy) {
-                std::optional<counter::Reading> latest;
-                (void)proxy->reading.GetNewSamples(
-                    [&](counter::com::SamplePtr<counter::Reading> sample) noexcept {
-                        latest = *sample;
-                    },
-                    4U);
-                if (latest) {
-                    std::cout << latest->publisher_epoch << ' ' << latest->sequence << std::endl;
-                }
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
         if (proxy) {
-            proxy->reading.Unsubscribe();
+            std::optional<counter::Reading> latest;
+            (void)proxy->reading.GetNewSamples(
+                [&](counter::com::SamplePtr<counter::Reading> sample) noexcept {
+                    latest = *sample;
+                },
+                4U);
+            if (latest) {
+                std::cout << latest->publisher_epoch << ' ' << latest->sequence << std::endl;
+            }
         }
-    } catch (const std::exception& error) {
-        std::cerr << error.what() << '\n';
-        return 1;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    if (proxy) {
+        proxy->reading.Unsubscribe();
     }
 }
 ```

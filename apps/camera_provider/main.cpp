@@ -5,16 +5,16 @@
 #endif
 #include "interfaces/types.h"
 #include "libs/application/application.h"
+#include "libs/application/epoch.h"
+#include "libs/application/error.h"
 #include "libs/application/frame_time.h"
+#include "libs/application/parse_unsigned.h"
 #include "libs/synthetic_scene/synthetic_scene.h"
 #include "libs/transport/score_transport.h"
-#include <charconv>
 #include <chrono>
 #include <cstdlib>
-#include <cstring>
 #include <fstream>
 #include <memory>
-#include <stdexcept>
 #include <string_view>
 #include <thread>
 
@@ -23,60 +23,73 @@ using namespace std::chrono_literals;
 
 namespace
 {
-unsigned dimension(const char* argument, unsigned maximum)
-{
-    const auto end = argument + std::strlen(argument);
-    unsigned value{};
-    const auto result = std::from_chars(argument, end, value);
-    if (result.ec != std::errc{} || result.ptr != end || value == 0 || value > maximum || value % 2 != 0)
-        throw std::runtime_error("NV12 dimensions must be positive, even, and at most 1280 × 720");
-    return value;
-}
-
 class Recording
 {
   public:
-    Recording(const char* path, const char* width, const char* height)
-        : input_(path, std::ios::binary | std::ios::ate), frame_(std::make_unique<VideoFrame>())
+    static score::Result<Recording> open(const char* path, const char* width, const char* height)
     {
-        frame_->width = dimension(width, max_width);
-        frame_->height = dimension(height, max_height);
-        frame_->y_stride = frame_->uv_stride = frame_->width;
-        frame_->uv_offset = frame_->width * frame_->height;
-        frame_->size_bytes = frame_->uv_offset * 3 / 2;
-        const std::streamoff size = input_.tellg();
-        if (size <= 0 || size % frame_->size_bytes != 0)
-            throw std::runtime_error("expected a readable recording with whole NV12 frames");
-        input_.seekg(0);
+        const auto w = parse_unsigned(width);
+        const auto h = parse_unsigned(height);
+        if (!w || !h || !*w || !*h || *w > max_width || *h > max_height || *w % 2 || *h % 2)
+            return score::MakeUnexpected(AppError::configuration,
+                                         "NV12 dimensions must be positive, even, and at most 1280 × 720");
+        Recording recording(path, *w, *h);
+        const std::streamoff size = recording.input_.tellg();
+        if (size <= 0 || size % recording.frame_->size_bytes != 0 || !recording.input_.seekg(0))
+            return score::MakeUnexpected(AppError::io, "expected a readable recording with whole NV12 frames");
+        return recording;
     }
 
-    const VideoFrame& next(FrameId id)
+    score::Result<const VideoFrame*> next(FrameId id)
     {
         if (input_.peek() == std::char_traits<char>::eof() && input_.eof())
             input_.seekg(0);
         if (!input_.read(reinterpret_cast<char*>(frame_->pixels.data()), frame_->size_bytes))
-            throw std::runtime_error("cannot read an NV12 frame from the recording");
+            return score::MakeUnexpected(AppError::io, "cannot read an NV12 frame from the recording");
         frame_->id = id;
         frame_->capture_ns = now_ns();
-        return *frame_;
+        return frame_.get();
     }
 
   private:
+    Recording(const char* path, unsigned width, unsigned height)
+        : input_(path, std::ios::binary | std::ios::ate), frame_(std::make_unique<VideoFrame>())
+    {
+        frame_->width = width;
+        frame_->height = height;
+        frame_->y_stride = frame_->uv_stride = width;
+        frame_->uv_offset = width * height;
+        frame_->size_bytes = frame_->uv_offset * 3 / 2;
+    }
     std::ifstream input_;
     std::unique_ptr<VideoFrame> frame_;
 };
 
-void camera(Recording* recording)
+score::Result<void> camera(Recording* recording)
 {
-    Publisher<Camera> camera_service;
-    const auto producer_epoch = new_epoch();
+    auto camera_service = Publisher<Camera>::offer();
+    if (!camera_service)
+        return score::Unexpected{camera_service.error()};
+    const auto epoch = new_epoch();
+    if (!epoch)
+        return score::Unexpected{epoch.error()};
+    const auto producer_epoch = *epoch;
     uint64_t sequence = 0;
-    ApplicationHealth health("camera_provider");
+    ApplicationHealth health;
+    if (auto ready = health.report_ready("camera_provider"); !ready)
+        return ready;
     while (!stop_requested)
     {
         FrameId id{producer_epoch, ++sequence};
-        const auto* replay = recording ? &recording->next(id) : nullptr;
-        if (camera_service.send([&](auto& frame) {
+        const VideoFrame* replay = nullptr;
+        if (recording)
+        {
+            const auto next = recording->next(id);
+            if (!next)
+                return score::Unexpected{next.error()};
+            replay = *next;
+        }
+        if (camera_service->send([&](auto& frame) {
                 if (replay)
                     frame = *replay;
                 else
@@ -88,22 +101,30 @@ void camera(Recording* recording)
         health.report_progress();
         std::this_thread::sleep_for(33ms);
     }
+    return {};
 }
 #ifdef VISION_MULTIMEDIA
-void physical_camera()
+score::Result<void> physical_camera()
 {
-    Publisher<Camera> camera_service;
+    auto camera_service = Publisher<Camera>::offer();
+    if (!camera_service)
+        return score::Unexpected{camera_service.error()};
     Imx708 capture;
     auto latest = std::make_unique<VideoFrame>();
-    const auto producer_epoch = new_epoch();
+    const auto epoch = new_epoch();
+    if (!epoch)
+        return score::Unexpected{epoch.error()};
+    const auto producer_epoch = *epoch;
     uint64_t sequence = 0, published = 0, drops = 0;
-    ApplicationHealth health("camera_provider");
+    ApplicationHealth health;
+    if (auto ready = health.report_ready("camera_provider"); !ready)
+        return ready;
     while (!stop_requested)
     {
         if (capture.take(latest))
         {
             latest->id = {producer_epoch, ++sequence};
-            if (fresh(latest->capture_ns, now_ns(), 250'000'000) && camera_service.send([&](auto& frame) {
+            if (fresh(latest->capture_ns, now_ns(), 250'000'000) && camera_service->send([&](auto& frame) {
                     frame = *latest;
                 }))
             {
@@ -121,6 +142,7 @@ void physical_camera()
             health.report_progress();
         std::this_thread::sleep_for(4ms);
     }
+    return {};
 }
 #endif
 }  // namespace
@@ -130,24 +152,24 @@ int main(int argc, char** argv)
     return run_application(
         argc,
         argv,
-        [&]() {
+        [&]() -> score::Result<void> {
             if (const auto* backend = std::getenv("VISION_CAMERA_BACKEND"))
             {
 #ifdef VISION_MULTIMEDIA
                 if (std::string_view(backend) == "imx708" && argc == 2)
-                {
-                    physical_camera();
-                    return;
-                }
+                    return physical_camera();
 #else
                 (void)backend;
 #endif
-                throw std::runtime_error("IMX708 requires a multimedia build and no recording arguments");
+                return score::MakeUnexpected(AppError::configuration,
+                                             "IMX708 requires a multimedia build and no recording arguments");
             }
-            std::unique_ptr<Recording> recording;
-            if (argc == 5)
-                recording = std::make_unique<Recording>(argv[2], argv[3], argv[4]);
-            camera(recording.get());
+            if (argc != 5)
+                return camera(nullptr);
+            auto recording = Recording::open(argv[2], argv[3], argv[4]);
+            if (!recording)
+                return score::Unexpected{recording.error()};
+            return camera(&*recording);
         },
         "[recording.nv12 width height]",
         3);

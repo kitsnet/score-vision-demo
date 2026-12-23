@@ -4,6 +4,16 @@
 
 The Ubuntu 24.04 probes used genuine LoLa and Lifecycle 0.11.0. The dated tables retain the original Linux and QNX comparisons, including Lifecycle 0.10.1 and the retired file transport. For the current setup, use the [Linux quick start](../quickstart/linux.md).
 
+## Explicit application errors
+
+On 23 December 2026 the [portable suite](../testing.md#middleware-independent-unit-tests) passed all 18 checks during the [error handling change](https://github.com/kitsnet/score-vision-demo/pull/58). In a child process, an invalid clock ID reached the termination handler with no active exception. The viewer returned the setting name for invalid inputs. A failed PPM rename left the destination intact and removed the temporary file.
+
+An unprivileged Linux check exercised 13 startup and usage errors across the four applications. Invalid NV12 dimensions, a missing recording, a zero Alive interval, bad viewer settings or output, unavailable Screen, malformed or out-of-range MoveNet settings, a missing TensorFlow Lite library or symbol, a short recovery delay and an unknown Run Target all returned 1 without a readiness record. Extra estimator arguments returned 2.
+
+The [Chapter 2 sources](../tutorials/02-communication.md) built as temporary Bazel packages against the demo's module pins. With genuine LoLa shared memory, consumer PID 58377 logged one subscription and sequences 1 and 2 in epoch 2767333503363. After publisher SIGKILL and relaunch, the same consumer received sequences 1 and 2 in epoch 2767639519560.
+
+An exploratory host build with `-fno-exceptions` on application sources failed in the pinned Baselibs `score/private/thread/pthread_attr.hpp`. The header is included through LoLa and throws `std::system_error`. The normal build retains compiler exception support. The [application policy](../architecture.md#handling-failures) covers project code and leaves the behavior of libraries and toolchains unchanged.
+
 ## State Manager recovery policy
 
 On 17 December 2026 the [managed Docker test](../testing.md#lifecycle-and-lola) ran at `231e2c1` with the viewer HUD enabled over genuine LoLa. The test compared the displayed request count with the State Manager’s request log. Two estimator SIGKILLs produced unexpected-exit history. In a separate deployment, SIGSTOP and three loop stalls produced Alive Supervision history. The viewer reported recovery wait during raw video and retained the cause, duration and request count after FullVision returned. Surviving consumers kept their subscriptions. A fifth supervision fault and a separate initialization-failure deployment each left raw video advancing beyond the retry delay after four requests.

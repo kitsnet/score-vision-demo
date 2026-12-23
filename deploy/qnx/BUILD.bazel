@@ -3,7 +3,7 @@
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_filegroup", "pkg_files", "strip_prefix")
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("@score_rules_imagefs//rules/qnx:ifs.bzl", "qnx_ifs")
 
 exports_files(
@@ -82,7 +82,15 @@ pkg_files(
 cc_binary(
     name = "bounded_log",
     srcs = ["common/bounded_log.cpp"],
-    target_compatible_with = ["@platforms//os:qnx"],
+)
+
+py_test(
+    name = "bounded_log_test",
+    size = "small",
+    srcs = ["common/bounded_log_test.py"],
+    data = [":bounded_log"],
+    main = "common/bounded_log_test.py",
+    target_compatible_with = ["@platforms//os:linux"],
 )
 
 pkg_files(

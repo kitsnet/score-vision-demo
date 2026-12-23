@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <cerrno>
 #include <fstream>
 #include <string>
 #include <thread>
@@ -34,6 +35,10 @@ int launches(const char* role)
 int service(int argc, char** argv)
 {
     alarm(8);
+    // Exercise inherited diagnostics on both sides of the worker restart.
+    if (access("test-logging", F_OK) == 0 &&
+        (write(STDERR_FILENO, "child", 5) != -1 || (errno != EAGAIN && errno != EPIPE)))
+        return 2;
     if (argc == 3 && std::string(argv[1]) == "rpi5_hailo_driver_t")
     {
         std::ofstream("drivers", std::ios::app) << getpid() << '\n';
@@ -112,7 +117,8 @@ class HailoSupervisor : public testing::Test
     void SetUp() override
     {
         stopping = 0;
-        for (const auto* path : {"workers", "drivers", "worker.endpoint", "fail-driver", "final-report"})
+        for (const auto* path :
+             {"workers", "drivers", "worker.endpoint", "fail-driver", "final-report", "test-logging"})
             unlink(path);
     }
 
@@ -125,6 +131,44 @@ class HailoSupervisor : public testing::Test
         EXPECT_EQ(errno, ECHILD);
     }
 };
+
+// Isolate changes to descriptors and signal disposition from GoogleTest.
+void recoverWithUnavailableLog(const vision::board::Services& services, bool close_reader)
+{
+    alarm(5);
+    int ends[2];
+    if (pipe(ends) != 0 || dup2(ends[1], STDOUT_FILENO) < 0 || dup2(ends[1], STDERR_FILENO) < 0 ||
+        !vision::board::configure_log_pipe())
+        _exit(2);
+    close(ends[1]);
+    if (close_reader)
+        close(ends[0]);
+    else
+    {
+        char data[4096]{};
+        while (write(STDOUT_FILENO, data, sizeof(data)) > 0)
+        {
+        }
+        if (errno != EAGAIN)
+            _exit(3);
+    }
+    std::ofstream("test-logging").put('x');
+    _exit(vision::board::supervise(services, "exit", stopping));
+}
+
+TEST_F(HailoSupervisor, ReplacesWorkerWithFullLogPipe)
+{
+    ASSERT_EXIT(recoverWithUnavailableLog(services, false), testing::ExitedWithCode(0), "");
+    EXPECT_EQ(launches("drivers"), 1);
+    EXPECT_EQ(launches("workers"), 2);
+}
+
+TEST_F(HailoSupervisor, ReplacesWorkerAfterLogReaderExits)
+{
+    ASSERT_EXIT(recoverWithUnavailableLog(services, true), testing::ExitedWithCode(0), "");
+    EXPECT_EQ(launches("drivers"), 1);
+    EXPECT_EQ(launches("workers"), 2);
+}
 
 TEST_F(HailoSupervisor, KeepsProgressReaderOpenUntilWorkerShutdown)
 {

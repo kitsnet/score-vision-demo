@@ -58,5 +58,11 @@ fi
 if [ -x /bin/hailo_supervisor ]; then
     . /opt/score-vision/lifecycle/etc/identities.sh
     export HAILORT_LOGGER_PATH=NONE
-    exec /bin/hailo_supervisor "${pose_estimator_credentials%:*}"
+    # Keep the supervisor and both children off the serial console.
+    /bin/hailo_supervisor "${pose_estimator_credentials%:*}" --log-pipe 2>&1 |
+        (
+            umask 077
+            cd /var/score-vision
+            exec /opt/score-vision/lifecycle/bin/bounded_log --hailo
+        )
 fi

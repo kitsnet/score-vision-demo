@@ -97,9 +97,10 @@ Keep the known-good MoveNet IFS and a backup of the boot configuration. Copy `ba
 
 Launch Manager passes `--hailo` to the estimator. The worker uses one persistent set of virtual streams for the pinned 8L HEF. It centers the RGB image in a 640 × 640 square with padding value 114. Each head uses its own quantization. Following the [Hailo YOLOv8 pose decoder](https://github.com/hailo-ai/hailo_model_zoo/blob/master/hailo_model_zoo/core/postprocessing/pose_estimation_postprocessing.py), the worker converts four 16-bin distributions to box distances and applies a sigmoid to joint visibility. This experiment accepts person scores of at least 0.35 and suppresses boxes with intersection over union above 0.5 across all three grids. It removes padding, clears joints outside the camera image and returns at most 16 people.
 
-Check serial for the supervisor's `HAILO inference confirmed` message. Read `HAILO_STATS` from the estimator's `INFR` context in the managed log. Each report counts validated replies and sums their detections, including frames with zero people. Divide frames by elapsed milliseconds and multiply by 1,000 for FPS. The invocation time in microseconds describes the last frame. The first interval starts when the estimator constructs its client. Reports are emitted on the first successful reply at least five seconds after the previous boundary, so an outage delays the report and counts toward elapsed time.
+Check `/var/score-vision/hailo.log` for the supervisor's `HAILO inference confirmed` message. Read `HAILO_STATS` from the estimator's `INFR` context in the managed log. Each report counts validated replies and sums their detections, including frames with zero people. Divide frames by elapsed milliseconds and multiply by 1,000 for FPS. The invocation time in microseconds describes the last frame. The first interval starts when the estimator constructs its client. Reports are emitted on the first successful reply at least five seconds after the previous boundary, so an outage delays the report and counts toward elapsed time.
 
 ```sh
+tail -20 /var/score-vision/hailo.log
 grep -E 'READY|HAILO_|IMX708_|SCREEN_|RAW|OVERLAY' /var/score-vision/lifecycle.log | tail -30
 pidin -F "%a %48_ %n" | grep -E "hailo|vision_"
 ```
@@ -221,9 +222,9 @@ Neither pause expired Alive supervision. Screen continued posting about 30 frame
 
 ### Automatic service recovery
 
-The two live images start `/bin/hailo_supervisor`. The standalone probe and MoveNet images do not. The [Linux process tests](../../deploy/qnx/rpi5/hailo_supervisor_test.cpp) exercise the production supervisor with substitute child processes, short deadlines and temporary endpoint files. They cover idle operation, worker replacement, pair escalation, startup timeout, driver death, suspension, budget exhaustion and endpoint conflicts.
+The two live images start `/bin/hailo_supervisor`. The standalone probe and MoveNet images do not. The [Linux process tests](../../deploy/qnx/rpi5/hailo_supervisor_test.cpp) exercise the production supervisor with substitute child processes, short deadlines and temporary endpoint files. They cover idle operation, worker replacement, pair escalation, startup timeout, driver death, suspension, budget exhaustion, endpoint conflicts and worker replacement with a full or disconnected diagnostic pipe.
 
-On the immutable Pi image, check `pidin -F "%a %48_ %n"` and wait for `HAILO inference confirmed attempt=0` on serial. Record the managed PIDs and refresh worker and driver PIDs after every fault. Inject one fault at a time, waiting for another confirmed inference and steady frame counts before proceeding.
+On the immutable Pi image, check `pidin -F "%a %48_ %n"` and wait for `HAILO inference confirmed attempt=0` in `/var/score-vision/hailo.log`. Record the managed PIDs and refresh worker and driver PIDs after every fault. Inject one fault at a time, waiting for another confirmed inference and steady frame counts before proceeding.
 
 | Fault | Expected behavior |
 | --- | --- |
@@ -290,3 +291,11 @@ To repeat the check, record the worker, driver and estimator PIDs and wait for s
 The Pi 5 booted the live HUD image from `20aabf7` (SHA-256 `54f02e5ebab95741fb31bd9c0f67d62b454e683a03c3a2a4743c145caa007d0d`) under immutable policy `2263495609`. The serial observer repeated recent IMX708 and Screen records from the short boot log. The host received exactly 105 and 520 records in the two bursts at 115200 baud.
 
 After excluding the startup interval, all 11 distinct `HAILO_STATS` intervals through the first minute contained 143 validated replies each, totalling 1,573 in 55.199 s (28.50 FPS). Estimator 303121, worker 405532, driver 393242 and supervisor 315402 kept their PIDs, as did Launch Manager, State Manager, camera and viewer. The managed log showed one initial connection, no `HAILO_UNAVAILABLE`, no reconnection and no Alive expiry. The test covered steady inference during console traffic. It did not exercise supervisor diagnostics during a concurrent service failure.
+
+#### Worker recovery during a long UART read
+
+The Pi 5 booted the live HUD image from `7769c67` (SHA-256 `4242f47844bce6b7ccf4bce832a1315cf9d8d17ee316b3758c3879362a303b51`) under immutable policy `2263495609`. A separate writer captured supervisor and child output in the root-only `/var/score-vision/hailo.log`.
+
+The serial shell repeated ten recent IMX708 and Screen records 52 times in RAM, then sent all 520 records over the 115200 baud UART. A background shell sent SIGTERM to worker 421913 one second into the read and saved both logs' recovery records in RAM four seconds later. The snapshot was present when the foreground read finished. It already contained the supervisor's confirmation for attempt 1 and the estimator's `HAILO_RESUMED`.
+
+The worker exited with status zero. Supervisor 376860 reused driver 413726 and started worker 839705. The estimator recorded `HAILO_UNAVAILABLE` at tick 305557 and `HAILO_RESUMED` at 321666, a 1.6109 s interval. Launch Manager and all managed PIDs survived without Alive expiry. Screen posted 150 frames in 5.002 s across the outage. The next four full inference intervals each contained 143 validated replies. This run exercised a busy UART. The full and disconnected log pipe cases were tested separately on Linux.

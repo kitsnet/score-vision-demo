@@ -54,6 +54,7 @@ test_suite(
         "//apps/pose_viewer:viewer_test",
         "//apps/vision_state_manager:recovery_policy_test",
         "//deploy/lifecycle:manifest_test",
+        "//deploy/qnx:bounded_log_test",
         "//deploy/qnx/rpi5:hailo_supervisor_test",
         "//deploy/qnx/rpi5:shell_dependencies_test",
         "//libs/image:nv12_downscale_test",

@@ -130,6 +130,15 @@ bool clear_pair(Child& worker, Child& driver, const Services& s)
 }
 }  // namespace
 
+// The boot pipeline duplicates stdout onto stderr. Children inherit both
+// descriptors. Losing diagnostics must not stop recovery or kill the family.
+bool configure_log_pipe()
+{
+    const int flags = fcntl(STDOUT_FILENO, F_GETFL);
+    return flags >= 0 && fcntl(STDOUT_FILENO, F_SETFL, flags | O_NONBLOCK) == 0 &&
+           std::signal(SIGPIPE, SIG_IGN) != SIG_ERR;
+}
+
 int supervise(const Services& s, const char* uid, const volatile std::sig_atomic_t& stopping)
 {
     Child driver, worker;

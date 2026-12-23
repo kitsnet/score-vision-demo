@@ -97,9 +97,10 @@ Keep the known-good MoveNet IFS and a backup of the boot configuration. Copy `ba
 
 Launch Manager passes `--hailo` to the estimator. The worker uses one persistent set of virtual streams for the pinned 8L HEF. It centers the RGB image in a 640 × 640 square with padding value 114. Each head uses its own quantization. Following the [Hailo YOLOv8 pose decoder](https://github.com/hailo-ai/hailo_model_zoo/blob/master/hailo_model_zoo/core/postprocessing/pose_estimation_postprocessing.py), the worker converts four 16-bin distributions to box distances and applies a sigmoid to joint visibility. This experiment accepts person scores of at least 0.35 and suppresses boxes with intersection over union above 0.5 across all three grids. It removes padding, clears joints outside the camera image and returns at most 16 people.
 
-Check serial for the supervisor's `HAILO inference confirmed` message. Read `HAILO_STATS` from the estimator's `INFR` context in the managed log. Each report counts validated replies and sums their detections, including frames with zero people. Divide frames by elapsed milliseconds and multiply by 1,000 for FPS. The invocation time in microseconds describes the last frame. The first interval starts when the estimator constructs its client. Reports are emitted on the first successful reply at least five seconds after the previous boundary, so an outage delays the report and counts toward elapsed time.
+Check `/var/score-vision/hailo.log` for the supervisor's `HAILO inference confirmed` message. Read `HAILO_STATS` from the estimator's `INFR` context in the managed log. Each report counts validated replies and sums their detections, including frames with zero people. Divide frames by elapsed milliseconds and multiply by 1,000 for FPS. The invocation time in microseconds describes the last frame. The first interval starts when the estimator constructs its client. Reports are emitted on the first successful reply at least five seconds after the previous boundary, so an outage delays the report and counts toward elapsed time.
 
 ```sh
+tail -20 /var/score-vision/hailo.log
 grep -E 'READY|HAILO_|IMX708_|SCREEN_|RAW|OVERLAY' /var/score-vision/lifecycle.log | tail -30
 pidin -F "%a %48_ %n" | grep -E "hailo|vision_"
 ```
@@ -221,9 +222,9 @@ Neither pause expired Alive supervision. Screen continued posting about 30 frame
 
 ### Automatic service recovery
 
-The two live images start `/bin/hailo_supervisor`. The standalone probe and MoveNet images do not. The [Linux process tests](../../deploy/qnx/rpi5/hailo_supervisor_test.cpp) exercise the production supervisor with substitute child processes, short deadlines and temporary endpoint files. They cover idle operation, worker replacement, pair escalation, startup timeout, driver death, suspension, budget exhaustion and endpoint conflicts.
+The two live images start `/bin/hailo_supervisor`. The standalone probe and MoveNet images do not. The [Linux process tests](../../deploy/qnx/rpi5/hailo_supervisor_test.cpp) exercise the production supervisor with substitute child processes, short deadlines and temporary endpoint files. They cover idle operation, worker replacement, pair escalation, startup timeout, driver death, suspension, budget exhaustion, endpoint conflicts and worker replacement with a full or disconnected diagnostic pipe.
 
-On the immutable Pi image, check `pidin -F "%a %48_ %n"` and wait for `HAILO inference confirmed attempt=0` on serial. Record the managed PIDs and refresh worker and driver PIDs after every fault. Inject one fault at a time, waiting for another confirmed inference and steady frame counts before proceeding.
+On the immutable Pi image, check `pidin -F "%a %48_ %n"` and wait for `HAILO inference confirmed attempt=0` in `/var/score-vision/hailo.log`. Record the managed PIDs and refresh worker and driver PIDs after every fault. Inject one fault at a time, waiting for another confirmed inference and steady frame counts before proceeding.
 
 | Fault | Expected behavior |
 | --- | --- |

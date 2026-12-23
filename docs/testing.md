@@ -22,7 +22,9 @@ Run the [portable Linux suite](../BUILD.bazel) to reproduce the PR checks for un
 
 The [State Manager policy test](../apps/vision_state_manager/recovery_policy_test.cpp) supplies activations, target reads, request outcomes and timestamps directly. It checks operator changes during the delay, retry timing, the process-wide request limit and the cause and duration retained across repeated fallbacks.
 
-The [viewer test](../apps/pose_viewer/viewer_test.cpp) checks PPM and Screen defaults, overrides and invalid settings. It supplies timestamps and reuses source buffers to check sample ownership, redraws, camera loss and recovery in both modes. Exact mode can redraw the same frame when a pose arrives or expires. Live mode waits for the next camera frame.
+The [viewer test](../apps/pose_viewer/viewer_test.cpp) checks PPM and Screen defaults, overrides and invalid settings. It verifies that a missing output directory fails the startup check and that a failed rename preserves the destination and removes the temporary file. It supplies timestamps and reuses source buffers to check sample ownership, redraws, camera loss and recovery in both modes. Exact mode can redraw the same frame when a pose arrives or expires. Live mode waits for the next camera frame.
+
+The [clock death test](../libs/application/frame_time_test.cpp) supplies an invalid clock ID in a child process. The test termination handler checks that no exception is active. This distinguishes the explicit call to `std::terminate()` from an exception escaping a `noexcept` function.
 
 The viewer's matcher test covers video frame validation, frame matching, freshness and epoch changes with synthetic frames and poses. It runs without middleware, Launch Manager, QEMU or model files.
 

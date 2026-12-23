@@ -31,9 +31,22 @@ Headers sit beside their implementations and use repository-root-relative includ
 
 The QNX application and ImageFS toolchains share one pinned QNX SDP 8.0.5 repository for both guest architectures. The same SDK supplies the Linux policy compiler and the Raspberry Pi BSP build tools. CPU-specific compiler tools come from the upstream descriptor included in the archive. [SDK provisioning and compatibility](qnx-sdp.md)
 
+## Handling failures
+
+The demo follows the [S-CORE C++ error handling guidance](https://eclipse-score.github.io/score/v0.7.6/contribute/development/cpp/coding_guidelines.html#error-handling). Fallible setup and processing steps return Baselibs `score::Result<T>`. The caller checks the result before using its value. The [application error domain](../libs/application/error.h) supplies the error category. The [LoLa adapter](../libs/transport/score_transport.h) preserves the middleware error and adds the operation and service name. Error details are borrowed string views, so their storage must outlive the result.
+
+| Failure | Response |
+| --- | --- |
+| Bad configuration, missing required offer, failed readiness, replay or output I/O, MoveNet failure | Return through the owning scopes so resources are released. The [application runner](../libs/application/application.h) logs the error and returns 1. Incorrect argument counts return 2. |
+| Unavailable camera or pose provider, failed Status offer, temporary Hailo outage | Continue the work that is still possible. Consumers keep polling, the State Manager can recover without a HUD, and the estimator skips the unavailable result and reports progress. |
+| Hailo worker setup or inference failure | Release the worker's resources and exit with an error. The board supervisor owns the retry budget. |
+| Invalid compiled-in service name or failed monotonic clock read | Call `std::terminate()` explicitly. The service contract or the time base for freshness and supervision is unusable, including in callbacks and worker threads. |
+
+Application code neither throws nor catches C++ exceptions. The toolchains retain exception support for dependencies. The integration leaves third-party exception handling and the existing immediate exits for unsafe multimedia teardown unchanged.
+
 ## Frame identity and ownership
 
-A frame’s identity is the pair **(camera epoch, sequence)**. An estimator copies that pair and the capture timestamp into its result and adds its own epoch. Restarting the camera can reuse a sequence number. A new camera epoch tells the viewer to discard its old history. A new estimator epoch identifies which process produced a pose. [Event types](../interfaces/types.h)
+A frame’s identity is the pair **(camera epoch, sequence)**. An estimator copies that pair and the capture timestamp into its result and adds its own epoch. Both producers [read a random epoch](../libs/application/epoch.h) from `/dev/urandom` at startup. A failed read prevents readiness. Restarting the camera can reuse a sequence number. A new camera epoch tells the viewer to discard its old history. A new estimator epoch identifies which process produced a pose. [Event types](../interfaces/types.h)
 
 Video events have fixed capacity for tightly packed NV12 up to 1280 × 720. Pose events hold up to 16 people, each with 17 normalized COCO keypoints. Subscribers copy samples into application-owned memory during delivery. The middleware can reclaim its slots as soon as the callback returns, before inference or rendering begins. [LoLa adapter](../libs/transport/score_transport.h)
 

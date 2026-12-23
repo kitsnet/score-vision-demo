@@ -18,7 +18,7 @@ int main(int argc, char** argv)
         argv,
         []() {
             vision::HailoClient client;
-            vision::estimator(&client, "HAILO_FIRST_NS", "HAILO_FRAME_NS");
+            return vision::estimator(&client, "HAILO_FIRST_NS", "HAILO_FRAME_NS");
         },
         "--hailo");
 }

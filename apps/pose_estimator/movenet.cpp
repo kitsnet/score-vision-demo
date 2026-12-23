@@ -3,12 +3,13 @@
 #include "apps/pose_estimator/movenet.h"
 #include "libs/application/frame_time.h"
 #include "libs/image/nv12.h"
+#include "score/mw/log/logging.h"
 #include <dlfcn.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <stdexcept>
-#include <string>
+#include <string_view>
+#include <utility>
 
 namespace vision
 {
@@ -35,28 +36,33 @@ class TensorFlowLite
 {
     using Library = std::unique_ptr<void, int (*)(void*)>;
 
-    static Library open(const char* path)
-    {
-        Library library(dlopen(path, RTLD_NOW | RTLD_LOCAL), dlclose);
-        if (!library)
-            throw std::runtime_error(std::string("cannot load TensorFlow Lite: ") + dlerror());
-        return library;
-    }
-
     template <class Function>
     Function symbol(const char* name)
     {
-        dlerror();
+        if (!library_ || missing_)
+            return nullptr;
         const auto address = dlsym(library_.get(), name);
-        if (const auto* error = dlerror())
-            throw std::runtime_error(std::string("TensorFlow Lite C API: ") + error);
+        if (!address)
+            missing_ = name;
         return reinterpret_cast<Function>(address);
     }
 
     Library library_;
+    const char* missing_{};
 
   public:
-    explicit TensorFlowLite(const char* path) : library_(open(path)) {}
+    explicit TensorFlowLite(const char* path) : library_(dlopen(path, RTLD_NOW | RTLD_LOCAL), dlclose) {}
+
+    score::Result<void> check() const
+    {
+        if (!library_ || missing_)
+        {
+            if (const char* error = dlerror())
+                score::mw::log::LogError("INFR") << "TensorFlow Lite C API" << std::string_view(error);
+            return score::MakeUnexpected(AppError::inference, missing_ ? missing_ : "cannot load TensorFlow Lite");
+        }
+        return {};
+    }
 
 #define TFLITE_FUNCTION(result, name, ...) result (*const name)(__VA_ARGS__) = symbol<decltype(name)>(#name)
     TFLITE_FUNCTION(TfLiteModel*, TfLiteModelCreateFromFile, const char*);
@@ -139,31 +145,39 @@ struct MoveNet::Interpreter
     std::array<int, 4> shape{};
     TfLiteType input_type{};
 
-    Interpreter(const char* library, const char* path, unsigned input_long_edge, unsigned threads)
-        : api(library),
+    Interpreter(TensorFlowLite&& runtime, const char* path, unsigned input_long_edge)
+        : api(std::move(runtime)),
           model(api.TfLiteModelCreateFromFile(path), api.TfLiteModelDelete),
           handle(nullptr, api.TfLiteInterpreterDelete),
           long_edge(input_long_edge)
     {
+    }
+
+    score::Result<void> initialize(unsigned threads)
+    {
         if (!model)
-            throw std::runtime_error(std::string("cannot open TensorFlow Lite model: ") + path);
+            return score::MakeUnexpected(AppError::inference, "cannot open TensorFlow Lite model");
         const std::unique_ptr<TfLiteInterpreterOptions, decltype(api.TfLiteInterpreterOptionsDelete)> options(
             api.TfLiteInterpreterOptionsCreate(), api.TfLiteInterpreterOptionsDelete);
         if (!options)
-            throw std::runtime_error("cannot configure TensorFlow Lite interpreter");
+            return score::MakeUnexpected(AppError::inference, "cannot configure TensorFlow Lite interpreter");
         api.TfLiteInterpreterOptionsSetNumThreads(options.get(), static_cast<int32_t>(threads));
         handle.reset(api.TfLiteInterpreterCreate(model.get(), options.get()));
         if (!handle || api.TfLiteInterpreterGetInputTensorCount(handle.get()) != 1 ||
             api.TfLiteInterpreterGetOutputTensorCount(handle.get()) != 1)
-            throw std::runtime_error("cannot create a TensorFlow Lite interpreter for MoveNet MultiPose");
+            return score::MakeUnexpected(AppError::inference,
+                                         "cannot create a TensorFlow Lite interpreter for MoveNet MultiPose");
         const auto* input = api.TfLiteInterpreterGetInputTensor(handle.get(), 0);
+        if (!input)
+            return score::MakeUnexpected(AppError::inference, "missing MoveNet input tensor");
         input_type = api.TfLiteTensorType(input);
         if (api.TfLiteTensorNumDims(input) != 4 || api.TfLiteTensorDim(input, 3) != 3 ||
             (input_type != kTfLiteInt32 && input_type != kTfLiteUInt8))
-            throw std::runtime_error("expected a MoveNet MultiPose integer RGB input tensor");
+            return score::MakeUnexpected(AppError::inference, "expected a MoveNet MultiPose integer RGB input tensor");
+        return {};
     }
 
-    InferenceTiming estimate(const VideoFrame& frame, PoseFrame& pose)
+    score::Result<InferenceTiming> estimate(const VideoFrame& frame, PoseFrame& pose)
     {
         const auto longest = std::max(frame.width, frame.height);
         const int width = std::max(1u, frame.width * long_edge / longest);
@@ -173,12 +187,14 @@ struct MoveNet::Interpreter
         {
             if (api.TfLiteInterpreterResizeInputTensor(handle.get(), 0, resized.data(), resized.size()) != kTfLiteOk ||
                 api.TfLiteInterpreterAllocateTensors(handle.get()) != kTfLiteOk)
-                throw std::runtime_error("cannot allocate MoveNet tensors for this frame size");
+                return score::MakeUnexpected(AppError::inference,
+                                             "cannot allocate MoveNet tensors for this frame size");
             shape = resized;
         }
-        auto* rgb = api.TfLiteTensorData(api.TfLiteInterpreterGetInputTensor(handle.get(), 0));
+        auto* input = api.TfLiteInterpreterGetInputTensor(handle.get(), 0);
+        auto* rgb = input ? api.TfLiteTensorData(input) : nullptr;
         if (!rgb)
-            throw std::runtime_error("MoveNet RGB tensor has no buffer");
+            return score::MakeUnexpected(AppError::inference, "MoveNet RGB tensor has no buffer");
         if (input_type == kTfLiteInt32)
             write_rgb(frame, width, height, shape[2], shape[1], static_cast<int32_t*>(rgb));
         else
@@ -186,16 +202,17 @@ struct MoveNet::Interpreter
 
         const auto preprocessed = now_ns();
         if (api.TfLiteInterpreterInvoke(handle.get()) != kTfLiteOk)
-            throw std::runtime_error("MoveNet inference failed");
+            return score::MakeUnexpected(AppError::inference, "MoveNet inference failed");
         const auto inferred = now_ns();
         const auto* output = api.TfLiteInterpreterGetOutputTensor(handle.get(), 0);
-        if (api.TfLiteTensorType(output) != kTfLiteFloat32 || api.TfLiteTensorNumDims(output) != 3 ||
+        if (!output || api.TfLiteTensorType(output) != kTfLiteFloat32 || api.TfLiteTensorNumDims(output) != 3 ||
             api.TfLiteTensorDim(output, 0) != 1 || api.TfLiteTensorDim(output, 1) != max_detections ||
             api.TfLiteTensorDim(output, 2) != detection_size)
-            throw std::runtime_error("expected a MoveNet MultiPose float output tensor with shape [1, 6, 56]");
+            return score::MakeUnexpected(AppError::inference,
+                                         "expected a MoveNet MultiPose float output tensor with shape [1, 6, 56]");
         const auto* detections = static_cast<const float*>(api.TfLiteTensorData(output));
         if (!detections)
-            throw std::runtime_error("MoveNet output tensor has no buffer");
+            return score::MakeUnexpected(AppError::inference, "MoveNet output tensor has no buffer");
 
         // MoveNet uses the padded tensor as its coordinate space. Undo the right and bottom padding.
         const auto x_scale = float(shape[2]) / width;
@@ -218,21 +235,31 @@ struct MoveNet::Interpreter
                     normalized(x) && normalized(y) && normalized(confidence) ? Keypoint{x, y, confidence} : Keypoint{};
             }
         }
-        return {preprocessed, inferred, now_ns()};
+        return InferenceTiming{preprocessed, inferred, now_ns()};
     }
 };
 
-MoveNet::MoveNet(const char* library, const char* model, unsigned long_edge, unsigned threads)
+score::Result<MoveNet> MoveNet::load(const char* library, const char* model, unsigned long_edge, unsigned threads)
 {
     if (long_edge == 0 || long_edge > default_long_edge || long_edge % image_alignment != 0)
-        throw std::invalid_argument("VISION_MOVENET_LONG_EDGE must be a multiple of 32 between 32 and 256");
+        return score::MakeUnexpected(AppError::configuration,
+                                     "VISION_MOVENET_LONG_EDGE must be a multiple of 32 between 32 and 256");
     if (threads < 1 || threads > 4)
-        throw std::invalid_argument("VISION_MOVENET_THREADS must be between 1 and 4");
-    interpreter_ = std::make_unique<Interpreter>(library, model, long_edge, threads);
+        return score::MakeUnexpected(AppError::configuration, "VISION_MOVENET_THREADS must be between 1 and 4");
+    TensorFlowLite runtime(library);
+    if (const auto loaded = runtime.check(); !loaded)
+        return score::Unexpected{loaded.error()};
+    auto interpreter = std::make_unique<Interpreter>(std::move(runtime), model, long_edge);
+    if (const auto initialized = interpreter->initialize(threads); !initialized)
+        return score::Unexpected{initialized.error()};
+    return MoveNet(std::move(interpreter));
 }
+
+MoveNet::MoveNet(std::unique_ptr<Interpreter> interpreter) : interpreter_(std::move(interpreter)) {}
+MoveNet::MoveNet(MoveNet&&) noexcept = default;
 MoveNet::~MoveNet() = default;
 
-InferenceTiming MoveNet::estimate(const VideoFrame& frame, PoseFrame& pose)
+score::Result<InferenceTiming> MoveNet::estimate(const VideoFrame& frame, PoseFrame& pose)
 {
     return interpreter_->estimate(frame, pose);
 }

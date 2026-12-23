@@ -3,19 +3,18 @@
 #pragma once
 
 #include "interfaces/types.h"
+#include "libs/application/error.h"
+#include "libs/application/parse_unsigned.h"
 #include "libs/transport/score_transport.h"
 #include "score/mw/lifecycle/alive.h"
 #include "score/mw/lifecycle/report_running.h"
 #include "score/mw/log/logging.h"
-#include <charconv>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
-#include <exception>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -38,26 +37,25 @@ inline bool lifecycle_managed()
 class ApplicationHealth
 {
   public:
-    explicit ApplicationHealth(const char* role)
+    score::Result<void> report_ready(const char* role)
     {
         if (!lifecycle_managed())
-            return;
+            return {};
 
         const auto* setting = std::getenv("VISION_ALIVE_INTERVAL_MS");
-        const std::string_view value = setting ? setting : "";
-        unsigned milliseconds{};
-        const auto* end = value.data() + value.size();
-        const auto result = std::from_chars(value.data(), end, milliseconds);
-        if (result.ec != std::errc{} || result.ptr != end || milliseconds == 0)
-            throw std::runtime_error("VISION_ALIVE_INTERVAL_MS must be a positive integer");
+        const auto milliseconds = parse_unsigned(setting ? setting : "");
+        if (!milliseconds || *milliseconds == 0)
+            return score::MakeUnexpected(AppError::configuration,
+                                         "VISION_ALIVE_INTERVAL_MS must be a positive integer");
 
-        interval_ = std::chrono::milliseconds(milliseconds);
+        interval_ = std::chrono::milliseconds(*milliseconds);
         alive_.emplace(role);
         if (score_mw_lifecycle_report_running() != 0)
-            throw std::runtime_error("Launch Manager did not acknowledge readiness");
+            return score::MakeUnexpected(AppError::lifecycle, "Launch Manager did not acknowledge readiness");
         score::mw::log::LogInfo("DIAG") << (std::string("READY ") + role + ' ' + std::to_string(getpid()) +
                                             " uid=" + std::to_string(geteuid()) + " gid=" + std::to_string(getegid()) +
                                             " supplementary_groups=" + std::to_string(getgroups(0, nullptr)));
+        return {};
     }
 
     void report_progress()
@@ -109,22 +107,19 @@ int run_application(int argc, char** argv, Run run, const char* optional_argumen
 
     std::signal(SIGTERM, request_stop);
     std::signal(SIGINT, request_stop);
-    try
+    if (lifecycle_managed())
     {
-        if (lifecycle_managed())
-        {
-            const std::string_view executable(argv[0]);
-            score::mw::log::LogInfo("DIAG")
-                << "START" << executable.substr(executable.find_last_of('/') + 1) << getpid();
-        }
-        init_transport(argv[1]);
-        run();
-        return 0;
+        const std::string_view executable(argv[0]);
+        score::mw::log::LogInfo("DIAG") << "START" << executable.substr(executable.find_last_of('/') + 1) << getpid();
     }
-    catch (const std::exception& error)
+    init_transport(argv[1]);
+    const auto result = run();
+    if (!result)
     {
-        score::mw::log::LogError("INIT") << std::string_view(argv[0]) << std::string_view(error.what());
-        return 1;
+        score::mw::log::LogError("INIT") << std::string_view(argv[0]) << result.error().Message()
+                                         << result.error().UserMessage();
+        return EXIT_FAILURE;
     }
+    return EXIT_SUCCESS;
 }
 }  // namespace vision

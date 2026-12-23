@@ -6,6 +6,9 @@ load("@rules_cc//cc:defs.bzl", "cc_binary")
 _DEPS = [
     "//interfaces",
     "//libs/application",
+    "//libs/application:epoch",
+    "//libs/application:error",
+    "//libs/application:parse_unsigned",
     "//libs/application:frame_time",
     "//libs/synthetic_scene",
     "//libs/transport",

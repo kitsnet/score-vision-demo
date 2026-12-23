@@ -1,87 +1,108 @@
 // Copyright 2026 Nikita Belenkiy and contributors
 // SPDX-License-Identifier: Apache-2.0
+#include "apps/pose_viewer/ppm_output.h"
 #include "apps/pose_viewer/presentation.h"
 #include "apps/pose_viewer/viewer_settings.h"
 #include "interfaces/types.h"
+#include "libs/application/error.h"
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <filesystem>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 
 namespace
 {
 using namespace vision;
 using testing::StartsWith;
-using testing::ThrowsMessage;
 constexpr uint64_t ms = 1'000'000;
 constexpr uint64_t start = 2000 * ms;
 
 TEST(ViewerSettingsTest, DefaultsToExactPpmWithoutHud)
 {
     const auto ppm = viewer_settings(nullptr, nullptr, nullptr, nullptr, nullptr);
-    EXPECT_FALSE(ppm.screen);
-    EXPECT_FALSE(ppm.hud);
-    EXPECT_FALSE(ppm.live_pose_age_ns.has_value());
-    EXPECT_STREQ(ppm.output, "latest.ppm");
+    ASSERT_TRUE(ppm.has_value());
+    EXPECT_FALSE(ppm->screen);
+    EXPECT_FALSE(ppm->hud);
+    EXPECT_FALSE(ppm->live_pose_age_ns.has_value());
+    EXPECT_STREQ(ppm->output, "latest.ppm");
 }
 
 TEST(ViewerSettingsTest, ScreenDefaultsToLiveWithoutPpm)
 {
     const auto screen = viewer_settings(nullptr, "screen", nullptr, "1", nullptr);
-    EXPECT_TRUE(screen.screen);
-    EXPECT_TRUE(screen.hud);
-    EXPECT_EQ(screen.output, nullptr);
-    EXPECT_EQ(screen.live_pose_age_ns, 250 * ms);
+    ASSERT_TRUE(screen.has_value());
+    EXPECT_TRUE(screen->screen);
+    EXPECT_TRUE(screen->hud);
+    EXPECT_EQ(screen->output, nullptr);
+    EXPECT_EQ(screen->live_pose_age_ns, 250 * ms);
 }
 
 TEST(ViewerSettingsTest, ExactScreenWithPpmIgnoresLiveAge)
 {
     const auto both = viewer_settings("test.ppm", "screen", "exact", "0", "ignored");
-    EXPECT_TRUE(both.screen);
-    EXPECT_FALSE(both.hud);
-    EXPECT_FALSE(both.live_pose_age_ns.has_value());
-    EXPECT_STREQ(both.output, "test.ppm");
+    ASSERT_TRUE(both.has_value());
+    EXPECT_TRUE(both->screen);
+    EXPECT_FALSE(both->hud);
+    EXPECT_FALSE(both->live_pose_age_ns.has_value());
+    EXPECT_STREQ(both->output, "test.ppm");
 }
 
 TEST(ViewerSettingsTest, LivePpmConvertsAgeFromMilliseconds)
 {
     const auto live = viewer_settings(nullptr, nullptr, "live", nullptr, "70");
-    EXPECT_FALSE(live.screen);
-    EXPECT_EQ(live.live_pose_age_ns, 70 * ms);
-    EXPECT_STREQ(live.output, "latest.ppm");
+    ASSERT_TRUE(live.has_value());
+    EXPECT_FALSE(live->screen);
+    EXPECT_EQ(live->live_pose_age_ns, 70 * ms);
+    EXPECT_STREQ(live->output, "latest.ppm");
 }
 
 TEST(ViewerSettingsTest, NamesInvalidBackendModeOrHudInError)
 {
-    EXPECT_THAT(
-        [] {
-            viewer_settings(nullptr, "ppm", nullptr, nullptr, nullptr);
-        },
-        ThrowsMessage<std::runtime_error>(StartsWith("VISION_VIEWER_BACKEND")));
-    EXPECT_THAT(
-        [] {
-            viewer_settings(nullptr, nullptr, "", nullptr, nullptr);
-        },
-        ThrowsMessage<std::runtime_error>(StartsWith("VISION_VIEWER_MODE")));
-    EXPECT_THAT(
-        [] {
-            viewer_settings(nullptr, nullptr, nullptr, "true", nullptr);
-        },
-        ThrowsMessage<std::runtime_error>(StartsWith("VISION_VIEWER_HUD")));
+    const auto backend = viewer_settings(nullptr, "ppm", nullptr, nullptr, nullptr);
+    ASSERT_FALSE(backend.has_value());
+    EXPECT_THAT(backend.error().UserMessage(), StartsWith("VISION_VIEWER_BACKEND"));
+    const auto mode = viewer_settings(nullptr, nullptr, "", nullptr, nullptr);
+    ASSERT_FALSE(mode.has_value());
+    EXPECT_THAT(mode.error().UserMessage(), StartsWith("VISION_VIEWER_MODE"));
+    const auto hud = viewer_settings(nullptr, nullptr, nullptr, "true", nullptr);
+    ASSERT_FALSE(hud.has_value());
+    EXPECT_THAT(hud.error().UserMessage(), StartsWith("VISION_VIEWER_HUD"));
 }
 
 TEST(ViewerSettingsTest, RejectsMalformedZeroAndOverflowingLiveAges)
 {
     for (const auto* invalid : {"", "0", "-1", " 1", "1ms", "4294967296"})
     {
-        EXPECT_THAT(
-            [invalid] {
-                viewer_settings(nullptr, "screen", nullptr, nullptr, invalid);
-            },
-            ThrowsMessage<std::runtime_error>(StartsWith("VISION_VIEWER_MAX_POSE_AGE_MS")))
-            << "age: '" << invalid << "'";
+        SCOPED_TRACE(invalid);
+        const auto result = viewer_settings(nullptr, "screen", nullptr, nullptr, invalid);
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error(), AppError::configuration);
+        EXPECT_THAT(result.error().UserMessage(), StartsWith("VISION_VIEWER_MAX_POSE_AGE_MS"));
     }
+}
+
+TEST(PpmOutputTest, MissingDirectoryFailsBeforeReadiness)
+{
+    const auto path = std::filesystem::path(testing::TempDir()) / "missing" / "frame.ppm";
+    const PpmOutput output(path.c_str());
+    const auto result = output.check();
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), AppError::io);
+}
+
+TEST(PpmOutputTest, FailedRenamePreservesDestinationAndCleansUpTemporaryFile)
+{
+    const auto path = std::filesystem::path(testing::TempDir()) / "frame.ppm";
+    const PpmOutput output(path.c_str());
+    ASSERT_TRUE(output.check().has_value());
+    ASSERT_TRUE(std::filesystem::create_directory(path));
+    const auto result = output.present(1, 1, {0, 0, 0});
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), AppError::io);
+    EXPECT_TRUE(std::filesystem::is_directory(path));
+    EXPECT_FALSE(std::filesystem::exists(path.string() + ".tmp"));
+    EXPECT_TRUE(std::filesystem::remove(path));
 }
 
 class PresentationFixture : public testing::Test

@@ -3,11 +3,12 @@
 #include "apps/vision_state_manager/recovery_policy.h"
 #include "interfaces/types.h"
 #include "libs/application/application.h"
+#include "libs/application/error.h"
 #include "libs/application/frame_time.h"
+#include "libs/application/parse_unsigned.h"
 #include "libs/transport/score_transport.h"
 #include "score/mw/lifecycle/ilm_control.hpp"
 #include "score/mw/log/logging.h"
-#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <memory>
@@ -32,18 +33,16 @@ struct Activation
     RunTargetName target;
 };
 
-std::chrono::milliseconds recovery_delay()
+score::Result<std::chrono::milliseconds> recovery_delay()
 {
     const char* setting = std::getenv("VISION_RECOVERY_DELAY_MS");
     if (!setting)
-        return 3s;
-    const std::string_view value(setting);
-    const auto* end = value.data() + value.size();
-    unsigned milliseconds{};
-    const auto result = std::from_chars(value.data(), end, milliseconds);
-    if (result.ec != std::errc{} || result.ptr != end || milliseconds < 1000)
-        throw std::runtime_error("VISION_RECOVERY_DELAY_MS must be an integer of at least 1000");
-    return std::chrono::milliseconds(milliseconds);
+        return 3000ms;
+    const auto milliseconds = vision::parse_unsigned(setting);
+    if (!milliseconds || *milliseconds < 1000)
+        return score::MakeUnexpected(vision::AppError::configuration,
+                                     "VISION_RECOVERY_DELAY_MS must be an integer of at least 1000");
+    return std::chrono::milliseconds(*milliseconds);
 }
 
 const char* source_name(RunTargetActivationSource source)
@@ -78,7 +77,7 @@ vision::RecoveryReason recovery_reason(RunTargetActivationSource source)
     }
 }
 
-std::unique_ptr<ILmControl> connect_control()
+score::Result<std::unique_ptr<ILmControl>> connect_control()
 {
     for (unsigned attempt = 0; attempt < 4 && !vision::stop_requested; ++attempt)
     {
@@ -91,47 +90,53 @@ std::unique_ptr<ILmControl> connect_control()
         }
         std::this_thread::sleep_for(100ms);
     }
-    throw std::runtime_error("cannot connect to Launch Manager");
+    return score::MakeUnexpected(vision::AppError::lifecycle, "cannot connect to Launch Manager");
 }
 
-void run(const char* requested_target)
+score::Result<void> run(const char* requested_target)
 {
     if (requested_target)
     {
         const std::string_view target(requested_target);
         if (target != RecoveryPolicy::full && target != RecoveryPolicy::raw)
-            throw std::runtime_error("expected FullVision or RawVision");
+            return score::MakeUnexpected(vision::AppError::configuration, "expected FullVision or RawVision");
         auto control = connect_control();
-        if (!control->activate_run_target(RunTargetName{target}, true).has_value())
-            throw std::runtime_error("Launch Manager rejected the Run Target request");
+        if (!control)
+            return score::Unexpected{control.error()};
+        if (!(*control)->activate_run_target(RunTargetName{target}, true).has_value())
+            return score::MakeUnexpected(vision::AppError::lifecycle, "Launch Manager rejected the Run Target request");
         score::mw::log::LogInfo("CTRL") << "Requested Run Target" << target;
-        return;
+        return {};
     }
 
-    RecoveryPolicy policy(recovery_delay());
+    const auto delay = recovery_delay();
+    if (!delay)
+        return score::Unexpected{delay.error()};
+    RecoveryPolicy policy(*delay);
     // Keep callback state alive until after the control client joins its callbacks.
     std::mutex mutex;
     std::optional<Activation> activation;
-    auto control = connect_control();
+    auto connected = connect_control();
+    if (!connected)
+        return score::Unexpected{connected.error()};
+    auto& control = *connected;
     if (!control
              ->register_run_target_activation_callback([&](auto source, auto target) {
                  const std::lock_guard<std::mutex> lock(mutex);
                  activation = Activation{source, target};
              })
              .has_value())
-        throw std::runtime_error("cannot subscribe to Launch Manager Run Target activations");
+        return score::MakeUnexpected(vision::AppError::lifecycle,
+                                     "cannot subscribe to Launch Manager Run Target activations");
 
-    vision::ApplicationHealth health("vision_state_manager");
+    vision::ApplicationHealth health;
+    if (auto ready = health.report_ready("vision_state_manager"); !ready)
+        return ready;
 
-    std::optional<vision::Publisher<vision::Status>> publisher;
-    try
-    {
-        publisher.emplace();
-    }
-    catch (const std::exception& error)
-    {
-        score::mw::log::LogWarn("DIAG") << "STATUS_UNAVAILABLE" << std::string_view(error.what());
-    }
+    auto publisher = vision::Publisher<vision::Status>::offer();
+    if (!publisher)
+        score::mw::log::LogWarn("DIAG") << "STATUS_UNAVAILABLE" << publisher.error().Message()
+                                        << publisher.error().UserMessage();
     auto publish_at = Clock::time_point{};
     auto on_policy_update = [&]() {
         if (policy.status().phase == vision::RecoveryPhase::exhausted)
@@ -185,6 +190,7 @@ void run(const char* requested_target)
         health.report_progress();
         std::this_thread::sleep_for(25ms);
     }
+    return {};
 }
 }  // namespace
 
@@ -194,7 +200,7 @@ int main(int argc, char** argv)
         argc,
         argv,
         [&]() {
-            run(argc == 3 ? argv[2] : nullptr);
+            return run(argc == 3 ? argv[2] : nullptr);
         },
         "[FullVision|RawVision]");
 }

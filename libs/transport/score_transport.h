@@ -6,10 +6,11 @@
 #include "score/mw/com/runtime.h"
 #include "score/mw/com/types.h"
 #include "score/mw/log/logging.h"
+#include "score/result/result.h"
 #include <unistd.h>
 #include <array>
+#include <exception>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,7 +39,11 @@ inline auto specifier(const char* name)
 {
     auto result = com::InstanceSpecifier::Create(std::string("Vision/") + name);
     if (!result.has_value())
-        throw std::runtime_error("invalid instance specifier");
+    {
+        // These names are compiled into the event contracts.
+        score::mw::log::LogFatal("INIT") << "Invalid built-in instance specifier" << std::string_view(name);
+        std::terminate();
+    }
     return std::move(result).value();
 }
 inline void init_transport(const char* manifest)
@@ -54,19 +59,32 @@ class Publisher
     using Skeleton = typename Binding<Service>::Skeleton;
     std::unique_ptr<Skeleton> skeleton_;
 
+    explicit Publisher(std::unique_ptr<Skeleton> skeleton) : skeleton_(std::move(skeleton)) {}
+
   public:
-    Publisher()
+    static score::Result<Publisher> offer()
     {
         auto result = Skeleton::Create(specifier(Service::name));
         if (!result.has_value())
-            throw std::runtime_error(std::string("could not create skeleton for Vision/") + Service::name);
-        skeleton_ = std::make_unique<Skeleton>(std::move(result).value());
-        if (!skeleton_->OfferService().has_value())
-            throw std::runtime_error(std::string("could not offer Vision/") + Service::name);
+        {
+            // Error borrows this text until the caller logs it.
+            static const auto message = std::string("could not create skeleton for Vision/") + Service::name;
+            return score::Unexpected{result.error().WithUserMessage(message)};
+        }
+        auto skeleton = std::make_unique<Skeleton>(std::move(result).value());
+        auto offered = skeleton->OfferService();
+        if (!offered.has_value())
+        {
+            static const auto message = std::string("could not offer Vision/") + Service::name;
+            return score::Unexpected{offered.error().WithUserMessage(message)};
+        }
+        return Publisher(std::move(skeleton));
     }
+    Publisher(Publisher&&) noexcept = default;
     ~Publisher()
     {
-        skeleton_->StopOfferService();
+        if (skeleton_)
+            skeleton_->StopOfferService();
     }
     template <class Fill>
     bool send(Fill fill)

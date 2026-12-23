@@ -10,13 +10,13 @@
 #endif
 #include "interfaces/types.h"
 #include "libs/application/application.h"
+#include "libs/application/error.h"
 #include "libs/application/frame_time.h"
 #include "libs/transport/score_transport.h"
 #include "score/mw/log/logging.h"
 #include <chrono>
 #include <cstdlib>
 #include <optional>
-#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -25,7 +25,7 @@ using namespace std::chrono_literals;
 
 namespace
 {
-void viewer(const ViewerSettings& settings)
+score::Result<void> viewer(const ViewerSettings& settings)
 {
     Subscriber<Camera> camera_service;
     Subscriber<Pose> pose_service;
@@ -35,7 +35,11 @@ void viewer(const ViewerSettings& settings)
     rgb.reserve(max_width * max_height * 3);
     std::optional<PpmOutput> ppm;
     if (settings.output)
+    {
         ppm.emplace(settings.output);
+        if (auto checked = ppm->check(); !checked)
+            return checked;
+    }
     std::optional<StatusHud> hud;
     if (settings.hud)
         hud.emplace(lifecycle_managed());
@@ -47,7 +51,7 @@ void viewer(const ViewerSettings& settings)
         screen.emplace(pose_age_ns, overlay);
 #else
     if (settings.screen)
-        throw std::runtime_error("Screen requires a multimedia build");
+        return score::MakeUnexpected(AppError::configuration, "Screen requires a multimedia build");
 #endif
     const auto receive_frame = [&](const VideoFrame& frame) {
         presentation.add_frame(frame, now_ns());
@@ -61,7 +65,9 @@ void viewer(const ViewerSettings& settings)
     // Initiate discovery before reporting readiness. Missing services can be discovered on later polls.
     camera_service.poll(receive_frame);
     pose_service.poll(receive_pose);
-    ApplicationHealth health("pose_viewer");
+    ApplicationHealth health;
+    if (auto ready = health.report_ready("pose_viewer"); !ready)
+        return ready;
     while (!stop_requested)
     {
         const auto loop_start = std::chrono::steady_clock::now();
@@ -99,7 +105,8 @@ void viewer(const ViewerSettings& settings)
                     render_pose(frame->width, frame->height, *pose, *ppm_pixels);
                 if (overlay)
                     overlay->draw(frame->width, frame->height, *ppm_pixels);
-                ppm->present(frame->width, frame->height, *ppm_pixels);
+                if (auto written = ppm->present(frame->width, frame->height, *ppm_pixels); !written)
+                    return written;
                 if (overlay && !settings.screen)
                     overlay->presented();
             }
@@ -116,6 +123,7 @@ void viewer(const ViewerSettings& settings)
         else
             std::this_thread::sleep_for(12ms);
     }
+    return {};
 }
 }  // namespace
 
@@ -124,12 +132,15 @@ int main(int argc, char** argv)
     return run_application(
         argc,
         argv,
-        [&]() {
-            viewer(viewer_settings(argc > 2 ? argv[2] : nullptr,
-                                   std::getenv("VISION_VIEWER_BACKEND"),
-                                   std::getenv("VISION_VIEWER_MODE"),
-                                   std::getenv("VISION_VIEWER_HUD"),
-                                   std::getenv("VISION_VIEWER_MAX_POSE_AGE_MS")));
+        [&]() -> score::Result<void> {
+            const auto settings = viewer_settings(argc > 2 ? argv[2] : nullptr,
+                                                  std::getenv("VISION_VIEWER_BACKEND"),
+                                                  std::getenv("VISION_VIEWER_MODE"),
+                                                  std::getenv("VISION_VIEWER_HUD"),
+                                                  std::getenv("VISION_VIEWER_MAX_POSE_AGE_MS"));
+            if (!settings)
+                return score::Unexpected{settings.error()};
+            return viewer(*settings);
         },
         "[output.ppm]");
 }

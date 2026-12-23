@@ -3,6 +3,7 @@
 #include "libs/transport/score_transport.h"
 #include "score/mw/lifecycle/ilm_control.hpp"
 #include "score/mw/log/logging.h"
+#include <charconv>
 #include <fcntl.h>
 #include <secpol/secpol.h>
 #include <sys/dispatch.h>
@@ -13,6 +14,9 @@
 #include <chrono>
 #include <csignal>
 #include <cstring>
+#include <iostream>
+#include <optional>
+#include <string_view>
 #include <thread>
 
 namespace
@@ -26,10 +30,18 @@ void stop(int)
     stop_requested = 1;
 }
 
-void require(bool condition, const char* message)
+int failure(std::string_view message)
 {
-    if (!condition)
-        throw std::runtime_error(message);
+    score::mw::log::LogError("INIT") << message;
+    return 1;
+}
+
+template <class T>
+bool parse_number(const char* text, T& value)
+{
+    const auto end = text + std::strlen(text);
+    const auto result = std::from_chars(text, end, value);
+    return result.ec == std::errc{} && result.ptr == end;
 }
 
 template <class Service>
@@ -38,12 +50,14 @@ int probe_vision(std::string_view operation)
     if (operation == "offer")
     {
         std::signal(SIGTERM, stop);
-        vision::Publisher<Service> publisher;
+        auto publisher = vision::Publisher<Service>::offer();
+        if (!publisher)
+            return failure(publisher.error().UserMessage());
         std::cout << "OFFERED " << Service::name << ' ' << getpid() << std::endl;
         // The observer stops the offer after exercising the proxy on a separate process.
         while (!stop_requested)
         {
-            publisher.send([](auto& sample) {
+            publisher->send([](auto& sample) {
                 sample = {};
             });
             std::this_thread::sleep_for(50ms);
@@ -51,11 +65,13 @@ int probe_vision(std::string_view operation)
         return 0;
     }
 
-    require(operation == "receive", "invalid vision operation");
+    if (operation != "receive")
+        return failure("invalid vision operation");
     using Proxy = typename vision::Binding<Service>::Proxy;
     const auto specifier = vision::specifier(Service::name);
     const auto handles = Proxy::FindService(specifier);
-    require(handles.has_value() && handles.value().size() == 1, "expected exactly one discoverable provider");
+    if (!handles.has_value() || handles.value().size() != 1)
+        return failure("expected exactly one discoverable provider");
     std::cout << "DISCOVERED " << Service::name << std::endl;
     auto created = Proxy::Create(handles.value().front());
     if (!created.has_value())
@@ -64,22 +80,24 @@ int probe_vision(std::string_view operation)
         return 3;
     }
     auto proxy = std::move(created).value();
-    require(proxy.sample.Subscribe(1U).has_value(), "subscription failed after proxy creation");
+    if (!proxy.sample.Subscribe(1U).has_value())
+        return failure("subscription failed after proxy creation");
     bool received = false;
     for (unsigned attempt = 0; attempt < 100 && !received; ++attempt)
     {
-        require(proxy.sample
-                    .GetNewSamples(
-                        [&](auto) noexcept {
-                            received = true;
-                        },
-                        1U)
-                    .has_value(),
-                "sample retrieval failed");
+        if (!proxy.sample
+                 .GetNewSamples(
+                     [&](auto) noexcept {
+                         received = true;
+                     },
+                     1U)
+                 .has_value())
+            return failure("sample retrieval failed");
         std::this_thread::sleep_for(20ms);
     }
     proxy.sample.Unsubscribe();
-    require(received, "subscription did not deliver a sample");
+    if (!received)
+        return failure("subscription did not deliver a sample");
     std::cout << "RECEIVED " << Service::name << std::endl;
     return 0;
 }
@@ -88,7 +106,8 @@ int probe_control(const char* target)
 {
     using namespace score::mw::lifecycle;
     auto created = ILmControl::Create("StateManager/LaunchManager/Instance");
-    require(created.has_value(), "invalid Lifecycle Control client configuration");
+    if (!created.has_value())
+        return failure("invalid Lifecycle Control client configuration");
     auto control = std::move(created).value();
     if (!control->wait_for_connection(2s).has_value())
     {
@@ -98,7 +117,8 @@ int probe_control(const char* target)
     if (std::string_view(target) == "read")
     {
         auto result = control->get_active_run_target();
-        require(result.has_value(), "could not read active Run Target");
+        if (!result.has_value())
+            return failure("could not read active Run Target");
         std::cout << "CONTROL_ACTIVE " << result.value().as_string_view() << std::endl;
         return 0;
     }
@@ -107,10 +127,11 @@ int probe_control(const char* target)
     return result.has_value() ? 0 : 4;
 }
 
-int probe_attach(const char* path)
+std::optional<int> probe_attach(const char* path)
 {
     dispatch_t* dispatch = dispatch_create();
-    require(dispatch != nullptr, "dispatch_create failed before attempting resource registration");
+    if (!dispatch)
+        return std::nullopt;
     resmgr_connect_funcs_t connect{};
     resmgr_io_funcs_t io{};
     iofunc_attr_t attr{};
@@ -129,12 +150,17 @@ int probe_secpol(std::string_view operation, const char* argument, const char* d
     int error = 0;
     if (operation == "attach")
     {
-        error = probe_attach(argument);
+        const auto attached = probe_attach(argument);
+        if (!attached)
+            return failure("dispatch_create failed before attempting resource registration");
+        error = *attached;
     }
     else if (operation == "connect")
     {
-        const auto pid = static_cast<pid_t>(std::stol(argument));
-        const int chid = std::stoi(detail);
+        pid_t pid{};
+        int chid{};
+        if (!parse_number(argument, pid) || pid <= 0 || !parse_number(detail, chid) || chid < 0)
+            return failure("invalid channel address");
         const int connection = ConnectAttach(0, pid, chid, _NTO_SIDE_CHANNEL, 0);
         if (connection == -1)
             error = errno;
@@ -143,9 +169,11 @@ int probe_secpol(std::string_view operation, const char* argument, const char* d
     }
     else
     {
-        require(operation == "transition", "invalid security policy operation");
+        if (operation != "transition")
+            return failure("invalid security policy operation");
         const auto type = secpol_get_type_id(nullptr, argument);
-        require(type != SECPOL_INVALID_TYPE, "unknown transition target");
+        if (type == SECPOL_INVALID_TYPE)
+            return failure("unknown transition target");
         if (secpol_transition_type(nullptr, argument, SECPOL_TYPE_NAME) != 0)
             error = errno;
     }
@@ -157,7 +185,8 @@ int probe_secpol(std::string_view operation, const char* argument, const char* d
 int serve_channel()
 {
     const int chid = ChannelCreate(0);
-    require(chid != -1, "ChannelCreate failed");
+    if (chid == -1)
+        return failure("ChannelCreate failed");
     std::signal(SIGTERM, stop);
     std::cout << "PROBE_CHANNEL " << getpid() << ' ' << chid << std::endl;
     while (!stop_requested)
@@ -171,7 +200,10 @@ int probe_unix(std::string_view operation, const char* argument)
     int result = -1;
     if (operation == "signal")
     {
-        result = kill(std::stoi(argument), 0);
+        pid_t pid{};
+        if (!parse_number(argument, pid) || pid <= 0)
+            return failure("invalid signal target");
+        result = kill(pid, 0);
     }
     else if (operation == "unlink")
     {
@@ -198,7 +230,7 @@ int probe_unix(std::string_view operation, const char* argument)
     }
     else
     {
-        throw std::runtime_error("invalid Unix operation");
+        return failure("invalid Unix operation");
     }
     if (result == 0)
     {
@@ -213,42 +245,36 @@ int probe_unix(std::string_view operation, const char* argument)
 
 int main(int argc, char** argv)
 {
-    try
-    {
-        require(argc == 7, "expected uid gid operation argument detail security-type");
-        const auto uid = static_cast<uid_t>(std::stoul(argv[1]));
-        const auto gid = static_cast<gid_t>(std::stoul(argv[2]));
-        require(uid != 0 && uid == getuid() && uid == geteuid() && gid == getgid() && gid == getegid() &&
-                    getgroups(0, nullptr) == 0,
-                "unexpected probe credentials");
-        std::cout << "PROBE_CREDENTIALS " << uid << ' ' << gid << " 0" << std::endl;
-        const auto expected_type = secpol_get_type_id(nullptr, argv[6]);
-        require(expected_type != SECPOL_INVALID_TYPE && secpol_type_id() == expected_type,
-                "unexpected probe security type");
-        std::cout << "PROBE_SECURITY_TYPE " << argv[6] << std::endl;
+    if (argc != 7)
+        return failure("expected uid gid operation argument detail security-type");
+    uid_t uid{};
+    gid_t gid{};
+    if (!parse_number(argv[1], uid) || !parse_number(argv[2], gid) || uid == 0 || uid != getuid() || uid != geteuid() ||
+        gid != getgid() || gid != getegid() || getgroups(0, nullptr) != 0)
+        return failure("unexpected probe credentials");
+    std::cout << "PROBE_CREDENTIALS " << uid << ' ' << gid << " 0" << std::endl;
+    const auto expected_type = secpol_get_type_id(nullptr, argv[6]);
+    if (expected_type == SECPOL_INVALID_TYPE || secpol_type_id() != expected_type)
+        return failure("unexpected probe security type");
+    std::cout << "PROBE_SECURITY_TYPE " << argv[6] << std::endl;
 
-        const std::string_view operation(argv[3]);
-        if (operation == "attach" || operation == "connect" || operation == "transition")
-            return probe_secpol(operation, argv[4], argv[5]);
-        if (operation == "channel-server")
-            return serve_channel();
-        if (operation != "offer" && operation != "receive" && operation != "control")
-            return probe_unix(operation, argv[4]);
+    const std::string_view operation(argv[3]);
+    if (operation == "attach" || operation == "connect" || operation == "transition")
+        return probe_secpol(operation, argv[4], argv[5]);
+    if (operation == "channel-server")
+        return serve_channel();
+    if (operation != "offer" && operation != "receive" && operation != "control")
+        return probe_unix(operation, argv[4]);
 
-        vision::init_transport(argv[4]);
-        if (operation == "control")
-            return probe_control(argv[5]);
-        const std::string_view service(argv[5]);
-        if (service == "Camera")
-            return probe_vision<vision::Camera>(operation);
-        if (service == "Status")
-            return probe_vision<vision::Status>(operation);
-        require(service == "Pose", "invalid service");
-        return probe_vision<vision::Pose>(operation);
-    }
-    catch (const std::exception& error)
-    {
-        score::mw::log::LogError("INIT") << std::string_view(error.what());
-        return 1;
-    }
+    vision::init_transport(argv[4]);
+    if (operation == "control")
+        return probe_control(argv[5]);
+    const std::string_view service(argv[5]);
+    if (service == "Camera")
+        return probe_vision<vision::Camera>(operation);
+    if (service == "Status")
+        return probe_vision<vision::Status>(operation);
+    if (service != "Pose")
+        return failure("invalid service");
+    return probe_vision<vision::Pose>(operation);
 }

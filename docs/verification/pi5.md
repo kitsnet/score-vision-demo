@@ -4,6 +4,32 @@
 
 The build audit identifies assembled images. Each physical run below identifies the firmware and workload used for that measurement. For a new run, follow the [board guide](../../deploy/qnx/rpi5/README.md). See also [hardware bring-up](pi5-bring-up.md), [MoveNet profile selection](inference.md) and [Ethernet logging](logging.md#raspberry-pi-5-ethernet-capture-on-10-december-2026).
 
+## Image variants and policy comparison
+
+On 24 December 2026, the local QNX SDP 8.0.5 build compared `74223a3` with `8ad642a` using `--config=qnx-aarch64 --lockfile_mode=error --define=vision_viewer_hud=1`. All nine [image targets](../../deploy/qnx/rpi5/BUILD.bazel) passed. The two multimedia pairs and the Hailo probe also passed with `--define=vision_estimator=dummy`. These are assembly checks. The new images were not booted on a Pi.
+
+For each default inference configuration, the before and after `dumpifs -V` inventories matched by path, mode, owner, group and link target. Excluding build timestamps, the only differences were the compiled policy files. All other file digests matched, including startup scripts, collector configurations, Launch Manager configuration, manifests and executables. The previous shell and multimedia report entries matched line for line. The [new audit](../../deploy/qnx/rpi5/verify_image.py) also records the policy and Hailo selections.
+
+| Image group | Entries per image | Boot formats |
+| --- | ---: | --- |
+| Synthetic | 270 | Firmware and U-Boot |
+| Multimedia | 365 | Firmware and U-Boot |
+| Multimedia collection | 370 | Firmware and U-Boot |
+| Hailo probe collection | 378 | Firmware |
+| Live Hailo collection | 361 | Firmware |
+| Live Hailo enforced | 355 | Firmware |
+
+The [policy split](../../deploy/qnx/security/README.md#pi-5-policy-composition) preserved all 27 multimedia statements in the reviewed policy and all 29 in the multimedia collection baseline. The source comparison ignored comments, whitespace and ordering and counted repeated statements. Each of the four compiled files differed only in the same four-byte ID repeated in the `PMR1`, `PMA1` and `DRVT` sections. The [compiler](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/secpolcompile.html) assigned the IDs automatically. The audit compares the complete packed bytes with the current compiler outputs, including IDs.
+
+| Compiled policy | Previous ID | New ID |
+| --- | ---: | ---: |
+| Pi reviewed | 2632995929 | 3487152093 |
+| Multimedia collection baseline | 4132126440 | 3273453382 |
+| Live Hailo collection baseline | 4197818801 | 2994772394 |
+| Live Hailo enforced | 2263495609 | 2300490705 |
+
+All 19 Linux portable checks passed, including seven [image audit cases](../../deploy/qnx/rpi5/image_audit_test.py). Four additional runs supplied conflicting expectations to the verifier on real images. It rejected a wrong compiled policy, a collection image presented as enforced, a live Hailo collector paired with the multimedia configuration and a synthetic image presented as live Hailo. None produced a flashable file or report.
+
 ## Raspberry Pi 5 image audit · 16 December 2026
 
 The copyright and SPDX headers added in PR #28 left 12 script hashes and three Bazel extension fingerprints stale. The new [source test](../testing.md#middleware-independent-unit-tests) reported all 12 mismatches before the review was updated and passed afterward. The extension refresh preserved all dependency pins.

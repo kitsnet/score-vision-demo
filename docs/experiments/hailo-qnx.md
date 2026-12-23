@@ -291,3 +291,11 @@ To repeat the check, record the worker, driver and estimator PIDs and wait for s
 The Pi 5 booted the live HUD image from `20aabf7` (SHA-256 `54f02e5ebab95741fb31bd9c0f67d62b454e683a03c3a2a4743c145caa007d0d`) under immutable policy `2263495609`. The serial observer repeated recent IMX708 and Screen records from the short boot log. The host received exactly 105 and 520 records in the two bursts at 115200 baud.
 
 After excluding the startup interval, all 11 distinct `HAILO_STATS` intervals through the first minute contained 143 validated replies each, totalling 1,573 in 55.199 s (28.50 FPS). Estimator 303121, worker 405532, driver 393242 and supervisor 315402 kept their PIDs, as did Launch Manager, State Manager, camera and viewer. The managed log showed one initial connection, no `HAILO_UNAVAILABLE`, no reconnection and no Alive expiry. The test covered steady inference during console traffic. It did not exercise supervisor diagnostics during a concurrent service failure.
+
+#### Worker recovery during a long UART read
+
+The Pi 5 booted the live HUD image from `7769c67` (SHA-256 `4242f47844bce6b7ccf4bce832a1315cf9d8d17ee316b3758c3879362a303b51`) under immutable policy `2263495609`. A separate writer captured supervisor and child output in the root-only `/var/score-vision/hailo.log`.
+
+The serial shell repeated ten recent IMX708 and Screen records 52 times in RAM, then sent all 520 records over the 115200 baud UART. A background shell sent SIGTERM to worker 421913 one second into the read and saved both logs' recovery records in RAM four seconds later. The snapshot was present when the foreground read finished. It already contained the supervisor's confirmation for attempt 1 and the estimator's `HAILO_RESUMED`.
+
+The worker exited with status zero. Supervisor 376860 reused driver 413726 and started worker 839705. The estimator recorded `HAILO_UNAVAILABLE` at tick 305557 and `HAILO_RESUMED` at 321666, a 1.6109 s interval. Launch Manager and all managed PIDs survived without Alive expiry. Screen posted 150 frames in 5.002 s across the outage. The next four full inference intervals each contained 143 validated replies. This run exercised a busy UART. The full and disconnected log pipe cases were tested separately on Linux.

@@ -30,7 +30,7 @@ class ShellDependenciesTest(unittest.TestCase):
             f"{LIFECYCLE}/activate-policy.sh": QNX / "security/activate-policy.sh",
         }
         collection = {f"{LIFECYCLE}/activate-policy.sh": QNX / "security/collection/activate-policy.sh"}
-        # Generated and SDK inputs are checked against the packed IFS by verify_shell.py.
+        # The final image audit also checks the generated and SDK inputs.
         packed_only = {"/proc/boot/startup-script", "/etc/profile", "/sbin/dhcpcd-run-hooks"}
         self.assertEqual(set(review["scripts"]), sources.keys() | packed_only)
         self.assertEqual(set(review["policy_collection_scripts"]), collection.keys())

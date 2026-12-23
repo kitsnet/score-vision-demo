@@ -1,0 +1,38 @@
+# DRM maps display, V3D, firmware and IOMMU registers during bring-up. The
+# drop_privileges command transitions the server, retaining allocation abilities.
+derive_type rpi5_drm_init_t run rpi5_drm_t;
+allow rpi5_drm_init_t rpi5_pci_t:channel connect;
+allow rpi5_drm_init_t self:ability {
+    interrupt:32-47,65,119-120,129,133,142,271,274,279,281-282
+    io:0-1
+    rlimit:5
+    settypeid:rpi5_drm_t
+    mem_peer:0
+    mem_phys:0x1000000000-0x1000005fff,0x1000010000-0x1000010fff,0x1002000000-0x1002031fff,0x107c010000-0x107c01ffff,0x107c410000-0x107c411fff,0x107c500000-0x107c502fff,0x107c580000-0x107c599fff,0x107c700000-0x107c720fff,0x107d200000-0x107d200fff,0x107d508000-0x107d508fff,0x107d510000-0x107d511fff
+};
+# DRM creates and releases device numbers across its credential transition.
+# Peer mappings serve the root startup client and the display-service UID.
+allow rpi5_drm_process self:ability {
+    nonroot
+    public_channel
+    mem_special
+    mem_lock
+    priority
+    rsrcdbmgr
+    mem_peer:520
+};
+# DRM creates an anonymous resource-manager channel for DMA-BUF descriptors
+# during initialization. It keeps its creator's type after drop_privileges.
+# Keep the named DRM channels under their creator's type too so the policy
+# compiler can authorize connections to both DRM process types.
+allow_attach rpi5_drm_init_t /sys;
+allow_attach rpi5_drm_process {
+    /dev/dri/...
+    /dev/drisnd/...
+    /dev/udmabuf
+    /dev/vcio
+};
+allow { rpi5_screen_process rpi5_sensor_process vision_viewer_t vision_camera_t } {
+    rpi5_drm_init_t
+    rpi5_drm_t
+}:channel connect;

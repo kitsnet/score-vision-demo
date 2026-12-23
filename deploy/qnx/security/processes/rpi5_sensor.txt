@@ -1,0 +1,25 @@
+# Sensor Framework performs CSI and PiSP work in the service. Permission is
+# retained here because capture opens and closes hardware at runtime.
+derive_type rpi5_sensor_init_t run rpi5_sensor_t;
+allow rpi5_sensor_init_t self:ability {
+    io:0
+    settypeid:rpi5_sensor_t
+};
+allow rpi5_sensor_process {
+    rpi5_i2c4_run_t
+    rpi5_i2c6_run_t
+    rpi5_screen_t
+}:channel connect;
+allow rpi5_sensor_process self:ability {
+    nonroot
+    public_channel
+    mem_special
+    mem_lock
+    priority
+    interrupt:207-208,104
+    mem_phys:0x1000880000-0x1000883fff,0x1f00018000-0x1f00028fff,0x1f000d0000-0x1f000d3fff,0x1f000e0000-0x1f000e3fff,0x1f000f0000-0x1f000f3fff,0x1f00108000-0x1f0010ffff,0x1f00110000-0x1f0013cfff
+};
+allow vision_camera_t {
+    rpi5_sensor_t
+    rpi5_screen_t
+}:channel connect;

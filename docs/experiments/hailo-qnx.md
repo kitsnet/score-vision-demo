@@ -46,7 +46,7 @@ bazel build --config=qnx-aarch64 --lockfile_mode=error --define=vision_viewer_hu
   //deploy/qnx/rpi5:hailo_policy_collection_image
 ```
 
-Keep the known-good image and a copy of the original boot configuration. Copy `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-hailo-policy-collection.bin` to the boot partition, verify its digest and select it with the Pi 5 `kernel=` line in [config.txt](../../deploy/qnx/rpi5/hailo-config.txt). Preserve the board's camera and HAT settings. This image uses a mutable [collection policy](../security.md#policy-development-for-hardware-and-services). The collector starts with the reviewed policy, retaining Screen and Sensor channel labels. Only the PCI server, Hailo driver and probe have [selective exceptions](../../deploy/qnx/rpi5/hailo-collection.build). The Hailo processes start manually from the serial shell.
+Keep the known-good image and a copy of the original boot configuration. Copy `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-hailo-policy-collection.bin` to the boot partition, verify its digest and select it with the Pi 5 `kernel=` line in [config.txt](../../deploy/qnx/rpi5/hailo-config.txt). Preserve the board's camera and HAT settings. This image uses a mutable [collection policy](../security.md#policy-development-for-hardware-and-services). The collector starts with the reviewed policy, retaining Screen and Sensor channel labels. Only the PCI server, Hailo driver and probe have [selective exceptions](../../deploy/qnx/security/collection/hailo.cfg). The Hailo processes start manually from the serial shell.
 
 ```sh
 pci-tool -v

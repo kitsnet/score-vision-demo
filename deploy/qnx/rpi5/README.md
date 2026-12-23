@@ -38,6 +38,12 @@ sha256sum bazel-bin/deploy/qnx/rpi5/ifs-rpi5.{bin,raw}
 
 The manual **QNX AArch64 Build** job assembles both variants when it can stage the locked PCI archive. Its summary distinguishes an unavailable package from successful assembly, which records both image sizes and hashes. [CI dispatch](../../../CONTRIBUTING.md#optional-qnx-aarch64-build)
 
+## Image variants and checks
+
+The [image declarations](BUILD.bazel) pair the synthetic, multimedia and multimedia collection firmware targets with their U-Boot counterparts. The Hailo probe and the two live Hailo targets are firmware-only. The [image rule](ifs.bzl) shares each pair's payload, expected policy and verification settings while selecting the matching boot fragment.
+
+One [final audit](verify_image.py) checks each assembled image before copying it to its published filename. It compares the packed policy with the declared compiler output. Collection images must also contain the matching baseline, service configuration and collector tools. Enforced images must exclude them. The audit checks the Hailo client, launch argument, worker, supervisor and probe against the selected variant. Multimedia images also undergo runtime library and, when selected, TensorFlow Lite export checks. [Policy variants](../security/README.md#pi-5-policy-composition)
+
 The image targets inspect the packed `procnto` bootstrap and shell scripts with `dumpifs` before publishing flashable files. Each `mkifs` action links `procnto` in its own temporary file so concurrent builds can produce different layouts safely. The audit checks the bootstrap signature at the virtual address read by the BSP. The corresponding `.shell-audit.txt` reports list the resolved utilities for boot, Lifecycle, SSH, DataRouter, and the SDK's DHCP hook runner. The audit uses the packed binaries' build IDs and the pinned SDK symbol files to check QNX `sh` builtins and Toybox applets. It checks the boot and DHCP search paths separately. Update [the dependency review](shell-dependencies.json) when editing a packaged script. Review indirect calls and error branches, then record the SHA-256 of the script that will be installed. The generated identity settings are checked as literal assignments.
 
 ## Firmware boot files

@@ -22,6 +22,18 @@ _BOOT_SCRIPTS = [
 ]
 
 py_test(
+    name = "tryboot_test",
+    size = "small",
+    srcs = [
+        "tryboot/console.py",
+        "tryboot/install.py",
+        "tryboot/run.py",
+        "tryboot/tryboot_test.py",
+    ],
+    main = "tryboot/tryboot_test.py",
+)
+
+py_test(
     name = "shell_dependencies_test",
     size = "small",
     srcs = ["audit/shell_dependencies_test.py"],

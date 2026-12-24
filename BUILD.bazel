@@ -58,6 +58,7 @@ test_suite(
         "//deploy/qnx/rpi5:hailo_supervisor_test",
         "//deploy/qnx/rpi5:image_audit_test",
         "//deploy/qnx/rpi5:shell_dependencies_test",
+        "//deploy/qnx/rpi5:tryboot_test",
         "//libs/application:frame_time_test",
         "//libs/image:nv12_downscale_test",
         "//tests:parser_test",

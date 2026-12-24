@@ -18,7 +18,7 @@ The viewer subscribes to the camera itself so that losing the estimator only cos
 
 ## Component dependencies
 
-Each executable owns its implementation in `apps/<role>/`. The Camera, Pose and Status types in `interfaces/` have no dependencies on the rest of the project. Application code uses those contracts and the shared libraries below.
+Each executable owns its implementation in `apps/<role>/`. The Camera, Pose and Status types in `interfaces/` have no dependencies on the rest of the project. Application code uses those contracts and the shared libraries below. The [repository layout](repository-layout.md) maps these components to source files, Bazel targets, deployment inputs and tests.
 
 | Library | Responsibility |
 | --- | --- |

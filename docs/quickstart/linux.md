@@ -1,6 +1,6 @@
 # Run score-vision-demo on Linux
 
-Start on Linux with synthetic video and dummy poses. You will build a typed S-CORE publisher and two subscribers, start them as independent processes, and see what happens when one service goes away. This walkthrough needs no camera, model or QNX SDK.
+Start on Linux with synthetic video and dummy poses. The camera publishes frames, the estimator subscribes to frames and publishes poses, and the viewer subscribes to both. Start them as independent processes and see what happens when one service goes away. This walkthrough needs no camera, model or QNX SDK.
 
 ## Build and start the three processes
 

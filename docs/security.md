@@ -69,9 +69,11 @@ Managed IMX708 capture and Screen presentation use the same camera and viewer ty
 
 ### Raspberry Pi 5 Hailo trust boundary
 
-Only the opt-in [immutable live image](experiments/hailo-qnx.md#immutable-live-image) compiles the [Hailo hardware grants](../deploy/qnx/security/processes/rpi5_hailo.txt). The board supervisor inherits the trusted startup script's context. It launches only the fixed driver and worker paths through `policy_exec`, observes a private pipe and signals its own children. It exposes no control endpoint. The two board services run as root in separate restricted types. The driver owns `/dev/hailo`, connects to PCI, maps the controller registers and HAT BARs, and handles MSI 287 at priority 254. These values assume the tested single-HAT layout. Recheck them when changing PCI topology or the BSP. PCI 3.2 uses the existing PCI server rules.
+Only the opt-in [immutable live image](quickstart/hailo.md) compiles the [Hailo hardware grants](../deploy/qnx/security/processes/rpi5_hailo.txt). The board supervisor inherits the trusted startup script's context. It launches only the fixed driver and worker paths through `policy_exec`, observes a private pipe and signals its own children. It exposes no control endpoint. The two board services run as root in separate restricted types. The driver owns `/dev/hailo`, connects to PCI, maps the controller registers and HAT BARs, and handles MSI 287 at priority 254. These values assume the tested single-HAT layout. Recheck them when changing PCI topology or the BSP. PCI 3.2 uses the existing PCI server rules.
 
 The worker owns `/dev/name/local/vision-hailo` and connects to the driver. The pinned driver allocates contiguous descriptor lists from `/memory/below4G/ram/below1G` and returns their physical addresses. HailoRT maps them with `MAP_PHYS`. The worker can therefore access **any page in that pool**, including other processes' pages, from zero through `0x3defffff` on this board. The range excludes the VideoCore reservation and high RAM. For this demonstrator the worker, its linked HailoRT code and the driver are trusted platform components alongside the Pi-specific BSP services. This assumption conveys no safety certification. The managed estimator receives only the [worker connection](../deploy/qnx/security/processes/rpi5_hailo_live.txt). The worker checks its caller's effective UID. Camera, Pose and Lifecycle authorization are unchanged.
+
+On the [enforced Pi boot](experiments/hailo-qnx.md#verification-on-the-pi-5), inspection confirmed the driver and worker mapping ranges and the absence of physical mapping, interrupt and I/O abilities on the managed estimator. The [service recovery runs](experiments/hailo-qnx.md#supervised-pi-5-results) exercised authorized requests. Rejection of an unauthorized Hailo request on hardware remains unverified.
 
 ## Policy development for hardware and services
 
@@ -98,7 +100,7 @@ cp deploy/qnx/rpi5/policy-collection-config.txt "$diagnostic_boot_dir/config.txt
 cp bazel-bin/deploy/qnx/rpi5/ifs-rpi5-multimedia-policy-collection.bin "$diagnostic_boot_dir/"
 ```
 
-Use the development board and serial console. Confirm the `VISION_BOOT DIAGNOSTIC IMAGE` banner and the `generated mutable security policy active` message. The collector starts before Launch Manager and the board services. Normal deployment and acceptance use `image`, `uboot_image`, `multimedia_image` or `multimedia_uboot_image` and verify the immutable policy at startup.
+Use the development board and serial console. Confirm the `VISION_BOOT DIAGNOSTIC IMAGE` banner and the `generated mutable security policy active` message. The collector starts before Launch Manager and the board services. For acceptance, verify the immutable policy at startup on `image`, `uboot_image`, `multimedia_image`, `multimedia_uboot_image` or the firmware-only `hailo_live_image`.
 
 ### Exercise the service and collect evidence
 

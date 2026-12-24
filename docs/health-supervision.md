@@ -1,6 +1,6 @@
 # Application health supervision
 
-The managed Linux bundle and both managed QNX images use Launch Manager Alive Supervision from S-CORE Lifecycle 0.11.0. All four roles use the public C++ Alive and readiness interfaces from `@score_lifecycle//score/launch_manager:alive_cc` and `@score_lifecycle//score/launch_manager:report_running_cc`. Standalone applications run without a Launch Manager connection. The Vision State Manager keeps its four-request recovery budget. [Lifecycle source](https://github.com/eclipse-score/lifecycle/tree/v0.11.0/score/launch_manager)
+Managed Linux and QNX deployments use Launch Manager Alive Supervision from S-CORE Lifecycle 0.11.0. All four roles use the public C++ Alive and readiness interfaces from `@score_lifecycle//score/launch_manager:alive_cc` and `@score_lifecycle//score/launch_manager:report_running_cc`. Standalone applications run without a Launch Manager connection. The Vision State Manager keeps its four-request recovery budget. [Lifecycle source](https://github.com/eclipse-score/lifecycle/tree/v0.11.0/score/launch_manager)
 
 | Property | Mechanism and scope |
 | --- | --- |
@@ -21,6 +21,12 @@ The application constructs one Alive client after local initialization and befor
 | Estimator | Polling, frame validation and any selected inference and publication have returned. A poll without a fresh frame also permits reporting. |
 | Viewer | Discovery and event polling, matching, and any rendering or stale-image removal have returned. Idle or raw video operation continues to report progress. |
 | State Manager | Activation events and recovery timers have been processed, including any Control calls due in that iteration. Idle waiting, pending activation, failed Control calls that return, deliberate RawVision and exhausted budget all continue to report progress. A blocked call withholds reports. |
+
+### Pi hardware workers
+
+For IMX708 and Screen, the main loop also checks the [capture or presentation worker](architecture.md#managed-raspberry-pi-multimedia). A worker can report progress while retrying an unavailable device. A three-second stall suppresses the application's Alive reports, after which the normal Lifecycle reporting windows apply.
+
+The [Hailo worker and driver](architecture.md#service-recovery) are separate board processes. A failed or timed-out inference lets the estimator skip that frame and report progress. The board supervisor watches the worker's own progress pipe, allowing idle receives during camera outages. Suspending the **estimator** tests Lifecycle expiry. Suspending the **worker** during inference tests the QNX request timeout and board service recovery. [Separate fault procedures and evidence](quickstart/hailo.md#distinguish-the-two-recovery-paths)
 
 ## Configuration and latency
 
@@ -48,7 +54,7 @@ Linux and accelerated QNX use the same timing for synthetic video and dummy infe
 
 The failed estimator is taken out in fallback while Camera, Viewer and State Manager continue. The viewer keeps both LoLa subscriptions and advances raw video during the outage. The State Manager requests FullVision after the fallback settles and the timer expires. If the camera or viewer fails, its replacement starts in fallback. The surviving video role stays up and the estimator is recreated on return to FullVision. The four-request limit is per State Manager process. Because State Manager is itself in fallback, its replacement starts there with a fresh budget and the default FullVision restoration intent. A persistently failing fallback member can still make Launch Manager retry the fallback. [Managed lifecycle](architecture.md#managed-lifecycle)
 
-For suspension testing, send `kill -STOP <pid>` from the privileged observer. Do this after FullVision reaches a synchronized overlay. The observer leaves the PID stopped and waits for Launch Manager's expiry and termination records. For an estimator loop stall, create `.fault-stall-estimator.<pid>.<epoch>` in the managed working directory as its owner. The next accepted frame blocks before inference, with the stall marker in the lifecycle log. The process remains scheduled. Use the PID from the latest estimator `READY` record and the estimator epoch from the last field of its `POSE` record. The marker targets both the PID and epoch of that process instance. Remove the test file when done. The normal QNX working directory is root-owned, and regular applications have no permission to create the marker there. The test exposes no network API. [QNX test commands](testing.md#autonomous-boot)
+For suspension testing, send `kill -STOP <pid>` from the privileged observer. Wait for FullVision and a visible overlay. Use diagnostic logging to inspect individual frame identities. The observer leaves the PID stopped and waits for Launch Manager's expiry and termination records. For an estimator loop stall, create `.fault-stall-estimator.<pid>.<epoch>` in the managed working directory as its owner. The next accepted frame blocks before inference, with the stall marker in the lifecycle log. The process remains scheduled. Use the PID from the latest estimator `READY` record and the estimator epoch from the last field of its `POSE` record. The marker targets both the PID and epoch of that process instance. Remove the test file when done. The normal QNX working directory is root-owned, and regular applications have no permission to create the marker there. The test exposes no network API. [QNX test commands](testing.md#autonomous-boot)
 
 ## Other S-CORE mechanisms
 

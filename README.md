@@ -1,62 +1,59 @@
-# Eclipse S-CORE on QNX
+# S-CORE Vision Demo
 
-**An end-to-end showcase of agentic automotive software development**
+Run a camera, pose estimator and viewer as three independent processes on Linux or QNX 8. On a Raspberry Pi 5, the viewer shows live IMX708 video on HDMI and draws a skeleton for each detected person. Stop the estimator and the picture keeps moving. In a managed deployment, the overlay returns when the replacement estimator publishes fresh poses.
 
-This independent showcase integrates Eclipse S-CORE Communication, Lifecycle and Logging on Linux and QNX. The showcase code and deployment configuration are maintained in this repository. [Eclipse S-CORE](https://eclipse-score.github.io/score/) · [QNX](https://www.qnx.com/)
-
-Adopting an automotive software platform means making reusable communication, startup and diagnostics modules work together on a developer machine, in repeatable tests and on target hardware. The product is a working showcase of that adoption path. Its vision pipeline demonstrates how the same integration can grow from a synthetic Linux example into a QNX deployment with a physical camera, display and native inference library.
-
-One experienced automotive software engineer built the showcase in their spare time using ChatGPT and Codex through a standard ChatGPT Plus subscription. Codex went from implementing and testing locally to diagnosing the QNX deployment and measuring recovery on the board after it found a way to use the serial console directly. [Development journey](docs/development-journey.md)
-
-The independent integration course starts with an empty repository and a two-process counter verified on standalone Linux. Its later chapters guide you through adapting that integration for managed startup, QNX, automated validation and physical deployment. [Independent integration course](docs/tutorials/README.md)
-
-On a Raspberry Pi 5 running QNX 8, an IMX708 camera feeds live video to HDMI while MoveNet draws a skeleton over each detected person. If the pose estimator crashes or stops making progress, video keeps moving. The platform restarts the estimator and overlays return. The optional status panel shows which fault triggered recovery and how long the switch back to full service took. [Board walkthrough](docs/quickstart/raspberry-pi-5.md) · [Recorded recovery results](docs/verification/pi5.md#demonstration-status-hud)
-
-In one moving-scene sample the viewer submitted about 30 frames per second to QNX Screen, with a median of 22 ms from capture to submission. The displayed pose was about 153 ms old at the median. In a separate fault run, the first overlay from the replacement estimator appeared 3.50 s after the crash marker. The video timing ends at application submission, before HDMI scanout and panel response. These are development measurements on the pinned setup. [Measurement setup and full results](docs/verification/pi5.md#low-latency-live-presentation)
-
-![Synthetic viewer output with a 17-keypoint pose overlay](docs/viewer-output.png)
-
-*Synthetic viewer output from the runnable demo. Physical demonstration media will be supplied separately.*
+The standard Pi multimedia image runs **MoveNet MultiPose** on the CPU. An optional image runs **YOLOv8s-pose on a Hailo-8L HAT**. Both pipelines publish the project's Camera and Pose events through Eclipse S-CORE Communication. They share the same viewer and optional on-screen recovery display (HUD).
 
 ## Run the demo or build your own
 
-| Start here | What you will do |
+| Start here | What you can try |
 | --- | --- |
-| [Linux quick start](docs/quickstart/linux.md) | Run the three vision processes with a synthetic scene and see the viewer recover through an estimator restart. A QNX license and a camera are unnecessary for this path. |
-| [Virtual QNX quick start](docs/quickstart/virtual-qnx.md) | Build a bootable image with a licensed SDK, see it start unaided in QEMU, and run automated recovery checks. |
-| [Raspberry Pi 5 quick start](docs/quickstart/raspberry-pi-5.md) | Boot a synthetic image, add the camera and HDMI display, and follow application diagnostics over Ethernet. |
-| [Hosted QNX CI guide](docs/quickstart/qnx-ci.md) | Follow the demo's validation of the proposed merge on a hardware-accelerated QNX guest. |
-| [Independent integration course](docs/tutorials/README.md) | Start with an empty directory and a two-process counter. Add managed startup, QNX deployment, automated validation, and a board-specific extension over seven chapters. |
-| [Repository layout](docs/repository-layout.md) | Trace a frame through the source, identify which files to edit and find the tests for a change. |
+| [Linux x86_64](docs/quickstart/linux.md) | Build with Bazel, start three processes from a shell and restart the estimator. Synthetic frames and dummy poses need no camera, model or QNX license. |
+| [MoveNet replay](docs/movenet-replay.md) | Run real inference on a recording and inspect exact frame matches on Linux. |
+| [Virtual QNX](docs/quickstart/virtual-qnx.md) | Build a bootable image with a licensed SDK. Check crash recovery and authorization in one KVM guest and detection of stalled processes in another. |
+| [Raspberry Pi 5](docs/quickstart/raspberry-pi-5.md) | Boot from SD, add Camera Module 3 and HDMI, run MoveNet and follow diagnostics over Ethernet. |
+| [Hailo on Pi 5](docs/quickstart/hailo.md) | Build the enforced live image, verify accelerator output and observe worker and driver recovery. |
+| [Independent integration course](docs/tutorials/README.md) | Start with a two-process Linux counter. Add managed recovery, then adapt it for QNX, CI and a board. |
 
-## How the platform fits together
+![Synthetic Linux viewer output with a 17-keypoint pose overlay](docs/viewer-output.png)
 
-**Communication.** The camera, estimator and viewer run in separate processes. Typed `mw::com` interfaces carry video and poses over LoLa shared memory. The viewer subscribes directly to the camera and estimator, so video continues while its existing pose subscription waits for a replacement estimator. [Architecture and event contracts](docs/architecture.md)
+*The Linux quick start writes this synthetic scene to `build/demo/latest.ppm`.*
 
-**Lifecycle.** Launch Manager starts and supervises the processes. Run Targets define which roles run, and Alive Supervision detects a stalled loop. Video continues in RawVision while the State Manager makes bounded attempts to restore FullVision. QNX enforces process and resource permissions from early boot. [Health supervision](docs/health-supervision.md) · [Authorization model](docs/security.md)
+<a id="how-the-platform-fits-together"></a>
 
-**Logging.** Applications emit diagnostics through the Baselibs `mw::log` frontend. With a remote profile, the S-CORE Logging backend writes them to shared memory. The optional DataRouter process reads the buffers and sends verbose DLTv1 over UDP multicast on Ethernet. A workstation can follow the video, inference and recovery records while Lifecycle manages the vision processes independently. [Logging architecture](docs/architecture.md#application-logging) · [Pi 5 remote diagnostics](docs/quickstart/raspberry-pi-5.md#watch-remote-diagnostics)
+## Why video survives an inference outage
 
 ```mermaid
 flowchart LR
-    subgraph APP["Vision application process"]
-        LOG["Baselibs mw::log frontend"] --> BACKEND["S-CORE Logging remote backend"]
-    end
-    BACKEND --> SHM["Logging shared-memory buffers"]
-    SHM --> ROUTER["Independent DataRouter process"]
-    ROUTER -->|"DLTv1 UDP multicast over Ethernet"| HOST["Workstation viewer"]
+    C[Camera provider] -->|NV12 video| V[Pose viewer]
+    C -->|NV12 video| E[Pose estimator]
+    E -->|17 keypoints per person| V
+    E <-->|Live Hailo images only| W[HailoRT worker]
+    S[Vision State Manager] -.->|Managed HUD only| V
 ```
 
-## How we built it
+**Communication.** The viewer subscribes directly to both providers through typed `mw::com` proxies over LoLa shared memory. It retains its subscriptions across a provider restart. In live mode, new camera frames drive the display and stale poses expire. [Frame identity and presentation](docs/architecture.md#frame-identity-and-ownership)
 
-The maintainer used ChatGPT project conversations to explore the design, formulate tasks and review results. The first implementation came out of those conversations as a source bundle. Codex took on implementation and verification in the local development environment. The maintainer made design and approval decisions, handled the hardware and judged what appeared on HDMI. [Lessons and reusable instructions](docs/lessons-learned.md)
+**Lifecycle.** Launch Manager detects an estimator exit or loss of loop progress. The fallback runs camera and viewer without inference. The State Manager makes bounded requests to restore FullVision. On live Hailo images a separate board supervisor can replace the worker or driver while the estimator stays up. [Alive Supervision](docs/health-supervision.md) · [Hailo recovery](docs/quickstart/hailo.md#distinguish-the-two-recovery-paths)
 
-For a platform of its scale, S-CORE proved agent-friendly in this project. Structured repositories, upstream examples, explicit Bazel dependencies and executable verification infrastructure gave Codex concrete references for implementation and repeatable ways to check its work.
+**Logging.** Applications use Baselibs `mw::log`. The optional S-CORE DataRouter sends verbose DLTv1 records over UDP multicast. The vision processes start and recover independently of Ethernet. [Logging profiles](docs/deployment.md#logging-profiles-and-datarouter) · [Watch remote diagnostics](docs/quickstart/raspberry-pi-5.md#watch-remote-diagnostics)
 
-S-CORE is designed to support a mix of quality management (QM) and ASIL B applications. The maintainer chose QM for this showcase. The reported results cover measured development behavior. Safety qualification, hard real-time guarantees and detection accuracy measurement are outside the project scope. [S-CORE Platform Safety Manual](https://eclipse-score.github.io/score/main/safety/platform_safety_manual.html)
+## What ran on the board
 
-[Verification status](docs/status.md) · [Technical test guide](docs/testing.md) · [Contributing](CONTRIBUTING.md)
+- **MoveNet with a moving subject.** The viewer submitted 30.03 frames/s to QNX Screen. Median capture-to-post time was 22 ms and the median age of the displayed pose was 153 ms. In separate [recovery runs](docs/verification/pi5.md#demonstration-status-hud), the HUD distinguished a crash from an Alive expiry. [Presentation measurements](docs/verification/pi5.md#low-latency-live-presentation)
+- **Hailo with an empty scene.** A 20-minute run under immutable policy averaged 28.53 completed inferences/s and 30.03 Screen posts/s. Separate runs checked [visible tracking](docs/experiments/hailo-qnx.md#patched-image-cold-boot) and [automatic recovery after service faults](docs/experiments/hailo-qnx.md#supervised-pi-5-results). [Sustained run](docs/experiments/hailo-qnx.md#sustained-inference-and-serial-console-traffic)
+
+The runs used different workloads. Screen timing ends before HDMI scanout and panel response. These development results establish neither detection accuracy nor real-time guarantees. This independent [Eclipse S-CORE](https://eclipse-score.github.io/score/) integration is a quality management (QM) demonstrator. Safety qualification is outside its scope.
+
+<a id="how-we-built-it"></a>
+
+## Explore the project
+
+- [Architecture](docs/architecture.md) · [Repository layout](docs/repository-layout.md) · [QNX deployment](docs/deployment.md) · [Authorization and trust boundaries](docs/security.md)
+- [Verification status and open work](docs/status.md) · [Test guide](docs/testing.md) · [Hosted QNX CI](docs/quickstart/qnx-ci.md) · [Contributing](CONTRIBUTING.md)
+
+The [development journey](docs/development-journey.md) follows the work from a ChatGPT prototype through Codex-assisted board bring-up and accelerator recovery. [Lessons learned](docs/lessons-learned.md) collects practical advice for similar integrations. The [Hackathon-2026 tag](https://github.com/kitsnet/score-vision-demo/tree/Hackathon-2026) preserves the original submission.
 
 ## Licensing
 
-Original project contributions are licensed under Apache-2.0. Upstream material retains its applicable notices and terms. QNX SDK and runtime packages are obtained separately under their own terms. [License](LICENSE) · [Project notice](NOTICE) · [Third-party notices](third_party/NOTICE)
+Original contributions are licensed under Apache-2.0. Upstream material retains its applicable notices and terms. Obtain the QNX SDK and runtime packages separately under their own terms. [License](LICENSE) · [Project notice](NOTICE) · [Third-party notices](third_party/NOTICE)

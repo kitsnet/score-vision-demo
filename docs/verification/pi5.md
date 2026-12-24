@@ -2,7 +2,7 @@
 
 [Verification status](../status.md)
 
-The build audit identifies assembled images. Each physical run below identifies the firmware and workload used for that measurement. For a new run, follow the [board guide](../../deploy/qnx/rpi5/README.md). See also [hardware bring-up](pi5-bring-up.md), [MoveNet profile selection](inference.md) and [Ethernet logging](logging.md#raspberry-pi-5-ethernet-capture-on-10-december-2026).
+The build audit identifies assembled images. Each physical run below identifies the firmware and workload used for that measurement. For a new run, follow the [board guide](../../deploy/qnx/rpi5/README.md). For Hailo, see the [image selection and boot instructions](../quickstart/hailo.md) and [physical results by policy and fault](../status.md#hailo-on-raspberry-pi-5). See also [hardware bring-up](pi5-bring-up.md), [MoveNet profile selection](inference.md) and [Ethernet logging](logging.md#raspberry-pi-5-ethernet-capture-on-10-december-2026).
 
 ## Image variants and policy comparison
 
@@ -29,6 +29,10 @@ The [policy split](../../deploy/qnx/security/README.md#pi-5-policy-composition) 
 | Live Hailo enforced | 2263495609 | 2300490705 |
 
 All 19 Linux portable checks passed, including seven [image audit cases](../../deploy/qnx/rpi5/audit/image_audit_test.py). Four additional runs supplied conflicting expectations to the verifier on real images. It rejected a wrong compiled policy, a collection image presented as enforced, a live Hailo collector paired with the multimedia configuration and a synthetic image presented as live Hailo. None produced a flashable file or report.
+
+## Estimator packaging
+
+During the [estimator split](https://github.com/kitsnet/score-vision-demo/pull/56), five AArch64 images passed local audits. The synthetic, multimedia and Hailo probe images contained the standard estimator. Both live Hailo images contained the native client, worker, supervisor and `--hailo` launch argument. Within each group the installed estimators matched apart from ELF physical addresses. Both live images passed the subsequent logging change's audits. The immutable variant booted during the [UART recovery check](../experiments/hailo-qnx.md#worker-recovery-during-a-long-uart-read).
 
 ## Raspberry Pi 5 image audit · 16 December 2026
 

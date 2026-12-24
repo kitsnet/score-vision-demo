@@ -1,6 +1,8 @@
 # Raspberry Pi 5 autonomous image
 
-The firmware image starts the synthetic NV12 camera, dummy pose estimator, PPM viewer and Vision State Manager under Launch Manager. It uses the same generated LoLa manifests, identities, immutable security policy, Alive Supervision and bounded recovery as the [x86_64 deployment](../../../docs/deployment.md). The firmware image and the U-Boot variant are QNX image filesystems (IFS).
+The default firmware image starts the synthetic NV12 camera, dummy pose estimator, PPM viewer and Vision State Manager under Launch Manager. It uses the same generated LoLa manifests, identities, immutable security policy, Alive Supervision and bounded recovery as the [x86_64 deployment](../../../docs/deployment.md). The firmware image and the U-Boot variant are QNX image filesystems (IFS).
+
+For live IMX708 video on HDMI, choose the [MoveNet multimedia image](#managed-multimedia-image) or the [Hailo-8L live image](../../../docs/quickstart/hailo.md). The latter uses a separate PCI 3.2 package, firmware boot and a board supervisor. The PCI 3.0 instructions below apply to the standard images.
 
 ## BSP and SDK
 
@@ -264,9 +266,7 @@ The physical Screen and IMX708 probes passed before shutdown and after reboot un
 
 ### Multimedia shutdown and reboot
 
-On live Hailo images, pause the sequence below after checking Launch Manager's exit status. [Stop the Hailo supervisor](../../../docs/experiments/hailo-qnx.md#automatic-service-recovery) and verify that both children and endpoints have disappeared before running the five multimedia stop commands.
-
-After the managed acceptance run or standalone diagnostics, capture the running types and credentials. Expect `520:21003` for DRM and Screen, `521:21001` for Sensor Framework and `0:21001` for each camera I²C driver. Stop Launch Manager first, then stop the five platform services in reverse dependency order. The commands look up each PID on the current boot by its runtime type.
+After the managed acceptance run or standalone diagnostics, capture the running types and credentials. Expect `520:21003` for DRM and Screen, `521:21001` for Sensor Framework and `0:21001` for each camera I²C driver. Stop Launch Manager first. Run the blocks below in the same serial shell so the helper can look up each multimedia PID by runtime type.
 
 ```sh
 pidin -F '%a %48_ %n'
@@ -300,8 +300,15 @@ runtime=/var/score-vision
 kill -TERM "$(cat "$runtime/launch_manager.pid")" &&
     waitfor "$runtime/launch_manager.exit" 40 &&
     cat "$runtime/launch_manager.exit" &&
-    [ "$(cat "$runtime/launch_manager.exit")" = 0 ] &&
-    stop_multimedia_type rpi5_sensor_t &&
+    [ "$(cat "$runtime/launch_manager.exit")" = 0 ]
+```
+
+Continue only after a zero manager exit. **On live Hailo images**, find `/bin/hailo_supervisor` in the current `pidin -F '%a %48_ %n'` output. If running, send `kill -TERM PID` to that supervisor. Signalling a child directly can trigger [automatic recovery](../../../docs/experiments/hailo-qnx.md#automatic-service-recovery). Check that the supervisor, worker and driver have exited and that `/dev/hailo` and `/dev/name/local/vision-hailo` have disappeared.
+
+Now stop the five multimedia services in reverse dependency order.
+
+```sh
+stop_multimedia_type rpi5_sensor_t &&
     stop_multimedia_type rpi5_i2c4_run_t &&
     stop_multimedia_type rpi5_i2c6_run_t &&
     stop_multimedia_type rpi5_screen_t &&
@@ -309,4 +316,4 @@ kill -TERM "$(cat "$runtime/launch_manager.pid")" &&
     pidin -F '%a %48_ %n'
 ```
 
-Confirm that the five processes and their device endpoints disappeared. On a collection boot, save the [collector output](../../../docs/security.md#exercise-the-service-and-collect-evidence) before rebooting. Run `shutdown` from the root serial shell. Boot the same image, verify its policy mode, runtime types and service credentials, and repeat the [managed presentation and capture checks](#managed-pipeline-acceptance). [QNX shutdown](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/shutdown.html)
+Confirm that the five processes and their device endpoints disappeared. On a collection boot, save the [collector output](../../../docs/security.md#exercise-the-service-and-collect-evidence) before rebooting. Run `shutdown` from the root serial shell. Boot the same image, verify its policy mode, runtime types and service credentials, and repeat the [MoveNet](#managed-pipeline-acceptance) or [Hailo](../../../docs/quickstart/hailo.md#boot-and-verify-inference) acceptance checks for that image. [QNX shutdown](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/shutdown.html)

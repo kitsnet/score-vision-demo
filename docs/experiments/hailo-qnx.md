@@ -1,8 +1,12 @@
 # Hailo-8 family on QNX
 
-The manual `//third_party/hailo:qnx_build` target prepares the inputs for a Raspberry Pi 5 hardware experiment. The standard Pi images stay on BCM2712 PCI 3.0 and the estimator stays on MoveNet. It produces no boot image and runs no inference.
+For the current enforced deployment, start with [Run live Hailo pose estimation](../quickstart/hailo.md). This record follows the work from a PCIe probe to live IMX708 inference and automatic service recovery. Early runs used selective policy collection or manual service restarts. Each result applies to the image and supervision available at that stage.
+
+[Model compatibility](#choosing-an-8l-model) · [Physical probe](#physical-probe) · [Live collector](#live-camera-image) · [Enforced image](#immutable-live-image) · [Supervised faults](#automatic-service-recovery) · [Sustained run and UART](#sustained-inference-and-serial-console-traffic)
 
 ## Reproduce the build
+
+The manual `//third_party/hailo:qnx_build` target cross-builds the driver, runtime and example. It produces no boot image and runs no inference. All three Hailo image targets also require the [staged multimedia bundle](../qnx-sdp.md#stage-the-raspberry-pi-multimedia-bundle).
 
 Use a Linux x86_64 host with the [licensed QNX SDP 8.0.5 archive and activated compiler](../qnx-sdp.md#prerequisites-on-a-clean-linux-host). The [QNX driver](https://github.com/qnx/hailo8-qnx-pcie-driver/tree/bab8c63a8cc1da58b23b4f166825ce56812d4692) requires the experimental BCM2712 PCI 3.2 module. Download package `com.qnx.qnx800.target.pci.hw.bcm2712/3.2.0.03100T202609100457L` with QNX Software Center. Download-only is sufficient. Keep the existing SDK installation and the private CI archive unchanged.
 
@@ -29,7 +33,7 @@ The runtime output is named `libhailort.so`. Its ELF soname and the example’s 
 
 HailoRT 4.14 [requires HEF header version 0](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/src/hef/hef.cpp#L367). The first eight bytes of the [v2.19.0 YOLOv8s-pose HEF](https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v2.19.0/hailo8l/yolov8s_pose.hef) are `01 48 45 46 00 00 00 02`. The last four bytes encode version 2 in network byte order. That file fails the version check.
 
-Two older YOLOv8s-pose files passed a static inspection. Both have version 0, the declared payload length and MD5, and [architecture 3 (Hailo-8L)](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/hef.proto#L80). Their required extension IDs 0, 3, 4, 12 and 26 appear in the [runtime's supported list](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/src/hef/hef_internal.hpp). Only the Hailo diagnostic images download the v2.11.0 model.
+Two older YOLOv8s-pose files passed a static inspection. Both have version 0, the declared payload length and MD5, and [architecture 3 (Hailo-8L)](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/hef.proto#L80). Their required extension IDs 0, 3, 4, 12 and 26 appear in the [runtime's supported list](https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/src/hef/hef_internal.hpp). All three Hailo images package the pinned v2.11.0 model.
 
 | Model Zoo HEF | Compiler SDK | File SHA-256 |
 | --- | --- | --- |
@@ -46,7 +50,7 @@ bazel build --config=qnx-aarch64 --lockfile_mode=error --define=vision_viewer_hu
   //deploy/qnx/rpi5:hailo_policy_collection_image
 ```
 
-Keep the known-good image and a copy of the original boot configuration. Copy `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-hailo-policy-collection.bin` to the boot partition, verify its digest and select it with the Pi 5 `kernel=` line in [config.txt](../../deploy/qnx/rpi5/hailo-config.txt). Preserve the board's camera and HAT settings. This image uses a mutable [collection policy](../security.md#policy-development-for-hardware-and-services). The collector starts with the reviewed policy, retaining Screen and Sensor channel labels. Only the PCI server, Hailo driver and probe have [selective exceptions](../../deploy/qnx/security/collection/hailo.cfg). The Hailo processes start manually from the serial shell.
+Keep the known-good image and a copy of the original boot configuration. Copy `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-hailo-policy-collection.bin` to the boot partition, verify its digest and select it with the Pi 5 `kernel=` line in [config.txt](../../deploy/qnx/rpi5/hailo-config.txt). Preserve the board's camera and HAT settings. This image uses a mutable [collection policy](../security.md#policy-development-for-hardware-and-services). The collector starts with the reviewed policy, retaining Screen and Sensor channel labels. Only the PCI server, Hailo driver and probe have [selective exceptions](../../deploy/qnx/security/collection/hailo.cfg). On this probe image, start the Hailo processes manually from the serial shell.
 
 ```sh
 pci-tool -v
@@ -81,11 +85,11 @@ The HEF has a 640 × 640 × 3 uint8 input and nine outputs. Each grid has three 
 
 The first image reused the multimedia collector's relabeled channels while keeping multimedia services restricted. Sensor initialization could not connect to Screen and camera startup returned error 2. The revised image uses the reviewed channel labels. On the second cold boot (IFS SHA-256 `e5d9dd1e06090bc9051f983a94e03148b4822ae717ecebc7641c48d095996f3a`), the packaged probe passed twice and again after driver restart. The driver reported firmware already loaded on restart. The managed MoveNet estimator logged its first inference. IMX708 published 150 frames and Screen posted 150 in a five-second interval. Both continued across driver restart. The collector still recorded Screen trace path requests and DRM peer-memory denials during inspection. No application permissions were added.
 
-The probe mapped dynamically allocated physical RAM during inference. Avoid copying observed addresses into a permanent policy. Resolve the DMA access model before granting any managed process accelerator access. The live image below exercises pose decoding separately. Accuracy, timing and enforced operation require their own evidence.
+The probe mapped dynamically allocated physical RAM during inference. Those addresses changed across allocations. The subsequent [enforced policy](../security.md#raspberry-pi-5-hailo-trust-boundary) grants the worker access to the relevant memory pool and keeps that access out of the managed estimator.
 
 ## Live camera image
 
-Build from the repository root with the same package cache as the probe.
+This section covers the mutable live collector. For everyday use, build the [immutable live image](../quickstart/hailo.md#prepare-and-build). Both use the same staged multimedia bundle and PCI 3.2 package cache.
 
 ```bash
 bazel build --config=qnx-aarch64 --lockfile_mode=error --define=vision_viewer_hud=1 \
@@ -93,19 +97,11 @@ bazel build --config=qnx-aarch64 --lockfile_mode=error --define=vision_viewer_hu
   //deploy/qnx/rpi5:hailo_live_policy_collection_image
 ```
 
-Keep the known-good MoveNet IFS and a backup of the boot configuration. Copy `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-hailo-live-policy-collection.bin` to the boot partition and compare SHA-256 digests before selecting `kernel=ifs-rpi5-hailo-live-policy-collection.bin` in the Pi 5 section. Restore the original Pi 5 kernel line for normal operation. This image has a mutable diagnostic policy. The board script starts the driver and worker automatically. Leave the standalone probe idle while the worker owns the device.
+Keep the known-good MoveNet IFS and a backup of the boot configuration. Copy `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-hailo-live-policy-collection.bin` to the boot partition and compare SHA-256 digests before selecting `kernel=ifs-rpi5-hailo-live-policy-collection.bin` in the Pi 5 section. Restore the original Pi 5 kernel line for normal operation. This image has a mutable diagnostic policy. The board script starts the supervisor, which launches the driver and worker.
 
 Launch Manager passes `--hailo` to the estimator. The worker uses one persistent set of virtual streams for the pinned 8L HEF. It centers the RGB image in a 640 × 640 square with padding value 114. Each head uses its own quantization. Following the [Hailo YOLOv8 pose decoder](https://github.com/hailo-ai/hailo_model_zoo/blob/master/hailo_model_zoo/core/postprocessing/pose_estimation_postprocessing.py), the worker converts four 16-bin distributions to box distances and applies a sigmoid to joint visibility. This experiment accepts person scores of at least 0.35 and suppresses boxes with intersection over union above 0.5 across all three grids. It removes padding, clears joints outside the camera image and returns at most 16 people.
 
-Check `/var/score-vision/hailo.log` for the supervisor's `HAILO inference confirmed` message. Read `HAILO_STATS` from the estimator's `INFR` context in the managed log. Each report counts validated replies and sums their detections, including frames with zero people. Divide frames by elapsed milliseconds and multiply by 1,000 for FPS. The invocation time in microseconds describes the last frame. The first interval starts when the estimator constructs its client. Reports are emitted on the first successful reply at least five seconds after the previous boundary, so an outage delays the report and counts toward elapsed time.
-
-```sh
-tail -20 /var/score-vision/hailo.log
-grep -E 'READY|HAILO_|IMX708_|SCREEN_|RAW|OVERLAY' /var/score-vision/lifecycle.log | tail -30
-pidin -F "%a %48_ %n" | grep -E "hailo|vision_"
-```
-
-Require `HAILO_CONNECTED` and `HAILO_FIRST_NS`, sustained capture and presentation, and visible overlays that follow people and disappear in an empty scene. The first timing interval includes transfer to the worker. Compare estimator PIDs and camera epochs across a managed estimator restart. For shutdown, stop Launch Manager first, then [stop the supervisor](#automatic-service-recovery) and check that both services have exited. Follow the [multimedia shutdown sequence](../../deploy/qnx/rpi5/README.md#multimedia-shutdown-and-reboot) and collect policy observations.
+On current collection builds, follow the [inference and HDMI checks](../quickstart/hailo.md#boot-and-verify-inference) with the expected **mutable** policy. Keep the probe idle while the worker owns the device. Follow the [supervised shutdown sequence](../../deploy/qnx/rpi5/README.md#multimedia-shutdown-and-reboot) and collect policy observations before reboot. The early results below predate the supervisor and estimator throughput logging.
 
 ### Live diagnostic observations
 
@@ -135,15 +131,7 @@ Launch Manager's LoLa log contained an `Inotify Read() failed` error at initial 
 
 After the supervision run, Launch Manager exited with status zero. The worker and driver stopped, restarted and reached worker readiness, then stopped again before multimedia shutdown. Both Hailo endpoints disappeared. The collector showed changing physical descriptor pages within the BSP's low memory pool, two PCI controller mappings, the HAT register window and IRQ 287. The remaining errors were Screen trace paths. The [policy](../security.md#raspberry-pi-5-hailo-trust-boundary) scopes endpoint registration to the two service names and omits collector plumbing and unrelated Screen requests.
 
-Build with the same prerequisites and HUD setting as the live collector.
-
-```bash
-bazel build --config=qnx-aarch64 --lockfile_mode=error --define=vision_viewer_hud=1 \
-  --distdir="$distdir" --distdir="$HOME/.qnx/swupdate/cache/binary" \
-  //deploy/qnx/rpi5:hailo_live_image
-```
-
-Verify the SHA-256 of the copied `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-hailo-live.bin` before selecting `kernel=ifs-rpi5-hailo-live.bin` in the Pi 5 section. Keep a known-good boot option. Confirm that `/opt/score-vision/lifecycle/bin/policy_exec` reports an immutable policy, the collector is absent and the worker and driver run in their intended types. Repeat the [live checks](#live-camera-image) and service restart under enforcement. The standalone Hailo probe is absent from this image.
+The [live image walkthrough](../quickstart/hailo.md) covers the enforced build, boot configuration, logs and shutdown. The first enforcement and fault runs below used manual restarts. Current images start the [board supervisor](#automatic-service-recovery) automatically.
 
 ### Verification on the Pi 5
 
@@ -151,7 +139,7 @@ The HDMI observer confirmed live tracking and a nonzero pose rate. On the subseq
 
 Effective abilities showed the driver restricted to the three reviewed physical ranges, IRQ 287 and I/O level 0. The worker had physical access through `0x3defffff` and no interrupt or I/O ability. The estimator ran as 21002:21002 without physical mapping, interrupt or I/O abilities. These are policy and process inspections. This run did not inject unauthorized device requests.
 
-Stopping worker 376858 and then driver 389130 removed both endpoints. The estimator reported `HAILO_UNAVAILABLE` while video continued. After manual restart in the same types, driver 888842 and worker 905237 served the original estimator 303122. It reconnected about 15 seconds after the first unavailable record. Camera 303121 and viewer 303124 also survived. No Alive expiry or recovery request appeared. The worker processed 143 frames in 5.025 seconds. The known notification and device identity warnings recurred on restart. The worker and driver remain outside managed recovery.
+Stopping worker 376858 and then driver 389130 removed both endpoints. The estimator reported `HAILO_UNAVAILABLE` while video continued. After manual restart in the same types, driver 888842 and worker 905237 served the original estimator 303122. It reconnected about 15 seconds after the first unavailable record. Camera 303121 and viewer 303124 also survived. No Alive expiry or recovery request appeared. The worker processed 143 frames in 5.025 seconds. The known notification and device identity warnings recurred on restart. This run predated board supervision. The worker and driver remain outside Lifecycle Run Targets.
 
 ### Hailo service faults
 
@@ -168,7 +156,7 @@ Camera 303121, estimator 303122, viewer 307219 and State Manager 307216 retained
 
 On the original channel, the [client](../../apps/pose_estimator/hailo_client.h) requested a 750 ms send and reply timeout but remained blocked beyond that deadline. The [worker](../../apps/pose_estimator/hailo_worker.cpp) handles disconnect pulses and executes inference on its receive thread. A stopped process cannot service cancellation there. This experiment did not test a prolonged suspension through Alive expiry.
 
-For automatic recovery, distinguish an idle camera from a pending inference that has stopped progressing. Allow a clean worker restart to reuse the driver. After an abnormal failure, bound the wait for teardown, check both process exits and endpoint removal, then start the driver before the worker. Confirm recovery with a completed inference. A registered name alone survived a failed worker in this run.
+A registered name survived a failed worker in this run. The [supervisor](../architecture.md#service-recovery) therefore checks teardown and distinguishes idle progress from a completed inference reply.
 
 ### QNX reply timeout experiment
 
@@ -222,7 +210,7 @@ Neither pause expired Alive supervision. Screen continued posting about 30 frame
 
 ### Automatic service recovery
 
-The two live images start `/bin/hailo_supervisor`. The standalone probe and MoveNet images do not. The [Linux process tests](../../deploy/qnx/rpi5/hailo_supervisor_test.cpp) exercise the production supervisor with substitute child processes, short deadlines and temporary endpoint files. They cover idle operation, worker replacement, pair escalation, startup timeout, driver death, suspension, budget exhaustion, endpoint conflicts and worker replacement with a full or disconnected diagnostic pipe.
+The two [live images](../quickstart/hailo.md#choose-the-image) start `/bin/hailo_supervisor`. The standalone probe and MoveNet images do not. The [Linux process tests](../../deploy/qnx/rpi5/hailo_supervisor_test.cpp) exercise the production supervisor with substitute child processes, short deadlines and temporary endpoint files. They cover idle operation, worker replacement, pair escalation, startup timeout, driver death, suspension, budget exhaustion, endpoint conflicts and worker replacement with a full or disconnected diagnostic pipe.
 
 On the immutable Pi image, check `pidin -F "%a %48_ %n"` and wait for `HAILO inference confirmed attempt=0` in `/var/score-vision/hailo.log`. Record the managed PIDs and refresh worker and driver PIDs after every fault. Inject one fault at a time, waiting for another confirmed inference and steady frame counts before proceeding.
 

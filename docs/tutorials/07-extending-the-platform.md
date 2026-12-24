@@ -4,7 +4,7 @@ Preserve the application boundary that already works. In the counter, a board so
 
 Keep the tutorial application small. Let the platform start and recover its drivers and services. For example, a publisher can skip a reading when its device is unavailable and resume when fresh data arrives. It need not know how to restart the driver.
 
-Use typed LoLa events for application data. If a separate process needs a communication pattern LoLa cannot provide, use S-CORE `message_passing` for that exchange. The [advanced Hailo experiment](../architecture.md#advanced-hailo-integration) uses native QNX messaging between the estimator and a privileged worker. For an in-process backend, follow the [standard estimator](../../apps/pose_estimator/main.cpp). The live Hailo images select a [separate entry point](../../apps/pose_estimator/hailo_main.cpp) at packaging time. Leave that protocol and its supervisor out of the counter.
+Use typed LoLa events for application data. If a separate process needs a communication pattern LoLa cannot provide, use S-CORE `message_passing` for that exchange. The [live Hailo image](../architecture.md#advanced-hailo-integration) uses native QNX messaging between the estimator and a privileged worker. For an in-process backend, follow the [standard estimator](../../apps/pose_estimator/main.cpp). The live Hailo images select a [separate entry point](../../apps/pose_estimator/hailo_main.cpp) at packaging time. Leave that protocol and its supervisor out of the counter.
 
 ## Add a backend without moving the boundary
 
@@ -22,6 +22,12 @@ The vision provider copies and downsamples the IMX708's NV12 image before return
 3. Package the pinned runtime and any data assets under explicit paths using `pkg_files`. Configure paths through deployment settings. Keep proprietary SDK add-ons or separately licensed assets in entitled staging. Test a known fixture first on Linux, then under QNX and finally on the board with the selected backend. Verify application behavior after library load failure and restart. [TensorFlow Lite runtime and model pins](../../third_party/tflite/README.md) · [Estimator implementation](../../apps/pose_estimator/)
 
 In the vision worked example, the estimator owns TensorFlow Lite and loads the C runtime, while LoLa carries pose output independently of the library. Dummy inference helps diagnose camera and display without a model. The Pi measurements use different endpoints for capture-to-Screen submission and the age of the visible pose. The XNNPACK experiment stopped when the pinned delegate assigned zero graph nodes. An early graph-compatibility check is a useful acceptance gate before investing in performance measurements. [Replay guide](../movenet-replay.md) · [Physical presentation measurement](../../deploy/qnx/rpi5/README.md#measure-live-presentation) · [XNNPACK result](../experiments/xnnpack.md#pi-5-xnnpack-experiment)
+
+## When a device needs a separate service
+
+The Pi Hailo driver and worker need hardware permissions that the managed estimator can do without. The estimator releases the LoLa sample, sends one owned frame to the worker and checks the frame ID on return. A timed-out request skips one result. The viewer can keep displaying fresh camera frames. [Hailo trust boundary](../security.md#raspberry-pi-5-hailo-trust-boundary)
+
+For a similar extension, test an idle device, a stalled worker and an application crash separately. Record which process owns each restart and how a consumer recognizes a fresh result. On the [live Pi image](../quickstart/hailo.md#distinguish-the-two-recovery-paths), the estimator can stay healthy through a service outage. Its Alive reports alone cannot establish that the accelerator is returning results.
 
 ## Verify the extension in stages
 

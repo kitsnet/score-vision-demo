@@ -7,13 +7,15 @@ import os
 from pathlib import Path
 
 from generate_manifests import APPLICATION_IDS
+from tests.linux.staging import stage_support
 
 
 def test_three_process_restart(target):
     runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
     directory = "/opt/score-vision"
-    assert target.execute(f"mkdir {directory}").exit_code == 0, "Expected a fresh Docker target"
-    assert target.execute(f"mkdir -p {directory}/config {directory}/tests/support {directory}/logging").exit_code == 0
+    stage_support(target, runfiles, directory)
+    setup = target.execute(f"mkdir -p {directory}/config {directory}/logging")
+    assert setup.exit_code == 0, setup.output.decode(errors="replace")
     for role in APPLICATION_IDS:
         target.upload(str(runfiles / "apps" / role / role), f"{directory}/{role}")
         target.upload(
@@ -23,11 +25,6 @@ def test_three_process_restart(target):
     for file in (
         "generate_manifests.py",
         "config/mw_com_config.json",
-        "tests/__init__.py",
-        "tests/support/__init__.py",
-        "tests/support/diagnostics.py",
-        "tests/support/frames.py",
-        "tests/support/local_target.py",
         "tests/restart.py",
     ):
         target.upload(str(runfiles / file), f"{directory}/{file}")

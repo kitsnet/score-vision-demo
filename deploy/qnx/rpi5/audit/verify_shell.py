@@ -7,7 +7,7 @@ import hashlib
 import posixpath
 import re
 
-from deploy.qnx.rpi5.image_audit import run
+from deploy.qnx.rpi5.audit.image_audit import run
 
 
 def commands_in_table(readelf, symbols, table, stride):

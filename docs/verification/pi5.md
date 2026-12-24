@@ -8,7 +8,7 @@ The build audit identifies assembled images. Each physical run below identifies 
 
 On 24 December 2026, the local QNX SDP 8.0.5 build compared `74223a3` with `8ad642a` using `--config=qnx-aarch64 --lockfile_mode=error --define=vision_viewer_hud=1`. All nine [image targets](../../deploy/qnx/rpi5/BUILD.bazel) passed. The two multimedia pairs and the Hailo probe also passed with `--define=vision_estimator=dummy`. These are assembly checks. The new images were not booted on a Pi.
 
-For each default inference configuration, the before and after `dumpifs -V` inventories matched by path, mode, owner, group and link target. Excluding build timestamps, the only differences were the compiled policy files. All other file digests matched, including startup scripts, collector configurations, Launch Manager configuration, manifests and executables. The previous shell and multimedia report entries matched line for line. The [new audit](../../deploy/qnx/rpi5/verify_image.py) also records the policy and Hailo selections.
+For each default inference configuration, the before and after `dumpifs -V` inventories matched by path, mode, owner, group and link target. Excluding build timestamps, the only differences were the compiled policy files. All other file digests matched, including startup scripts, collector configurations, Launch Manager configuration, manifests and executables. The previous shell and multimedia report entries matched line for line. The [new audit](../../deploy/qnx/rpi5/audit/verify_image.py) also records the policy and Hailo selections.
 
 | Image group | Entries per image | Boot formats |
 | --- | ---: | --- |
@@ -28,7 +28,7 @@ The [policy split](../../deploy/qnx/security/README.md#pi-5-policy-composition) 
 | Live Hailo collection baseline | 4197818801 | 2994772394 |
 | Live Hailo enforced | 2263495609 | 2300490705 |
 
-All 19 Linux portable checks passed, including seven [image audit cases](../../deploy/qnx/rpi5/image_audit_test.py). Four additional runs supplied conflicting expectations to the verifier on real images. It rejected a wrong compiled policy, a collection image presented as enforced, a live Hailo collector paired with the multimedia configuration and a synthetic image presented as live Hailo. None produced a flashable file or report.
+All 19 Linux portable checks passed, including seven [image audit cases](../../deploy/qnx/rpi5/audit/image_audit_test.py). Four additional runs supplied conflicting expectations to the verifier on real images. It rejected a wrong compiled policy, a collection image presented as enforced, a live Hailo collector paired with the multimedia configuration and a synthetic image presented as live Hailo. None produced a flashable file or report.
 
 ## Raspberry Pi 5 image audit · 16 December 2026
 

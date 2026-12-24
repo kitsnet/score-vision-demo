@@ -24,7 +24,7 @@ _BOOT_SCRIPTS = [
 py_test(
     name = "shell_dependencies_test",
     size = "small",
-    srcs = ["shell_dependencies_test.py"],
+    srcs = ["audit/shell_dependencies_test.py"],
     data = _BOOT_SCRIPTS + [
         "shell-dependencies.json",
         "//deploy/qnx:common/start-datarouter",
@@ -40,21 +40,21 @@ py_test(
 py_library(
     name = "image_audit",
     srcs = [
-        "image_audit.py",
-        "verify_shell.py",
+        "audit/image_audit.py",
+        "audit/verify_shell.py",
     ],
 )
 
 py_binary(
     name = "verify_image",
-    srcs = ["verify_image.py"],
+    srcs = ["audit/verify_image.py"],
     deps = [":image_audit"],
 )
 
 py_test(
     name = "image_audit_test",
     size = "small",
-    srcs = ["image_audit_test.py"],
+    srcs = ["audit/image_audit_test.py"],
     deps = [":image_audit"],
 )
 

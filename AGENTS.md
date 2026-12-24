@@ -28,14 +28,15 @@ Read the [quick start](README.md) for the runnable demo and the [architecture](d
 
 ## Component layout
 
-- Keep each executable and its private implementation in its own `apps/<role>/` package. MoveNet and its runtime loading belong to the estimator. Matching and rendering belong to the viewer. Applications may depend on interfaces and shared libraries. Keep application-to-application dependencies out of the build graph.
-- Keep shared event contracts and service types in `interfaces/`. This package has no project dependencies.
-- Use `libs/application/` for process helpers and frame timing, `libs/transport/` for LoLa adapters, `libs/image/` for NV12 utilities, and `libs/synthetic_scene/` for generated frames and poses. Shared libraries may use interfaces and other libraries they need. Keep reusable libraries independent of application code.
-- Keep headers beside their implementation and include them by repository-root-relative path. Define focused Bazel targets with explicit dependencies and restrict visibility to intended consumers.
-- Work on a dedicated branch from `main`, keep changes scoped to one logical task, run relevant tests before opening a PR, and target PRs at `main`. Do not merge without maintainer approval or bypass failing CI checks.
+When adding, moving or reorganizing files, follow the [directory map](docs/repository-layout.md#directory-map).
+
+- Keep each executable and its private implementation in `apps/<role>/`. Applications must not depend on other applications.
+- Keep shared contracts in `interfaces/` with no project dependencies. Keep shared libraries independent of applications.
+- Keep headers beside their implementation and use repository-root-relative includes. Define focused Bazel targets with explicit dependencies and restrict visibility to intended consumers.
 
 ## Pull request validation
 
+- Work on a dedicated branch from `main`, keep changes scoped to one logical task, run relevant tests before opening a PR, and target PRs at `main`. Do not merge without maintainer approval or bypass failing CI checks.
 - Run Linux applications with unprivileged identities. In managed CI integration tests, use sudo for test orchestration and credential transitions on disposable GitHub-hosted runners. Review the entire external candidate before approving any native workflow, including Linux. When licensed CI is enabled, run QNX x86_64 validation automatically for ready same-repository PRs. For an external PR, require a maintainer dispatch from `main` with the reviewed full head SHA. [CI trust model](docs/ci-trust-model.md)
 - Test GitHub's prospective merge commit and publish `qnx/validation` on the verified PR head. Require the four Linux checks and `qnx/validation` on the current candidate before merging. Status jobs use trusted metadata and run without a source checkout. Keep status-writing permissions and QNX credentials out of the same job.
 - Build the S-CORE Logging client check and upstream DataRouter in Linux and both QNX build configurations. Keep build verification in `tests/logging/`. [Logging build checks](docs/testing.md#logging-build-verification)

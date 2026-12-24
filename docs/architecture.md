@@ -18,14 +18,9 @@ The viewer subscribes to the camera itself so that losing the estimator only cos
 
 ## Component dependencies
 
-Each executable owns its implementation in `apps/<role>/`. The Camera, Pose and Status types in `interfaces/` have no dependencies on the rest of the project. Application code uses those contracts and the shared libraries below. The [repository layout](repository-layout.md) maps these components to source files, Bazel targets, deployment inputs and tests.
+Applications share the Camera, Pose and Status contracts without depending on each other’s implementations. As long as the Pose contract stays stable, the estimator can switch inference backends without requiring changes to the viewer. See the [directory map](repository-layout.md#directory-map) for package ownership.
 
-| Library | Responsibility |
-| --- | --- |
-| [`application`](../libs/application/) | Signal handling, command-line startup and logging. Frame timing and epoch generation have their own target so other libraries can use them independently of transport. |
-| [`transport`](../libs/transport/) | Typed LoLa publisher and subscriber adapters shared by the vision applications. |
-| [`image`](../libs/image/) | NV12-to-RGB conversion shared by MoveNet and the viewer, and NV12 downscaling for physical capture. |
-| [`synthetic_scene`](../libs/synthetic_scene/) | Generated NV12 frames and corresponding deterministic poses for the demo. |
+The contracts have no project dependencies. Shared libraries can use the contracts and each other while remaining independent of application code. For example, the [synthetic scene](../libs/synthetic_scene/BUILD.bazel) depends directly on the [frame timing target](../libs/application/BUILD.bazel), so it can generate test frames without linking the LoLa transport.
 
 Headers sit beside their implementations and use repository-root-relative include paths. The Bazel packages expose shared library headers and keep app-specific headers private to their application. [S-CORE module folder structure](https://eclipse-score.github.io/score/v0.7.3/design_decisions/process/DR-003-proc.html) · [S-CORE C++ header layout](https://eclipse-score.github.io/score/v0.7.5/design_decisions/architecture/DR-003-arch.html)
 

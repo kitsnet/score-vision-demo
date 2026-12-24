@@ -25,7 +25,7 @@ A subdirectory belongs to the enclosing package until it has a Bazel build file 
 
 ## Directory map
 
-Paths are relative to the repository root. Keep role-specific code in its application. Shared libraries can use each other and the interfaces. Applications do not depend on other applications, and the interfaces have no project dependencies. See the [architecture](architecture.md#component-dependencies) for the design.
+Paths are relative to the repository root. Use this table to choose the package for a change. The [architecture](architecture.md#component-dependencies) explains the dependency boundaries.
 
 | Path | What belongs here |
 | --- | --- |
@@ -35,10 +35,10 @@ Paths are relative to the repository root. Keep role-specific code in its applic
 | [apps/pose_viewer/](../apps/pose_viewer/) | Matching, rendering, PPM files, QNX Screen output and the recovery HUD. |
 | [apps/vision_state_manager/](../apps/vision_state_manager/) | Lifecycle calls and Status publication in [main.cpp](../apps/vision_state_manager/main.cpp), bounded retry decisions in [recovery_policy.cpp](../apps/vision_state_manager/recovery_policy.cpp). |
 | [apps/rpi5_camera_probe/](../apps/rpi5_camera_probe/) and [apps/rpi5_screen_probe/](../apps/rpi5_screen_probe/) | Standalone hardware diagnostics for board bring-up. |
-| [libs/application/](../libs/application/) | Process startup, errors, logging, clocks and epochs. |
+| [libs/application/](../libs/application/) | Command-line startup, signal handling, errors and logging. [Frame timing and epoch generation](../libs/application/BUILD.bazel) have separate targets. |
 | [libs/transport/](../libs/transport/) | [Typed LoLa publisher and subscriber adapters](../libs/transport/score_transport.h), including discovery and sample delivery. |
-| [libs/image/](../libs/image/) | NV12 conversion and downscaling. |
-| [libs/synthetic_scene/](../libs/synthetic_scene/) | Deterministic images and corresponding poses. |
+| [libs/image/](../libs/image/) | NV12-to-RGB conversion for MoveNet and the viewer, plus NV12 downscaling for physical capture. |
+| [libs/synthetic_scene/](../libs/synthetic_scene/) | Generated NV12 frames and corresponding deterministic poses. |
 | [config/](../config/) and [generate_manifests.py](../generate_manifests.py) | Vision service template, shared LoLa manifest construction and standalone command line. |
 | [deploy/lifecycle/](../deploy/lifecycle/) | Managed identities, Launch Manager configuration, manifests, logging profiles and packaging for Linux and QNX. |
 | [deploy/qnx/](../deploy/qnx/) | Autonomous images. [common/](../deploy/qnx/common/) holds shared startup and runtime helpers, [x86_64/](../deploy/qnx/x86_64/) adapts QEMU boot, [rpi5/](../deploy/qnx/rpi5/) assembles board images and [security/](../deploy/qnx/security/) builds policy. |

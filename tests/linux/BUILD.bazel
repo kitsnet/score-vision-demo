@@ -1,7 +1,13 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
+load("@rules_python//python:defs.bzl", "py_library")
 load("@score_itf//:defs.bzl", "py_itf_test")
+
+py_library(
+    name = "staging",
+    srcs = ["staging.py"],
+)
 
 py_itf_test(
     name = "restart",
@@ -25,6 +31,7 @@ py_itf_test(
     ],
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
+        ":staging",
         "//:manifests",
         "//tests:restart_scenario",
     ],
@@ -46,5 +53,8 @@ py_itf_test(
         "no-sandbox",
     ],
     target_compatible_with = ["@platforms//os:linux"],
-    deps = ["//tests:lifecycle_scenario"],
+    deps = [
+        ":staging",
+        "//tests:lifecycle_scenario",
+    ],
 )

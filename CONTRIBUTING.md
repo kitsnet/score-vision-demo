@@ -1,5 +1,7 @@
 # Contributing
 
+Use the [repository layout](docs/repository-layout.md) to find the package that owns a change, its configuration inputs and the [relevant tests](docs/repository-layout.md#find-the-right-test).
+
 1. Start from the latest `main` and make one logical change on a dedicated branch.
 2. Keep the change scoped to that task and preserve unrelated work.
 3. Run the relevant Bazel tests and formatting checks locally. Record the commands and actual results in the pull request.

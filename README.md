@@ -27,6 +27,7 @@ In one moving-scene sample the viewer submitted about 30 frames per second to QN
 | [Raspberry Pi 5 quick start](docs/quickstart/raspberry-pi-5.md) | Boot a synthetic image, add the camera and HDMI display, and follow application diagnostics over Ethernet. |
 | [Hosted QNX CI guide](docs/quickstart/qnx-ci.md) | Follow the demo's validation of the proposed merge on a hardware-accelerated QNX guest. |
 | [Independent integration course](docs/tutorials/README.md) | Start with an empty directory and a two-process counter. Add managed startup, QNX deployment, automated validation, and a board-specific extension over seven chapters. |
+| [Repository layout](docs/repository-layout.md) | Trace a frame through the source, identify which files to edit and find the tests for a change. |
 
 ## How the platform fits together
 

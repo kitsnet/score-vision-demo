@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from deploy.qnx.rpi5.tryboot import console, install, run
+from deploy.qnx.rpi5.tryboot import console, install, movenet, run
 
 CARD = "1234abcd"
 BOOT = """TRYBOOT_A_B_MODE
@@ -100,6 +100,134 @@ class InstallerTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 install.install(CARD, "id", path, "0" * 64)
         mount.assert_not_called()
+
+
+STARTUP = """IMX708_STARTED 2 1536 864 30.000000
+IMX708_LAYOUT y_stride uv_stride uv_offset 1536 1536 1327104
+MOVENET_LOAD_NS 74 192 1 800
+MOVENET_FIRST_NS 789 1 2 3
+"""
+DISPLAY = "SCREEN_READY display_w display_h buffer_w buffer_h 1920 1080 768 432\n"
+
+
+def live_sample(n, screen=False):
+    sample = (
+        f"CAM DIAG log debug verbose 4 FRAME 123 {n} 0\n"
+        f"POSE INFR log debug verbose 11 MOVENET_FRAME_NS 789 123 {n} 0 {n}00 {n}01 1 2 3 {n}08\n"
+        f"VIEW DIAG log debug verbose 4 RAW 123 {n} 0\n"
+    )
+    if screen:
+        sample += f"VIEW DIAG log debug verbose 7 SCREEN_POST_NS 123 {n} 0 {n}00 {n}09 0\n"
+    return sample
+
+
+class MoveNetTest(unittest.TestCase):
+    def test_require_physical_connector_independent_of_screen(self):
+        board = run.Board(Mock())
+        board.ssh = Mock(return_value=Mock(returncode=0, stdout=b"disconnected\nconnected\n"))
+        board.require_hdmi()
+        for status in (b"disconnected\ndisconnected\n", b"unknown\n", b""):
+            board.ssh.return_value.stdout = status
+            with self.assertRaisesRegex(ValueError, "HDMI"):
+                board.require_hdmi()
+
+    @patch.object(run.subprocess, "run")
+    def test_build_profiles(self, invoke):
+        for profile in ("movenet", "movenet-headless"):
+            self.assertEqual(run.build(None, profile).name, "ifs-rpi5-multimedia.bin")
+            self.assertEqual(invoke.call_args.args[0][-1], "//deploy/qnx/rpi5:multimedia_image")
+        self.assertEqual(run.build(None, "synthetic").name, "ifs-rpi5.bin")
+        self.assertEqual(invoke.call_args.args[0][-1], "//deploy/qnx/rpi5:image")
+
+    def test_headless_allows_empty_scene_but_display_requires_posts(self):
+        samples = [live_sample(1), live_sample(2)]
+        self.assertIn("MoveNet 1 to 2", movenet.check(STARTUP, samples, True))
+        for report in (STARTUP, STARTUP + DISPLAY):
+            with self.assertRaisesRegex(ValueError, "Screen"):
+                movenet.check(report, samples, False)
+        posts = [live_sample(n, True).replace(f"RAW 123 {n} 0", f"OVERLAY 123 {n} 789") for n in (1, 2)]
+        self.assertIn("1920x1080", movenet.check(STARTUP + DISPLAY, posts, False))
+        self.assertIn("HDMI unverified", movenet.check(STARTUP + DISPLAY, posts, True))
+        posts[1] = posts[1].replace("POST_NS 123 2", "POST_NS 123 1")
+        with self.assertRaisesRegex(ValueError, "stalled"):
+            movenet.check(STARTUP + DISPLAY, posts, False)
+
+    def test_rejects_stalls_wrong_epochs_and_unpublished_frames(self):
+        for old, new in [
+            ("FRAME 123 2", "FRAME 123 1"),
+            ("789 123 2", "789 123 1"),
+            ("RAW 123 2", "RAW 123 1"),
+            ("RAW 123 2 0", "OVERLAY 123 2 888"),
+            ("123", "124"),
+            ("789", "790"),
+            ("208", "0"),
+            ("201", "209"),
+        ]:
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                movenet.check(STARTUP, [live_sample(1), live_sample(2).replace(old, new)], True)
+        for tag in ("IMX708_STARTED", "IMX708_LAYOUT", "192 1", "MOVENET_FIRST_NS"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                movenet.check(STARTUP.replace(tag, "bad"), [live_sample(1), live_sample(2)], True)
+
+    def test_service_order_and_endpoints(self):
+        uart = Mock()
+        rows = {
+            "22": "rpi5_pci_t sbin/pci-server",
+            "14": "rpi5_drm_t sbin/drm-rpi5",
+            "13": "rpi5_screen_t sbin/screen",
+            "12": "rpi5_i2c6_run_t sbin/i2c-dwc-rpi5",
+            "11": "rpi5_i2c4_run_t sbin/i2c-dwc-rpi5",
+            "10": "rpi5_sensor_t usr/bin/sensor",
+        }
+
+        def shell(cmd, *_):
+            if cmd.startswith("pidin"):
+                return "".join(f"  {pid} {row}\n" for pid, row in rows.items())
+            if cmd.startswith("kill"):
+                del rows[cmd.split()[2]]
+            return ""
+
+        uart.shell.side_effect = shell
+        movenet.stop(uart)
+        commands = [call.args[0] for call in uart.shell.call_args_list]
+        self.assertEqual([cmd.split()[2] for cmd in commands if cmd.startswith("kill")], ["10", "11", "12", "13", "14"])
+        for path in ("sensor", "i2c4", "i2c6", "screen/command", "dri/card0", "dri/card1"):
+            self.assertIn(f"test ! -e /dev/{path}", commands[-1])
+
+    def test_ambiguous_or_unexpected_service_never_signalled(self):
+        for output in (
+            "",
+            "1 rpi5_sensor_t /other",
+            "1 rpi5_sensor_t /usr/bin/sensor\n2 rpi5_sensor_t /usr/bin/sensor",
+        ):
+            uart = Mock()
+            uart.shell.return_value = output
+            with self.assertRaises(RuntimeError):
+                movenet.stop(uart)
+            self.assertEqual(uart.shell.call_count, 1)
+
+    @patch.object(console.time, "sleep")
+    def test_trial_stops_manager_then_services_before_reboot(self, _sleep):
+        for failed in (False, True):
+            uart = Mock()
+            uart.wait.side_effect = [BOOT, "Trying partition: 1\nBooting Linux"]
+            uart.shell.side_effect = ["", live_sample(1), live_sample(2), STARTUP, HEALTH, ""]
+
+            def stop(board):
+                self.assertIn("launch_manager.exit", board.shell.call_args.args[0])
+                self.assertEqual(board.wait.call_count, 1)
+                if failed:
+                    raise RuntimeError("service still running")
+
+            with patch.object(movenet, "stop", side_effect=stop) as shutdown:
+                if failed:
+                    with self.assertRaisesRegex(RuntimeError, "service still running"):
+                        console.trial(uart, 12345, "movenet-headless")
+                    self.assertEqual(uart.wait.call_count, 1)
+                else:
+                    self.assertIn("MoveNet", console.trial(uart, 12345, "movenet-headless"))
+                    uart.wait.assert_called_with("Booting Linux", 90, "shutdown -S reboot")
+                shutdown.assert_called_once_with(uart)
 
 
 class ConsoleTest(unittest.TestCase):

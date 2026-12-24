@@ -1,7 +1,7 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Pi OS half of a synthetic trial. Sent over pinned SSH, never installed as a service."""
+"""Pi OS half of a one-shot trial. Sent over pinned SSH, never installed as a service."""
 
 import fcntl
 import hashlib
@@ -20,7 +20,7 @@ DEVICE = "/dev/mmcblk0"
 SLOT = DEVICE + "p3"
 SELECTOR = "[all]\ntryboot_a_b=1\nboot_partition=1\n[tryboot]\nboot_partition=3\n"
 IMAGE = "ifs-rpi5.bin"
-# Firmware 676efed1194de38975889a34276091da1f5aadd3 plus the synthetic config.txt.
+# Firmware 676efed1194de38975889a34276091da1f5aadd3 plus the shared config.txt.
 FIXED = {
     "COPYING.linux": "af8067302947c01fd9eee72befa54c7e3ef8a48fecde7fd71277f2290b2bf0f7",
     "bcm2712-d-rpi-5-b.dtb": "6fe63c8010b5fd1e17cb2459a380e89bfb129b0e3a8cd1dc82bb4c962d5d5481",

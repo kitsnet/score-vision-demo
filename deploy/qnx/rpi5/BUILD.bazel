@@ -25,8 +25,10 @@ py_test(
     name = "tryboot_test",
     size = "small",
     srcs = [
+        "summarize_movenet.py",
         "tryboot/console.py",
         "tryboot/install.py",
+        "tryboot/movenet.py",
         "tryboot/run.py",
         "tryboot/tryboot_test.py",
     ],

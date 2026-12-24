@@ -10,6 +10,8 @@ import select
 import subprocess
 import time
 
+from deploy.qnx.rpi5.tryboot import movenet
+
 # Keep one handle open from the Linux challenge through both reboots. One line
 # in, one base64 response out so console control characters stay in the log.
 BRIDGE = r"""
@@ -87,13 +89,17 @@ class Console:
         return reply
 
 
-def check_health(text):
+def check_lifecycle(text):
     if re.findall(r"RUN_TARGET (\w+) (\w+)", text) != [("FullVision", "initial")]:
         raise ValueError("expected stable FullVision")
     for role in ("camera_provider", "pose_estimator", "pose_viewer", "vision_state_manager"):
         states = re.findall(rf"Alive Supervision \( {role} \) switched to (\w+)", text)
         if states != ["OK"]:
             raise ValueError(f"{role} supervision: {states}")
+
+
+def check_health(text):
+    check_lifecycle(text)
     frames = re.findall(r"VIEW DIAG .*? OVERLAY (\d+) (\d+) (\d+)", text)
     if len(frames) < 2:
         raise ValueError("insufficient overlay records")
@@ -105,7 +111,7 @@ def check_health(text):
     return f"FullVision, four Alive checks OK, overlays {frames[0][1]} to {sequence}"
 
 
-def trial(console, image_size):
+def trial(console, image_size, profile="synthetic"):
     boot = console.wait("VISION_BOOT starting serial shell", 90)
     manager = re.search(r"VISION_BOOT launch_manager pid=([1-9]\d*)\b", boot)
     if not manager:
@@ -121,17 +127,26 @@ def trial(console, image_size):
         ):
             raise ValueError("missing trial partition, image size or enforced policy evidence")
         time.sleep(6)  # Allow the managed processes to enter Alive supervision.
-        report = console.shell("cd /var/score-vision && test -s render/latest.ppm")
-        for sample in range(2):
-            if sample:
-                # Exercise sustained progress while optional board services start.
-                time.sleep(15)
-            reply = console.shell("grep ' OVERLAY ' lifecycle.log | tail -n 1")
-            if "VIEW DIAG" not in reply:
-                raise ValueError("missing overlay sample")
-            report += reply
+        if profile != "synthetic":
+            report, samples = movenet.observe(console)
+        else:
+            report = console.shell("cd /var/score-vision && test -s render/latest.ppm")
+            for sample in range(2):
+                if sample:
+                    # Exercise sustained progress while optional board services start.
+                    time.sleep(15)
+                reply = console.shell("grep ' OVERLAY ' lifecycle.log | tail -n 1")
+                if "VIEW DIAG" not in reply:
+                    raise ValueError("missing overlay sample")
+                report += reply
         report += console.shell("grep -E 'RUN_TARGET|Alive Supervision' lifecycle.log | tail -n 16")
-        result = check_health(report)
+        if profile == "synthetic":
+            result = check_health(report)
+        else:
+            check_lifecycle(report)
+            result = "FullVision, four Alive checks OK, " + movenet.check(
+                report, samples, profile == "movenet-headless"
+            )
         network = re.search(r"VISION_BOOT optional-network (ethernet-config OK|FAILED [^\n]+)", boot + report)
         note = network.group(1) if network else "still pending at shutdown"
         result += f"\nOptional QNX network: {note}"
@@ -144,6 +159,8 @@ def trial(console, image_size):
             'waitfor /var/score-vision/launch_manager.exit 40 && test "$(cat launch_manager.exit)" = 0',
             48,
         )
+        if profile != "synthetic":
+            movenet.stop(console)
         back = console.wait("Booting Linux", 90, "shutdown -S reboot")
         if "Trying partition: 1\n" not in back:
             raise ValueError("missing Linux partition selection on return")

@@ -63,7 +63,7 @@ done
 cp deploy/qnx/rpi5/config.txt bazel-bin/deploy/qnx/rpi5/ifs-rpi5.bin "$boot_dir/"
 ```
 
-On a prepared multiboot card, [run one synthetic QNX trial from WSL](tryboot/README.md). The command uses Pi OS for SFTP and returns there after checking FullVision over the debug UART.
+On a prepared multiboot card, [run a synthetic or live MoveNet trial from WSL](tryboot/README.md). The command uses Pi OS for SFTP and returns there after checking FullVision over the debug UART.
 
 ## First boot and development network
 

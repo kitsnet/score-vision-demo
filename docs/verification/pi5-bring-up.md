@@ -26,7 +26,7 @@ boot_partition=3
 2. QNX enabled immutable policy `3487152093` before Launch Manager started. FullVision activated in 27 ms and all four Alive monitors reported OK. With synthetic NV12 frames, dummy inference and genuine S-CORE LoLa shared memory, the viewer produced a PPM and logged overlays advancing from sequence 1180 to 1429 in one camera epoch.
 3. After SIGTERM to Launch Manager, the Off transition completed and the manager exited with status 0. The QNX serial command `shutdown -S reboot` returned to partition 1. Linux reported `partition=1` and `tryboot=0` under `/proc/device-tree/chosen/bootloader/`. The selector and EEPROM version were unchanged.
 
-This run verifies one-shot selection and orderly return. A hung candidate still needs a reset. Automatic recovery from a hang, permanent promotion and multimedia operation through this selector remain untested.
+This run verifies one-shot selection and orderly return. A hung candidate still needs a reset. Automatic recovery from a hang and permanent promotion remain untested.
 
 ### Upload to Raspberry Pi OS over SFTP
 
@@ -38,7 +38,7 @@ The transfer-only test left the QNX partition and its SSH policy unchanged.
 
 ### Automated deployment and return
 
-On 24 December 2026 the [WSL deployment command](../../deploy/qnx/rpi5/tryboot/README.md) completed two round trips on the same board. The command at `8053273` includes the longer observation window used in the second run. The enforced synthetic target was built with QNX SDP 8.0.5 and diagnostic logging. Its 39,549,980-byte IFS had SHA-256 `a3c474c2a45043f3c049110d698739373e76354cfac246b9e1a576e59c03303c`, distinct from the original manual trial even though the file sizes matched.
+On 24 December 2026 the [WSL deployment command](../../deploy/qnx/rpi5/tryboot/README.md) completed two round trips on the same board. The second run used a longer observation window. The enforced synthetic target was built with QNX SDP 8.0.5 and diagnostic logging. Its 39,549,980-byte IFS had SHA-256 `a3c474c2a45043f3c049110d698739373e76354cfac246b9e1a576e59c03303c`, distinct from the original manual trial even though the file sizes matched.
 
 The Pi rejected a wrong card ID and an incorrect upload digest before writing the slot. For each accepted deployment the workstation matched SSH and the UART, uploaded the IFS by SFTP and checked the installer’s read-only verification result before observing firmware select partition 3. QNX enabled immutable policy `3487152093`. Both runs reached FullVision with all four Alive monitors OK, a nonempty PPM and advancing overlays over genuine S-CORE LoLa shared memory.
 
@@ -48,6 +48,25 @@ The Pi rejected a wrong card ID and an incorrect upload digest before writing th
 | Repeat with 15 seconds between samples | 186 to 645 | IPv4 and interface configuration completed before shutdown. |
 
 Launch Manager exited with status zero on both runs. Each ordinary reboot returned to partition 1. Pinned SSH confirmed a fresh Linux boot ID, the unchanged selector and `tryboot=0`. After the second return an independent read-only mount verified the new IFS, fixed assets and manifest on partition 3. The tests did not promote the image or change the QNX SSH policy.
+
+A third synthetic deployment on 24 December used another 39,549,980-byte build with SHA-256 `05c8902787bbe4c0720e8c69fd1b091266a462fc0ff2f36e3cda57534f34410d`. All four Alive checks passed, overlays advanced from 186 to 634, Ethernet configuration completed and the normal reboot returned to Pi OS. The first multimedia test started from that same Linux boot.
+
+### Headless MoveNet deployment and return
+
+On 24 December 2026 two `--profile movenet-headless` trials used the same audited `//deploy/qnx/rpi5:multimedia_image` with QNX SDP 8.0.5 and diagnostic logging. The 86,026,104-byte IFS had SHA-256 `2c168d02849e4942b45042d9bb19408b787219bf8a7213ce887ba9a34beca87a`. Both runs verified the remounted partition 3, loaded that IFS size and activated immutable policy `3487152093`.
+
+Both reached FullVision with all four Alive monitors OK over the observation interval. Camera, estimator and viewer communicated through genuine S-CORE LoLa shared memory. The IMX708 opened unit 2 at 1536 × 864 NV12 and 30 FPS. Both strides were 1536 bytes and the UV offset was 1,327,104 bytes. The four camera statistics windows on each boot reported zero driver drops, cadence gaps and publication drops. MoveNet used a 192-pixel long edge and one thread.
+
+| UTC start | Camera | Published MoveNet result | Viewer | Screen post |
+| --- | --- | --- | --- | --- |
+| 21:28:08 | 128 → 593 | 124 → 591 | 128 → 594 | 128 → 595 |
+| 21:30:45 | 133 → 600 | 129 → 598 | 134 → 601 | 134 → 602 |
+
+Each column shows the source frame sequence at two reads about 15 seconds apart. The reads were sequential, so the latest sequence can differ by stream. The camera and estimator epochs stayed stable within each run. All four sampled results reported zero people and the viewer logged raw video. These trials did not verify person detection or visible overlays.
+
+Pi OS reported both HDMI ports disconnected. QNX Screen still reported a 1024 × 600 surface with 768 × 432 buffers and successful posts. The separate `--profile movenet --check` rejected this setup before upload. Visible HDMI output through this boot path remains unverified.
+
+Both runs completed optional Ethernet configuration. Launch Manager exited with status zero. Sensor, I²C4, I²C6, Screen and DRM exited in order and the device endpoints disappeared. Firmware selected partition 1 on each normal reboot. Pinned SSH confirmed a fresh Linux boot ID, the unchanged selector and `tryboot=0` each time.
 
 ## Raspberry Pi 5 Screen and IMX708 prerequisites
 

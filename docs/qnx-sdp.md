@@ -70,7 +70,7 @@ python3 .github/ci/qnx_sdk.py stage MODULE.bazel.lock --architecture x86_64 --di
 
 Continue with the [local QNX build and boot](quickstart/virtual-qnx.md#build-and-boot-on-serial).
 
-The pinned BCM2712 PCI archive retains its authenticated QNX Download Center fallback. Run stage with `--architecture aarch64` to stage the SDK and PCI archive together. The old 8.0.4 archive and cache snapshots stay available during this rollout.
+For standard Pi 5 images, run stage with `--architecture aarch64` to stage the SDK and the BCM2712 PCI 3.0 package together. That package retains its authenticated QNX Download Center fallback. The [Hailo builds](quickstart/hailo.md#prepare-and-build) use a separate experimental PCI 3.2 package from the Software Center cache and the same [multimedia bundle](#stage-the-raspberry-pi-multimedia-bundle).
 
 ## Trusted GHCR seed
 

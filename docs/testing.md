@@ -10,11 +10,12 @@ Run commands from the repository root.
 | Linux LoLa and Lifecycle integration | Hosted Linux | Mandatory for ordinary PRs |
 | Autonomous QNX image and runtime integration | Hosted x86_64 KVM | Mandatory for ordinary PRs |
 | AArch64 deployment cross-build | Hosted Linux | On demand |
-| Raspberry Pi 5 IFS assembly | Hosted Linux | On demand with the licensed PCI package |
+| Synthetic Raspberry Pi 5 IFS assembly | Hosted Linux | On demand with the licensed PCI 3.0 package |
+| MoveNet and Hailo IFS assembly | Local Linux | On demand with the multimedia bundle and matching PCI package |
 | Raspberry Pi 5 runtime verification | Local physical hardware | Required for relevant release milestones |
 | Automated physical hardware testing | Dedicated hardware runner | Deferred pending [board access and lifecycle controls](#extending-the-test-harness-to-a-physical-target) |
 
-The x86_64 QEMU deployment remains the automated runtime reference for the common S-CORE integration. The [physical Pi 5 deployment](verification/pi5.md#managed-raspberry-pi-5-multimedia-pipeline) has demonstrated IMX708 capture, LoLa transport, MoveNet inference and live HDMI output through QNX Screen. Keep board verification local until a dedicated runner can identify the booted image, collect diagnostics, inject authorized faults and restore the board to a known state.
+The x86_64 QEMU deployment remains the automated runtime reference for the common S-CORE integration. The [physical Pi 5 deployment](verification/pi5.md#managed-raspberry-pi-5-multimedia-pipeline) has demonstrated IMX708 capture, LoLa transport and live HDMI output through QNX Screen with MoveNet and [Hailo](status.md#hailo-on-raspberry-pi-5). Keep board verification local until a dedicated runner can identify the booted image, collect diagnostics, inject authorized faults and restore the board to a known state.
 
 ## Middleware-independent unit tests
 
@@ -29,6 +30,8 @@ The [clock death test](../libs/application/frame_time_test.cpp) supplies an inva
 The viewer's matcher test covers video frame validation, frame matching, freshness and epoch changes with synthetic frames and poses. It runs without middleware, Launch Manager, QEMU or model files.
 
 The live presentation test advances the camera independently of irregular pose arrivals. It checks reuse of an older skeleton, zero-person results, expiry by source capture time, incompatible or out-of-order results, camera loss, and camera and estimator restarts.
+
+The [YOLO tests](../apps/pose_estimator/yolo_pose_test.cpp) check NV12 conversion, padding, quantized joints, suppression across grids and the person limit. [Hailo statistics tests](../apps/pose_estimator/hailo_stats_test.cpp) count empty results and include outages in elapsed time. The [supervisor tests](../deploy/qnx/rpi5/hailo_supervisor_test.cpp) run substitute child processes on Linux to check restart decisions, teardown and behavior with blocked or disconnected log readers. These checks require no accelerator.
 
 The [parser test](../tests/parser_test.py) checks complete console lines, DIAG filtering, frame identities and DLT datagrams without starting any processes or opening sockets.
 
@@ -131,15 +134,17 @@ For optional local software emulation, select `--config=itf-qnx-x86_64-tcg`. The
 
 `//tests/qnx:deployment` runs autonomous crash recovery and authorization. `//tests/qnx:supervision` injects the five independent Alive faults. Each target boots a fresh guest from the same immutable-policy image. Supervision tests require Launch Manager's activation and expiry records for the configured roles, its termination record for the injected PID, and zero exit on shutdown. The estimator cases cover SIGSTOP and a stall before inference scoped to the estimator PID and epoch. The QNX observer checks the surviving LoLa subscriptions, frame epochs, replacement credentials and security types. Host monotonic timings measure observation delays, including SSH, file reads and polling. [Fault model and configuration](health-supervision.md)
 
-The Linux managed CI check also runs the bounded stall scenario. From a built Linux bundle, run:
+The Linux managed CI check also runs the bounded stall scenario. To repeat it from a built Linux bundle, run the following command.
 
 ```sh
 sudo python3 -m tests.lifecycle --bundle bazel-bin/deploy/lifecycle/vision_lifecycle.tar --supervision
 ```
 
+Run the two autonomous QNX scenarios in separate guests with the [staged SDK](qnx-sdp.md#stage-and-publish).
 
 ```sh
 bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --local_test_jobs=1 \
+  --distdir="$distdir" --nocache_test_results \
   //tests/qnx:deployment //tests/qnx:supervision
 ```
 
@@ -187,15 +192,17 @@ The Linux Lifecycle integration uses `remote-diagnostic` to verify decoded verbo
 
 ## QNX AArch64 build on demand
 
-The manual **QNX AArch64 Build** workflow builds the deployment payload using the pinned SDK on hosted Linux. It covers the managed vision binaries, Launch Manager, Vision State Manager, both compiled Lifecycle configurations, the security policy, its activation helper, and the two Logging verification executables. It also builds the Raspberry Pi 5 firmware and U-Boot IFS targets when the licensed BCM2712 PCI archive can be staged. The job reports an explicit skip if the package is unavailable and hashes both images when assembly succeeds. [Raspberry Pi 5 image build](../deploy/qnx/rpi5/README.md#bsp-and-sdk)
+The manual **QNX AArch64 Build** workflow builds the deployment payload using the pinned SDK on hosted Linux. It covers the managed vision binaries, Launch Manager, Vision State Manager, both compiled Lifecycle configurations, the security policy, its activation helper, the two Logging verification executables and the TensorFlow Lite C runtime. It also builds the synthetic Raspberry Pi 5 firmware and U-Boot IFS targets when the licensed BCM2712 PCI archive can be staged. The job reports an explicit skip if the package is unavailable and hashes both images when assembly succeeds. [Raspberry Pi 5 image build](../deploy/qnx/rpi5/README.md#bsp-and-sdk)
 
 ```sh
 bazel build --lockfile_mode=error --config=qnx-aarch64 --config=logging --define=vision_logging=remote-diagnostic \
   //deploy/lifecycle:qnx_binaries //deploy/lifecycle:qnx_config \
   //deploy/lifecycle:qnx_autonomous_config //deploy/lifecycle:qnx_logging_config \
   //deploy/qnx/security:policy //deploy/qnx/security:policy_exec \
-  //tests/logging
+  --distdir="$distdir" //tests/logging @tflite_cpu//:libtensorflowlite_c.so
 ```
+
+The [hosted command](../.github/ci/build.sh) does not assemble the live camera images. Use the [MoveNet build](quickstart/raspberry-pi-5.md#stage-and-build) or [Hailo build](quickstart/hailo.md#prepare-and-build) with local licensed inputs.
 
 Use the Actions result and its recorded checkout SHA when reporting hosted verification. For a PR that adds targets to this workflow, the trusted workflow on main covers its existing target list. Run the updated full command locally before merge and dispatch the workflow again from main after merge. [Dispatch instructions](../CONTRIBUTING.md#optional-qnx-aarch64-build) · [Policy diagnostics and maintenance](../deploy/qnx/security/README.md)
 
@@ -203,7 +210,7 @@ Use the Actions result and its recorded checkout SHA when reporting hosted verif
 
 The Linux workflow exposes **Matcher and formatting**, **Build all applications**, **Standalone LoLa restart**, and **Lifecycle managed recovery**. One runner builds the four applications and both Logging verification executables, then runs the standalone SIGKILL and managed Lifecycle scenarios using the same Bazel output base. ITF runs standalone restart as UID and GID 22000 with no supplementary groups. Each managed case starts its own container with a privileged Launch Manager and checks application credentials. The standalone check reports its own result. The managed check requires all three cases and their logs, including crash recovery with decoded multicast DLTv1, bounded initialization failure and Alive Supervision. Both Bazel test invocations disable result caching.
 
-Matcher and manifest unit tests and the C++, Python and Starlark format tests run in one Bazel invocation on a separate runner. The Linux jobs validate GitHub's prospective merge commit on internal and fork PRs using a read-only contents token. Drafts run the CI policy tests, which also run for proven documentation-only changes. Full validation remains available through manual dispatch. [PR events and dispatch](../CONTRIBUTING.md#pre-merge-ci)
+The [portable suite](#middleware-independent-unit-tests) and formatting checks run in one Bazel invocation on a separate runner. The Linux jobs validate GitHub's prospective merge commit on internal and fork PRs using a read-only contents token. Drafts run the CI policy tests, which also run for proven documentation-only changes. Full validation remains available through manual dispatch. [PR events and dispatch](../CONTRIBUTING.md#pre-merge-ci)
 
 ## GitHub Actions QNX CI
 
@@ -219,10 +226,11 @@ CI stages the verified locked SDK archive from private GHCR in a temporary Bazel
 
 The QNX workflow sets the ephemeral runner's KVM device permissions through udev. Before QNX SDK authentication and compilation, `//tests/qnx:kvm_preflight` verifies that QEMU initializes KVM inside Bazel's Linux sandbox and the nested user and network namespaces. The integration launches check again. The five mandatory x86_64 tests run serially with `--nocache_test_results`. Each guest has two vCPUs, 1 GiB of RAM and its own loopback namespace. After the tests, the job logs the size in bytes and SHA-256 of the existing autonomous IFS in the test invocation’s output directory. Licensed SDK and image files stay on the runner. AArch64 compilation runs through its separate manual workflow. Historical TCG shutdown aborts remain tracked. [TCG shutdown observations](verification/qnx-x86_64.md#autonomous-qnx-8-x86_64-deployment--1-december-2026)
 
-To reproduce the hosted x86_64 test workload with existing build outputs, run the five tests and Logging build check in one invocation with uncached tests. Repeat the command to sample independent boots. Bazel reports durations per target. Measure the warm invocation wall time separately, or collect a local `--profile=/tmp/qnx-test.profile.gz` to distinguish build actions and test execution.
+To reproduce the hosted x86_64 workload, set `distdir` to the [staged SDK directory](qnx-sdp.md#stage-and-publish). Run the five tests and Logging build check with remote diagnostics and uncached tests. Repeat the command to sample independent boots. Bazel reports durations per target. Measure the warm invocation wall time separately, or collect a local `--profile=/tmp/qnx-test.profile.gz` to distinguish build actions and test execution.
 
 ```sh
 bazel test --lockfile_mode=error --config=itf-qnx-x86_64 --config=logging \
+  --define=vision_logging=remote-diagnostic --distdir="$distdir" \
   --local_test_jobs=1 --nocache_test_results \
   //tests/qnx:restart //tests/qnx:lifecycle //tests/qnx:lifecycle_init_failure \
   //tests/qnx:deployment //tests/qnx:supervision //tests/logging
@@ -237,6 +245,8 @@ Make an SDP change as a dedicated dependency/toolchain pull request. Consult the
 ## Raspberry Pi 5 release verification
 
 Boot the exact release image on a physical Raspberry Pi 5. Use the [board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification) for the synthetic baseline, including a boot with Ethernet unplugged and separate crash and supervision scenarios over LoLa. Image assembly checks compilation, linking, configuration generation and filesystem construction. Record runtime results for the board separately from the x86_64 QEMU regression.
+
+For live images, check capture, visible tracking, an empty scene and continued video through managed estimator recovery. Use the [MoveNet acceptance procedure](../deploy/qnx/rpi5/README.md#managed-pipeline-acceptance) or [Hailo checks](quickstart/hailo.md#boot-and-verify-inference) for the selected image. On Hailo, exercise [worker and driver recovery](experiments/hailo-qnx.md#automatic-service-recovery) separately under immutable policy. The [QNX channel experiment](experiments/hailo-qnx.md#qnx-reply-timeout-experiment) isolates timeout semantics without hardware.
 
 Record the exact repository commit, SDK and BSP versions, image SHA-256, hardware configuration, executed scenarios, observed results and known limitations. Ordinary PRs use the hosted requirements in the [verification matrix](#verification-strategy).
 

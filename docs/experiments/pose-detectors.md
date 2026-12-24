@@ -2,7 +2,7 @@
 
 [Verification status](../status.md)
 
-These standalone probes predate the directory refactor. The [MoveNet replay](../verification/inference.md#movenet-multipose-replay) records end-to-end results with LoLa. Only MoveNet was integrated into the demonstration.
+These early probes compared CPU inference on x86_64. The demo now has two real inference paths over LoLa. See [MoveNet replay](../verification/inference.md#movenet-multipose-replay) and [live YOLOv8s-pose on Hailo](../quickstart/hailo.md). The CPU timings below do not describe the Pi accelerator.
 
 ## Alternative pose detectors
 
@@ -17,9 +17,9 @@ The x86_64 CPU comparison used two inference threads, five warm-up calls and 40 
 
 Linux used LiteRT 2.1.4 with XNNPACK for MoveNet and ONNX Runtime 1.23.2 for the alternatives. Both YOLO models returned two detections on all six two-person samples. On the fixed timing frame, RTMO-t returned four detections for two people on both platforms. All four models returned 17 keypoints per detection. [RTMO-t ONNX export](https://download.openmmlab.com/mmpose/v1/projects/rtmo/onnx_sdk/rtmo-t_8xb32-600e_body7-416x416-f48f75cb_20231219.zip) · [Ultralytics model assets](https://github.com/ultralytics/assets/releases/tag/v8.4.0)
 
-The QNX numbers use the guest monotonic clock. The standalone ONNX C API probe ran all three alternatives with two threads and 40 measured calls after five warm-ups. It staged ONNX Runtime 1.24.4 from the QNX 8.0.5 package repository in the existing SDP 8.0.4 guest. The release printed duplicate ONNX schema registration warnings at startup and completed inference. The alternative models still need end-to-end testing as LoLa estimator processes. [QNX ONNX Runtime package listing](https://repo.oss.qnx.com/8.0.5/extra/x86_64/)
+The QNX numbers use the guest monotonic clock. The standalone ONNX C API probe ran all three alternatives with two threads and 40 measured calls after five warm-ups. It staged ONNX Runtime 1.24.4 from the QNX 8.0.5 package repository in the existing SDP 8.0.4 guest. The release printed duplicate ONNX schema registration warnings at startup and completed inference. These ONNX Runtime probes ran outside the LoLa estimator. [QNX ONNX Runtime package listing](https://repo.oss.qnx.com/8.0.5/extra/x86_64/)
 
-Hailo publishes a 640 × 640 YOLOv8s-pose HEF for Hailo-8L and reports 107 FPS at batch size one on its PCIe test host. The Pi application still has to resize and convert NV12, transfer the tensors, decode poses, and publish them. QNX publicly announced Hailo-8 support on SDP 8.0 and tested it on a Pi 5. The linked v2.19.0 HEF uses a newer format than the QNX HailoRT 4.14 port accepts. Two [earlier 8L models](hailo-qnx.md#choosing-an-8l-model) passed static checks. The v2.11.0 HEF also ran on the Pi 5 with a zero-filled input [before and after driver restart](hailo-qnx.md#observations). [Hailo-8L model table](https://github.com/hailo-ai/hailo_model_zoo/blob/v2.19.0/docs/public_models/HAILO8L/HAILO8L_pose_estimation.rst) · [QNX and Hailo announcement](https://qnx.software/en/press-release/2026/qnx-and-hailo-join-forces-to-advance-reliable-physical-ai-at-the-edge)
+The [Hailo Model Zoo v2.19.0 table](https://github.com/hailo-ai/hailo_model_zoo/blob/v2.19.0/docs/public_models/HAILO8L/HAILO8L_pose_estimation.rst) reports 107 FPS for YOLOv8s-pose on its PCIe test host at batch size one. That HEF uses a newer format than the pinned QNX HailoRT 4.14 port accepts. The Pi uses the [v2.11.0 8L HEF](hailo-qnx.md#choosing-an-8l-model). The [live workload](hailo-qnx.md#sustained-inference-and-serial-console-traffic) includes image conversion, transfers, decoding and the estimator loop. A controlled comparison with the CPU models on the same footage remains open.
 
 ### YOLOv7 W6 and the Hailo Model Zoo graph
 

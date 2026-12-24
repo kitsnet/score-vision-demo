@@ -87,6 +87,17 @@ is Apache-2.0, as stated in the publisher's TensorFlow Hub record. The
 model is fetched separately and verified by SHA-256.
 https://github.com/tensorflow/tfhub.dev/blob/81fdea8ffa53b5acbd66a012d17fb8f9602c714b/assets/docs/google/models/movenet/multipose/lightning/tflite/float16/lite/1.md
 
+## HailoRT
+
+Copyright (c) 2020-2022 Hailo Technologies Ltd. All rights reserved.
+The QNX port of HailoRT at 50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2 supplies
+the hef.cpp context in third_party/hailo/conv71-padding.patch. The local
+patch accounts for row padding in the YOLOv8s-pose conv71 output. The
+runtime's MIT terms are in notices/hailort.txt. The driver, firmware and
+compiled model are separate downloads pinned in hailo/dependencies.bzl.
+https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/libhailort/src/hef/hef.cpp
+https://github.com/qnx-ports/hailort/blob/50d78d2c8d5b5a8a8895bd41b76d05f3986e10f2/hailort/LICENSE
+
 ## Separately licensed inputs
 
 The public release is source-only. QNX SDP, BCM2712 PCI, multimedia, QNX

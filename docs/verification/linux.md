@@ -4,6 +4,20 @@
 
 The Ubuntu 24.04 probes used genuine LoLa and Lifecycle 0.11.0. The dated tables retain the original Linux and QNX comparisons, including Lifecycle 0.10.1 and the retired file transport. For the current setup, use the [Linux quick start](../quickstart/linux.md).
 
+## Linux recovery on 24 December 2026
+
+With the application code at `96cf18c`, all 19 [portable checks](../testing.md#middleware-independent-unit-tests) passed with test caching disabled. The host applications and Logging client built with the locked dependencies.
+
+The unprivileged [standalone restart test](../quickstart/linux.md) passed natively and in a separate ITF container. Video continued through estimator loss and overlays returned after relaunch. The [managed ITF scenarios](../testing.md#lifecycle-and-lola) passed separately with the HUD enabled, covering crash recovery, initialization failure and Alive Supervision. Both suites used synthetic frames, dummy inference and genuine LoLa shared memory.
+
+## Portable regression checks
+
+The [manifest refactor](https://github.com/kitsnet/score-vision-demo/pull/41) preserved all six managed manifests byte for byte against `e24059a` with fixed IDs, controlled random draws and simulated occupied Linux IDs. All three standalone manifests matched in both fixed and randomized modes. [Manifest tests](../../deploy/lifecycle/manifest_test.py) · [Service ID allocation](lola-isolation.md)
+
+The [viewer tests](../../apps/pose_viewer/viewer_test.cpp) showed that exact mode redrew a frame on pose arrival, estimator replacement and expiry. Live mode waited for new video. Both modes cleared output once per camera outage and retained copies of input samples. At the [GoogleTest migration](https://github.com/kitsnet/score-vision-demo/pull/43), all seven C++ test binaries passed in default and optimized builds. With `NDEBUG` defined, deliberately incorrect HUD and recovery duration expectations failed as intended.
+
+The [Hailo supervisor tests](../../deploy/qnx/rpi5/hailo_supervisor_test.cpp) used substitute processes on Linux. Worker replacement retained the driver with a full diagnostic pipe and again with no reader. The [rotation test](../../deploy/qnx/common/bounded_log_test.py) verified independent log rotation. The [concurrent UART and recovery check](../experiments/hailo-qnx.md#worker-recovery-during-a-long-uart-read) ran separately on the Pi.
+
 ## Explicit application errors
 
 On 23 December 2026 the [portable suite](../testing.md#middleware-independent-unit-tests) passed all 18 checks during the [error handling change](https://github.com/kitsnet/score-vision-demo/pull/58). In a child process, an invalid clock ID reached the termination handler with no active exception. The viewer returned the setting name for invalid inputs. A failed PPM rename left the destination intact and removed the temporary file.

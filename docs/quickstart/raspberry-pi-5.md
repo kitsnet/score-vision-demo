@@ -1,12 +1,18 @@
 # Reproduce the Raspberry Pi 5 vision demo
 
-Move the managed QNX application onto a Raspberry Pi 5, then replace the virtual inputs and outputs with an IMX708 Camera Module 3, QNX Screen on HDMI, and a Bazel-built TensorFlow Lite C runtime. The roles retain their typed Camera and Pose interfaces and Lifecycle configuration patterns.
+This walkthrough starts with synthetic video, then adds a Camera Module 3 (IMX708), HDMI and CPU inference with MoveNet MultiPose. If you have a Hailo-8L HAT, use the same camera and display setup and follow the [live Hailo walkthrough](hailo.md) for the accelerator image. Both publish poses over LoLa and support the recovery HUD.
 
-The recorded results and acceptance steps are available today. Physical demo video and photographs are pending. [Recorded physical results](../verification/pi5.md#demonstration-status-hud)
+| Image | Backend | Boot method |
+| --- | --- | --- |
+| `image` or `uboot_image` | Synthetic camera, dummy poses and PPM files | Firmware or U-Boot |
+| `multimedia_image` or `multimedia_uboot_image` | IMX708, MoveNet or dummy poses, Screen on HDMI | Firmware or U-Boot |
+| `hailo_live_image` | IMX708, YOLOv8s-pose on Hailo, Screen on HDMI | Firmware only |
+
+These images enforce an immutable security policy. Use [collection images](../security.md#policy-development-for-hardware-and-services) only for diagnostics. [Board measurements](../verification/pi5.md) · [Hailo service recovery results](../experiments/hailo-qnx.md#supervised-pi-5-results)
 
 ## Stage and build
 
-Use your own licensed QNX SDP 8.0.5 and stage the pinned SDK and BCM2712 PCI package in the same distribution directory. Start with the synthetic image to isolate boot and runtime storage from camera and display setup. [BSP, package and boot variants](../../deploy/qnx/rpi5/README.md#bsp-and-sdk)
+Use your own licensed QNX SDP 8.0.5 and stage the pinned SDK and BCM2712 PCI 3.0 package in the same distribution directory. Start with the synthetic image to isolate boot and runtime storage from camera and display setup. [BSP, package and boot variants](../../deploy/qnx/rpi5/README.md#bsp-and-sdk)
 
 ```sh
 distdir=/path/to/qnx-distdir
@@ -14,7 +20,7 @@ bazel build --lockfile_mode=error --distdir="$distdir" \
   --config=qnx-aarch64 --define=vision_logging=remote-diagnostic //deploy/qnx/rpi5:image
 ```
 
-Stage the separate multimedia bundle, then build the live firmware image with the optional recovery HUD. The pinned QNX AArch64 toolchain builds TensorFlow Lite, and Bazel packages its C library and the pinned model into the IFS. [Multimedia package staging](../qnx-sdp.md#stage-the-raspberry-pi-multimedia-bundle) · [Runtime and model inputs](../../third_party/tflite/README.md)
+Follow the [synthetic boot checks](../../deploy/qnx/rpi5/README.md#initial-physical-board-verification). Stage the separate multimedia bundle, then build the MoveNet firmware image with the optional recovery HUD. The pinned QNX AArch64 toolchain builds TensorFlow Lite, and Bazel packages its C library and the pinned model into the IFS. [Multimedia package staging](../qnx-sdp.md#stage-the-raspberry-pi-multimedia-bundle) · [Runtime and model inputs](../../third_party/tflite/README.md)
 
 ```sh
 python3 deploy/qnx/rpi5/multimedia/stage.py --distdir "$distdir"
@@ -37,7 +43,7 @@ For another peripheral, follow the same progression used here. Confirm a standal
 
 ## Watch remote diagnostics
 
-The two builds above use `remote-diagnostic`, which includes frame-level records on the console and in the verbose DLTv1 stream. The `remote` profile sends the same detail over the network and keeps the console at operational verbosity. Use the existing remote-enabled image. Connect the Pi and the workstation to the same wired development subnet. [Logging profiles](../deployment.md#logging-profiles-and-datarouter) · [Pi Ethernet setup](../../deploy/qnx/rpi5/README.md#first-boot-and-development-network)
+The synthetic and MoveNet build commands above use `remote-diagnostic`, which includes frame-level records on the console and in the verbose DLTv1 stream. The `remote` profile sends the same detail over the network and keeps the console at operational verbosity. The Hailo walkthrough uses local diagnostics. To follow Hailo over Ethernet, change its logging flag to `--define=vision_logging=remote-diagnostic` when building. Connect the Pi and the workstation to the same wired development subnet. [Logging profiles](../deployment.md#logging-profiles-and-datarouter) · [Pi Ethernet setup](../../deploy/qnx/rpi5/README.md#first-boot-and-development-network)
 
 DataRouter starts independently of the vision Run Target when `cgem0` gets IPv4 within the boot wait. If the wait expired, check `ifconfig cgem0` for IPv4 and `pidin ar` for a running DataRouter. If DataRouter is absent, start it once from the Pi's serial console.
 

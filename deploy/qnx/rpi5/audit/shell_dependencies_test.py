@@ -8,7 +8,7 @@ import json
 import unittest
 from pathlib import Path
 
-PI = Path(__file__).parent
+PI = Path(__file__).parents[1]
 QNX = PI.parent
 LIFECYCLE = "/opt/score-vision/lifecycle/bin"
 

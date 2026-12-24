@@ -12,7 +12,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from deploy.qnx.rpi5.image_audit import (
+from deploy.qnx.rpi5.audit.image_audit import (
     PackedImage,
     check_bootstrap_signature,
     check_hailo,
@@ -20,7 +20,7 @@ from deploy.qnx.rpi5.image_audit import (
     check_policy,
     run,
 )
-from deploy.qnx.rpi5.verify_shell import check_shell
+from deploy.qnx.rpi5.audit.verify_shell import check_shell
 
 
 def audit(args, work):

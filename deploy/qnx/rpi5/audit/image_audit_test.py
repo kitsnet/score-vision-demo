@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from deploy.qnx.rpi5.image_audit import PackedImage, check_hailo, check_policy
+from deploy.qnx.rpi5.audit.image_audit import PackedImage, check_hailo, check_policy
 
 POLICY = "/proc/boot/secpol.bin"
 BASELINE = "/proc/boot/secpol-collection.bin"

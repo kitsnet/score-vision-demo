@@ -12,6 +12,22 @@ bazel build --lockfile_mode=error --config=qnx-aarch64 //deploy/qnx/security:pol
 
 A focused check of the public S-CORE integration and pinned modules found no reusable policy fragment composer. The x86_64 and AArch64 configurations resolve the same multiarch SDK archive. The Linux-host tool produces a binary policy for the selected SDP format without taking a guest CPU option. Both autonomous IFS deployments include this policy. [QNX secpolcompile](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/secpolcompile.html) · [SDK and licensing](../../../docs/testing.md#qnx-8-with-lola-in-qemu)
 
+## Pi 5 policy composition
+
+[BUILD.bazel](BUILD.bazel) adds the [board services](processes/rpi5_board.txt), [I²C](processes/rpi5_i2c.txt), [DRM](processes/rpi5_drm.txt), [Screen](processes/rpi5_screen.txt) and [Sensor](processes/rpi5_sensor.txt) rules to the common inputs. The three multimedia services share a [RAM mapping rule](processes/rpi5_multimedia.txt) and [credential transitions](processes/rpi5_credentials.txt.in) rendered from the role identities.
+
+| Pi payload | Compiled `secpol.bin` | Additional baseline for `secpolgenerate -S` | Collector configuration |
+| --- | --- | --- | --- |
+| Synthetic or multimedia | `:policy` | None | None |
+| Multimedia collection | `:policy` | `:collection_policy` | [Multimedia](collection/multimedia.cfg) |
+| Hailo probe | `:policy` | `:policy` | [Hailo](collection/hailo.cfg) |
+| Live Hailo collection | `:policy` | `:hailo_live_policy` | [Hailo](collection/hailo.cfg) |
+| Live Hailo enforced | `:hailo_enforced_policy` | None | None |
+
+Use the [runtime channel labels](processes/rpi5_channels.txt) everywhere except multimedia collection. Its [alternate attachment and connection rules](collection/channels.txt) let Screen and Sensor keep their creator labels. Both live Hailo policies add the [estimator connection](processes/rpi5_hailo_live.txt). Only the enforced one includes the reviewed [driver and worker grants](processes/rpi5_hailo.txt).
+
+The policy sources are modular by service. The compiled policies still cover groups of deployments. The x86_64 build includes the Pi SSH rules, and the synthetic Pi build includes multimedia grants. The corresponding services do not start on those targets. Removing those grants would change authorization and needs separate validation.
+
 ## Refine and verify a change
 
 For hardware or service bring-up, use the [selective policy collection workflow](../../../docs/security.md#policy-development-for-hardware-and-services). The dedicated diagnostic image targets use the reviewed policy as their baseline.

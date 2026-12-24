@@ -1,0 +1,9 @@
+# Label the public channels with the runtime types even during initialization.
+allow_attach rpi5_screen_process {
+    /dev/screen
+    /dev/screen/...
+} rpi5_screen_t;
+allow_attach rpi5_sensor_process {
+    /dev/sensor
+    /dev/sensor/...
+} rpi5_sensor_t;

@@ -1,0 +1,18 @@
+derive_type rpi5_screen_init_t run rpi5_screen_t;
+allow rpi5_screen_init_t self:ability {
+    confset:205
+    io:0
+    rlimit:5
+    settypeid:rpi5_screen_t
+};
+# Screen accesses the resource database while running as the display user.
+allow rpi5_screen_process self:ability {
+    nonroot
+    public_channel
+    mem_special
+    mem_lock
+    priority
+    getid
+    rsrcdbmgr
+};
+allow vision_viewer_t rpi5_screen_t:channel connect;

@@ -9,6 +9,8 @@ exports_files(
     [
         "activate-policy.sh",
         "collection/activate-policy.sh",
+        "collection/hailo.cfg",
+        "collection/multimedia.cfg",
     ],
     visibility = ["//deploy/qnx/rpi5:__pkg__"],
 )
@@ -23,8 +25,6 @@ _IDENTITIES = "//deploy/lifecycle:identities.json"
 
 _RPI5_CREDENTIALS = "processes/rpi5_credentials.txt.in"
 
-_RPI5_MULTIMEDIA_RULES = "processes/rpi5_multimedia.txt"
-
 _POLICY_SOURCES = [
     "types.txt",
     "platform.txt",
@@ -38,15 +38,27 @@ _POLICY_SOURCES = [
 
 _RPI5_POLICY_SOURCES = [
     "processes/rpi5_board.txt",
-    _RPI5_MULTIMEDIA_RULES,
+    "processes/rpi5_i2c.txt",
+    "processes/rpi5_multimedia.txt",
+    "processes/rpi5_drm.txt",
+    "processes/rpi5_screen.txt",
+    "processes/rpi5_sensor.txt",
 ]
+
+_RPI5_REVIEWED = _POLICY_SOURCES + _RPI5_POLICY_SOURCES + ["processes/rpi5_channels.txt"]
+
+_HAILO_LIVE = _RPI5_REVIEWED + ["processes/rpi5_hailo_live.txt"]
+
+_RPI5 = [
+    "@platforms//cpu:aarch64",
+    "@platforms//os:qnx",
+]
+
+_IMAGE_BUILDERS = ["//deploy/qnx/rpi5:__pkg__"]
 
 config_setting(
     name = "qnx_aarch64",
-    constraint_values = [
-        "@platforms//cpu:aarch64",
-        "@platforms//os:qnx",
-    ],
+    constraint_values = _RPI5,
 )
 
 py_binary(
@@ -70,11 +82,6 @@ genrule(
 
 # Both target toolchains select the same multiarch SDP archive. The policy
 # compiler runs on the Linux execution host and takes no guest CPU argument.
-_POLICY_INPUTS = _POLICY_SOURCES + select({
-    ":qnx_aarch64": _RPI5_POLICY_SOURCES,
-    "//conditions:default": [],
-})
-
 _COMPILE_POLICY = """
     compiler=$(execpath %s)
     export QNX_HOST="$$(cd "$$(dirname "$$compiler")/../.." && pwd)"
@@ -95,12 +102,16 @@ _POLICY_EXEC_PLATFORM = [
 
 genrule(
     name = "policy",
-    srcs = _POLICY_INPUTS,
+    srcs = select({
+        ":qnx_aarch64": _RPI5_REVIEWED,
+        "//conditions:default": _POLICY_SOURCES,
+    }),
     outs = ["secpol.bin"],
     cmd = _COMPILE_POLICY,
     exec_compatible_with = _POLICY_EXEC_PLATFORM,
     target_compatible_with = ["@platforms//os:qnx"],
     tools = _POLICY_COMPILER_TOOLS,
+    visibility = _IMAGE_BUILDERS,
 )
 
 pkg_files(
@@ -112,33 +123,36 @@ pkg_files(
     visibility = ["//deploy/qnx:__pkg__"],
 )
 
-# secpolgenerate discards the Screen and Sensor channel labels for their
-# unrestricted types. Keep their paths in the baseline under the creator types.
-genrule(
-    name = "collection_multimedia_rules",
-    srcs = [_RPI5_MULTIMEDIA_RULES],
-    outs = ["collection_multimedia.txt"],
-    cmd = "sed -E '/^(allow_attach |})/s/ rpi5_(screen|sensor)_t;$$/;/' $< > $@",
-    tags = ["manual"],
-)
-
+# Only multimedia collection leaves Screen and Sensor channels under their
+# creators' types. All the service abilities come from the same fragments.
 genrule(
     name = "collection_policy",
-    srcs = _POLICY_SOURCES + [
-        "processes/rpi5_board.txt",
-        ":collection_multimedia_rules",
-        "collection/channels.txt",
-    ],
+    srcs = _POLICY_SOURCES + _RPI5_POLICY_SOURCES + ["collection/channels.txt"],
     outs = ["secpol-collection.bin"],
     cmd = _COMPILE_POLICY,
     exec_compatible_with = _POLICY_EXEC_PLATFORM,
     tags = ["manual"],
-    target_compatible_with = [
-        "@platforms//cpu:aarch64",
-        "@platforms//os:qnx",
-    ],
+    target_compatible_with = _RPI5,
     tools = _POLICY_COMPILER_TOOLS,
+    visibility = _IMAGE_BUILDERS,
 )
+
+[
+    pkg_files(
+        name = service + "_collection_config",
+        srcs = ["collection/" + service + ".cfg"],
+        attributes = pkg_attributes(mode = "0444"),
+        prefix = "/etc",
+        renames = {"collection/" + service + ".cfg": "secpolgenerate-rpi5.cfg"},
+        tags = ["manual"],
+        target_compatible_with = _RPI5,
+        visibility = ["//deploy/qnx:__pkg__"],
+    )
+    for service in [
+        "multimedia",
+        "hailo",
+    ]
+]
 
 # Hailo collection keeps Screen and Sensor restricted, including their
 # normal channel labels. Use the reviewed policy at the collector's path.
@@ -187,10 +201,7 @@ cc_binary(
     linkopts = ["-lsecpol"],
     local_defines = ["VISION_POLICY_COLLECTION"],
     tags = ["manual"],
-    target_compatible_with = [
-        "@platforms//cpu:aarch64",
-        "@platforms//os:qnx",
-    ],
+    target_compatible_with = _RPI5,
 )
 
 pkg_files(
@@ -209,13 +220,14 @@ pkg_files(
 
 genrule(
     name = "hailo_live_policy",
-    srcs = _POLICY_INPUTS + ["processes/rpi5_hailo_live.txt"],
+    srcs = _HAILO_LIVE,
     outs = ["secpol-hailo-live.bin"],
     cmd = _COMPILE_POLICY,
     exec_compatible_with = _POLICY_EXEC_PLATFORM,
     tags = ["manual"],
-    target_compatible_with = ["@platforms//os:qnx"],
+    target_compatible_with = _RPI5,
     tools = _POLICY_COMPILER_TOOLS,
+    visibility = _IMAGE_BUILDERS,
 )
 
 pkg_files(
@@ -230,20 +242,14 @@ pkg_files(
 
 genrule(
     name = "hailo_enforced_policy",
-    srcs = _POLICY_INPUTS + [
-        "processes/rpi5_hailo_live.txt",
-        "processes/rpi5_hailo.txt",
-    ],
+    srcs = _HAILO_LIVE + ["processes/rpi5_hailo.txt"],
     outs = ["secpol-hailo-enforced.bin"],
     cmd = _COMPILE_POLICY,
     exec_compatible_with = _POLICY_EXEC_PLATFORM,
     tags = ["manual"],
-    target_compatible_with = [
-        "@platforms//cpu:aarch64",
-        "@platforms//os:qnx",
-    ],
+    target_compatible_with = _RPI5,
     tools = _POLICY_COMPILER_TOOLS,
-    visibility = ["//deploy/qnx/rpi5:__pkg__"],
+    visibility = _IMAGE_BUILDERS,
 )
 
 pkg_files(

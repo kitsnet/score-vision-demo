@@ -3,8 +3,8 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
-load("@rules_python//python:defs.bzl", "py_binary", "py_test")
-load(":ifs.bzl", "rpi5_ifs")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+load(":ifs.bzl", "rpi5_image")
 
 _SDP = "@qnx_sdp_8_0_5_pkg//:"
 
@@ -37,9 +37,25 @@ py_test(
     ],
 )
 
+py_library(
+    name = "image_audit",
+    srcs = [
+        "image_audit.py",
+        "verify_shell.py",
+    ],
+)
+
 py_binary(
-    name = "verify_shell",
-    srcs = ["verify_shell.py"],
+    name = "verify_image",
+    srcs = ["verify_image.py"],
+    deps = [":image_audit"],
+)
+
+py_test(
+    name = "image_audit_test",
+    size = "small",
+    srcs = ["image_audit_test.py"],
+    deps = [":image_audit"],
 )
 
 genrule(
@@ -154,34 +170,6 @@ _BOARD_INPUTS = [
 
 _IMAGE_INPUTS = _BOARD_INPUTS + [":pci_hardware_module"]
 
-rpi5_ifs(
-    name = "image",
-    srcs = _IMAGE_INPUTS + ["//deploy/qnx:autonomous_payload"],
-    out = "ifs-rpi5.bin",
-    build_file = ":firmware.build",
-    extra_build_files = [
-        "system.build",
-        "pci.build",
-    ],
-    startup = ":startup-bcm2712-rpi5",
-    tags = ["manual"],
-    target_compatible_with = _QNX_AARCH64,
-)
-
-rpi5_ifs(
-    name = "uboot_image",
-    srcs = _IMAGE_INPUTS + ["//deploy/qnx:autonomous_payload"],
-    out = "ifs-rpi5.raw",
-    build_file = ":uboot.build",
-    extra_build_files = [
-        "system.build",
-        "pci.build",
-    ],
-    startup = ":startup-bcm2712-rpi5",
-    tags = ["manual"],
-    target_compatible_with = _QNX_AARCH64,
-)
-
 pkg_files(
     name = "camera_i2c_driver",
     srcs = [":i2c-dwc-rpi5"],
@@ -211,64 +199,6 @@ _MOVENET = select({
     "//deploy/lifecycle:dummy_estimator": False,
     "//conditions:default": True,
 })
-
-rpi5_ifs(
-    name = "multimedia_image",
-    srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:enforced_multimedia_payload"],
-    out = "ifs-rpi5-multimedia.bin",
-    build_file = ":firmware.build",
-    extra_build_files = _MULTIMEDIA_BUILD_FILES,
-    movenet = _MOVENET,
-    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
-    startup = ":startup-bcm2712-rpi5",
-    tags = ["manual"],
-    target_compatible_with = _QNX_AARCH64,
-)
-
-rpi5_ifs(
-    name = "multimedia_uboot_image",
-    srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:enforced_multimedia_payload"],
-    out = "ifs-rpi5-multimedia.raw",
-    build_file = ":uboot.build",
-    extra_build_files = _MULTIMEDIA_BUILD_FILES,
-    movenet = _MOVENET,
-    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
-    startup = ":startup-bcm2712-rpi5",
-    tags = ["manual"],
-    target_compatible_with = _QNX_AARCH64,
-)
-
-_POLICY_COLLECTION_INPUTS = _MULTIMEDIA_INPUTS + ["//deploy/qnx:policy_collection_payload"]
-
-_POLICY_COLLECTION_BUILD_FILES = _MULTIMEDIA_BUILD_FILES + ["policy-collection.build"]
-
-rpi5_ifs(
-    name = "multimedia_policy_collection_image",
-    srcs = _POLICY_COLLECTION_INPUTS,
-    out = "ifs-rpi5-multimedia-policy-collection.bin",
-    build_file = ":firmware.build",
-    extra_build_files = _POLICY_COLLECTION_BUILD_FILES,
-    movenet = _MOVENET,
-    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
-    policy_collection = True,
-    startup = ":startup-bcm2712-rpi5",
-    tags = ["manual"],
-    target_compatible_with = _QNX_AARCH64,
-)
-
-rpi5_ifs(
-    name = "multimedia_policy_collection_uboot_image",
-    srcs = _POLICY_COLLECTION_INPUTS,
-    out = "ifs-rpi5-multimedia-policy-collection.raw",
-    build_file = ":uboot.build",
-    extra_build_files = _POLICY_COLLECTION_BUILD_FILES,
-    movenet = _MOVENET,
-    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
-    policy_collection = True,
-    startup = ":startup-bcm2712-rpi5",
-    tags = ["manual"],
-    target_compatible_with = _QNX_AARCH64,
-)
 
 cc_binary(
     name = "hailo_probe",
@@ -310,28 +240,6 @@ pkg_files(
     target_compatible_with = _QNX_AARCH64,
 )
 
-rpi5_ifs(
-    name = "hailo_policy_collection_image",
-    srcs = _BOARD_INPUTS + _MULTIMEDIA_COMPONENTS + [
-        ":hailo_probe_binary",
-        ":hailo_runtime",
-        "//deploy/qnx:hailo_collection_payload",
-    ],
-    out = "ifs-rpi5-hailo-policy-collection.bin",
-    build_file = ":firmware.build",
-    extra_build_files = [
-        "system.build",
-        "//deploy/qnx/rpi5/multimedia:runtime.build",
-        "hailo-collection.build",
-    ],
-    movenet = _MOVENET,
-    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
-    policy_collection = True,
-    startup = ":startup-bcm2712-rpi5",
-    tags = ["manual"],
-    target_compatible_with = _QNX_AARCH64,
-)
-
 cc_library(
     name = "hailo_supervision",
     srcs = ["hailo_supervisor.cpp"],
@@ -369,44 +277,96 @@ pkg_files(
     tags = ["manual"],
 )
 
-rpi5_ifs(
+_MULTIMEDIA_INVENTORY = "//deploy/qnx/rpi5/multimedia:packages.json"
+
+_POLICY = "//deploy/qnx/security:policy"
+
+# Each pair shares its payload and checks. Only the bootstrap's FDT input changes.
+rpi5_image(
+    name = "image",
+    srcs = _IMAGE_INPUTS + ["//deploy/qnx:autonomous_payload"],
+    out = "ifs-rpi5.bin",
+    extra_build_files = [
+        "system.build",
+        "pci.build",
+    ],
+    policy = _POLICY,
+    uboot = ("uboot_image", "ifs-rpi5.raw"),
+)
+
+rpi5_image(
+    name = "multimedia_image",
+    srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:enforced_multimedia_payload"],
+    out = "ifs-rpi5-multimedia.bin",
+    extra_build_files = _MULTIMEDIA_BUILD_FILES,
+    movenet = _MOVENET,
+    multimedia_inventory = _MULTIMEDIA_INVENTORY,
+    policy = _POLICY,
+    uboot = ("multimedia_uboot_image", "ifs-rpi5-multimedia.raw"),
+)
+
+rpi5_image(
+    name = "multimedia_policy_collection_image",
+    srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:policy_collection_payload"],
+    out = "ifs-rpi5-multimedia-policy-collection.bin",
+    collection_policy = "//deploy/qnx/security:collection_policy",
+    extra_build_files = _MULTIMEDIA_BUILD_FILES,
+    movenet = _MOVENET,
+    multimedia_inventory = _MULTIMEDIA_INVENTORY,
+    policy = _POLICY,
+    uboot = ("multimedia_policy_collection_uboot_image", "ifs-rpi5-multimedia-policy-collection.raw"),
+)
+
+# Hailo uses the PCI 3.2 module from :hailo_runtime and boots via firmware only.
+_HAILO_INPUTS = _BOARD_INPUTS + _MULTIMEDIA_COMPONENTS
+
+_HAILO_BUILD_FILES = [
+    "system.build",
+    "//deploy/qnx/rpi5/multimedia:runtime.build",
+]
+
+rpi5_image(
+    name = "hailo_policy_collection_image",
+    srcs = _HAILO_INPUTS + [
+        ":hailo_probe_binary",
+        ":hailo_runtime",
+        "//deploy/qnx:hailo_collection_payload",
+    ],
+    out = "ifs-rpi5-hailo-policy-collection.bin",
+    collection_policy = _POLICY,
+    extra_build_files = _HAILO_BUILD_FILES,
+    hailo = "probe",
+    movenet = _MOVENET,
+    multimedia_inventory = _MULTIMEDIA_INVENTORY,
+    policy = _POLICY,
+)
+
+rpi5_image(
     name = "hailo_live_policy_collection_image",
-    srcs = _BOARD_INPUTS + _MULTIMEDIA_COMPONENTS + [
+    srcs = _HAILO_INPUTS + [
         ":hailo_probe_binary",
         ":hailo_runtime",
         ":hailo_worker",
         "//deploy/qnx:hailo_live_payload",
     ],
     out = "ifs-rpi5-hailo-live-policy-collection.bin",
-    build_file = ":firmware.build",
-    extra_build_files = [
-        "system.build",
-        "//deploy/qnx/rpi5/multimedia:runtime.build",
-        "hailo-collection.build",
-    ],
-    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
-    policy_collection = True,
-    startup = ":startup-bcm2712-rpi5",
-    tags = ["manual"],
-    target_compatible_with = _QNX_AARCH64,
+    collection_policy = "//deploy/qnx/security:hailo_live_policy",
+    extra_build_files = _HAILO_BUILD_FILES,
+    hailo = "live",
+    multimedia_inventory = _MULTIMEDIA_INVENTORY,
+    policy = _POLICY,
 )
 
-rpi5_ifs(
+rpi5_image(
     name = "hailo_live_image",
-    srcs = _BOARD_INPUTS + _MULTIMEDIA_COMPONENTS + [
+    srcs = _HAILO_INPUTS + [
         ":hailo_runtime",
         ":hailo_worker",
         "//deploy/qnx:hailo_enforced_payload",
     ],
     out = "ifs-rpi5-hailo-live.bin",
-    build_file = ":firmware.build",
-    extra_build_files = [
-        "system.build",
-        "//deploy/qnx/rpi5/multimedia:runtime.build",
-    ],
-    hailo_policy = "//deploy/qnx/security:hailo_enforced_policy",
-    multimedia_inventory = "//deploy/qnx/rpi5/multimedia:packages.json",
-    startup = ":startup-bcm2712-rpi5",
-    tags = ["manual"],
-    target_compatible_with = _QNX_AARCH64,
+    extra_build_files = _HAILO_BUILD_FILES,
+    hailo = "live",
+    multimedia_inventory = _MULTIMEDIA_INVENTORY,
+    policy = "//deploy/qnx/security:hailo_enforced_policy",
 )

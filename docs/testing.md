@@ -36,6 +36,8 @@ The manifest test checks the actual build-time JSON outputs, service and applica
 
 The Pi shell dependency test compares every repository script in the review with its recorded SHA-256 digest, including both policy activators. After a script changes, review its commands, builtins and sourced files before updating [the review](../deploy/qnx/rpi5/shell-dependencies.json). The licensed image build also checks the packed bytes, generated files and SDK inputs.
 
+The [Pi image audit test](../deploy/qnx/rpi5/image_audit_test.py) uses small file inventories to check policy mismatches, collector isolation, link resolution and the Hailo variants. The [licensed build](../deploy/qnx/rpi5/README.md#image-variants-and-checks) runs the full checks against each packed image.
+
 ```sh
 bazel test --lockfile_mode=error --test_output=errors //:linux_portable_tests
 ```

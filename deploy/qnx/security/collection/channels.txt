@@ -1,6 +1,15 @@
 # secpolgenerate replaces allow_attach rules for unrestricted types. The
 # resulting channels can keep their creator's type after its transition.
 # Mirror the existing Screen and Sensor client routes in collection boots.
+allow_attach rpi5_screen_process {
+    /dev/screen
+    /dev/screen/...
+};
+allow_attach rpi5_sensor_process {
+    /dev/sensor
+    /dev/sensor/...
+};
+
 allow vision_viewer_t rpi5_screen_init_t:channel connect;
 
 allow vision_camera_t {

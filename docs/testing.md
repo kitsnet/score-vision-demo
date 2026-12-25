@@ -252,12 +252,18 @@ Record the exact repository commit, SDK and BSP versions, image SHA-256, hardwar
 
 ### Extending the test harness to a physical target
 
-- Reuse the QNX operations in `GuestTarget` behind a workstation connection to an already booted board. Its command and file methods currently use ITF SSH and SFTP, and its async process startup depends on the ITF target. A board transport needs equivalent command, output, file and process operations. Capture `pidin` process and security-type data, Lifecycle logs, and application output such as the rendered image.
-- Attach the autonomous observer to an existing deployment after checking the target identity, running image, current boot and live Launch Manager PID. Reuse `BootProcess` when the board image exposes equivalent PID and exit status files. The QEMU fixture proves policy activation and manager-before-SSH ordering from serial output. The board test will need its own boot diagnostics for those assertions.
-- Keep target setup and teardown separate from the shared `LifecycleScenario` assertions for readiness, data progress, subscriptions and recovery. Reuse the authorization checks by building and staging the probe for AArch64 in an observer domain supported by the board policy. Scope checks to the current session because the logs may already contain earlier faults.
-- Require explicit operator authorization for SIGKILL, SIGSTOP, loop stalls, Run Target changes and shutdown on the physical target. The current `observed_lifecycle` context always calls cleanup and can kill surviving managed processes. A board session needs separate diagnostic collection and authorized teardown, an expected final state, and an operator-controlled reboot procedure. Exercise strict graceful shutdown on the dedicated release test run.
+The [Pi observer](../tests/qnx/pi5.py) runs on the workstation during an attended [one-shot deployment](../deploy/qnx/rpi5/tryboot/README.md#run-a-trial). Follow the card, pinned SSH, UART and SDK prerequisites there. From the repository root, use the same arguments with the test module. The first command only checks the connection. **The second command replaces the trial IFS, boots QNX and requests orderly shutdown and return to Pi OS.**
 
-The initial board verification uses the serial console and a developer workstation. These are the reusable entry points for a future board adapter. [QNX target adapter](../tests/qnx/guest_target.py) · [Autonomous observer](../tests/qnx/test_deployment.py) · [Authorization probes](../tests/qnx/authorization.py) · [Shared Lifecycle scenario](../tests/lifecycle.py)
+```sh
+python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --check
+python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --profile synthetic
+```
+
+Use `--profile movenet-headless` for the IMX708 and CPU MoveNet without a display. The selected profile retains all its normal workload checks. The observer reads a bounded set of startup records from this boot's RAM log. It uses [LifecycleScenario](../tests/lifecycle.py) to match START and READY records by role and PID, check credentials against [identities.json](../deploy/lifecycle/identities.json) and verify the estimator's Camera subscription and the viewer's Camera and Pose subscriptions. It compares all three UID/GID pairs from `pidin users` using the [same check as the QNX guest](../tests/qnx/guest_target.py). The live process tree must show those four children under the original Launch Manager with their expected executable paths and security types. Look in `build/tryboot/<UTC timestamp>/` for the serial exchanges, image digest and successful result.
+
+Run `bazel test --lockfile_mode=error //tests/qnx:pi5_test` to exercise recorded response formats and failure paths without hardware. The physical run uses no QNX SSH service or ITF guest fixture. It checks observed identities, leaving [effective authorization probes](../tests/qnx/authorization.py), pixel inspection and recovery to separate tests.
+
+Keep explicit operator authorization for SIGKILL, SIGSTOP, loop stalls, Run Target changes and shutdown on hardware. The [virtual QNX scenario](../tests/qnx/test_deployment.py) uses `observed_lifecycle` cleanup that can kill survivors. The board observer never enters that context. A future fault test needs an authorized teardown and a defined final state, plus a board policy and AArch64 probes for any authorization checks.
 
 ## Formatting
 

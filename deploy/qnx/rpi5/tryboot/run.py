@@ -139,7 +139,7 @@ class Board:
         raise TimeoutError("Unable to confirm Pi OS return: " + last_error)
 
 
-def main():
+def main(*, observer=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--profile",
@@ -188,14 +188,18 @@ def main():
             return
         (directory / "sha256").write_text(sha + "\n")
         board.deploy(image, sha, boot_id)
-        result = console.trial(uart, image.stat().st_size, args.profile)
+        result = console.trial(uart, image.stat().st_size, args.profile, observer=observer)
     returned = board.wait_for_return(boot_id)
     (directory / "result.txt").write_text(f"Profile {args.profile}\n{result}\nPi OS boot IDs {boot_id} -> {returned}\n")
     print(f"PASS: Pi OS {returned}, partition 1, tryboot=0, selector unchanged")
 
 
-if __name__ == "__main__":
+def cli(*, observer=None):
     try:
-        main()
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        main(observer=observer)
+    except (AssertionError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         sys.exit(f"Trial failed: {error}")
+
+
+if __name__ == "__main__":
+    cli()

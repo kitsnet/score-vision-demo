@@ -21,18 +21,24 @@ _BOOT_SCRIPTS = [
     "start-vision.sh",
 ]
 
-py_test(
-    name = "tryboot_test",
-    size = "small",
+py_library(
+    name = "tryboot",
     srcs = [
         "summarize_movenet.py",
         "tryboot/console.py",
         "tryboot/install.py",
         "tryboot/movenet.py",
         "tryboot/run.py",
-        "tryboot/tryboot_test.py",
     ],
+    visibility = ["//tests/qnx:__pkg__"],
+)
+
+py_test(
+    name = "tryboot_test",
+    size = "small",
+    srcs = ["tryboot/tryboot_test.py"],
     main = "tryboot/tryboot_test.py",
+    deps = [":tryboot"],
 )
 
 py_test(

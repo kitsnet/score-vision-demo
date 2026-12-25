@@ -3,7 +3,7 @@
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
-load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@score_itf//:defs.bzl", "py_itf_test")
@@ -228,14 +228,35 @@ cc_binary(
     ]
 ]
 
+py_test(
+    name = "pi5_test",
+    size = "small",
+    srcs = [
+        "pi5.py",
+        "pi5_test.py",
+    ],
+    data = ["//deploy/lifecycle:identities.json"],
+    deps = [
+        ":guest_target",
+        "//deploy/qnx/rpi5:tryboot",
+        "//tests:lifecycle_scenario",
+    ],
+)
+
+py_library(
+    name = "guest_target",
+    testonly = True,
+    srcs = ["guest_target.py"],
+)
+
 py_library(
     name = "qnx_test_support",
     testonly = True,
-    srcs = [
-        "guest_target.py",
-        "qemu_diagnostics.py",
+    srcs = ["qemu_diagnostics.py"],
+    deps = [
+        ":guest_target",
+        "@score_itf//:itf",
     ],
-    deps = ["@score_itf//:itf"],
 )
 
 cc_binary(

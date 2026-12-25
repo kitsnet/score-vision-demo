@@ -137,7 +137,7 @@ def verify_return(text, pid, trigger):
     return f"Local {trigger} after {elapsed} ms, orderly multimedia shutdown"
 
 
-def trial(console, image_size, profile="synthetic"):
+def trial(console, image_size, profile="synthetic", *, observer=None):
     boot = console.wait("VISION_BOOT starting serial shell", 90)
     manager = re.search(r"VISION_BOOT launch_manager pid=([1-9]\d*)\b", boot)
     if not manager:
@@ -172,6 +172,8 @@ def trial(console, image_size, profile="synthetic"):
         else:
             check_lifecycle(report)
             result = "FullVision, four Alive checks OK, " + movenet.check(report, samples, profile != "movenet")
+        if observer is not None:
+            result += "\n" + observer(console, boot, int(pid))
         network = re.search(r"VISION_BOOT optional-network (ethernet-config OK|FAILED [^\n]+)", boot + report)
         note = network.group(1) if network else "still pending at shutdown"
         result += f"\nOptional QNX network: {note}"

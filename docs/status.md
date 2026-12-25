@@ -45,7 +45,7 @@ The Pi firmware device tree identified a Hailo-8L HAT. HailoRT 4.14.0 reported H
 
 ## Open work
 
-- Capture the bridge phase, Windows PID and port ownership if the [persistent COM5 access failure](verification/pi5-bring-up.md#debug-probe-reconnects-and-com5) recurs. We reproduced exclusive access and a Pi OS baud change. Injected reader delays all released the port.
+- Investigate the [Windows COM5 stall](verification/pi5-bring-up.md#debug-probe-reconnects-and-com5). After a close timeout, a Windows reader outlived its WSL relay. A later standalone open stalled for over a minute with Pi OS still at 115200. The failing USB or serial component remains unknown.
 - Investigate why Launch Manager [restarted the camera and State Manager](verification/qnx-x86_64.md#staged-initialization-failure-on-kvm) during one staged estimator initialization failure on KVM. The isolated retry and the full remote logging run passed.
 - Complete the [synthetic board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification) for the release image, including SSH, effective authorization, crash recovery, Alive Supervision and shutdown.
 - Verify the [external contribution path](ci-trust-model.md#trusted-qnx-paths) end to end in this repository, including maintainer review, dispatch and merge enforcement.

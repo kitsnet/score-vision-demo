@@ -72,6 +72,28 @@ def preflight(card):
     return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
 
 
+def challenge(card, boot_id, token):
+    """Run unprivileged on Pi OS before any transfer, including for --check."""
+    require(preflight(card) == boot_id, "maintenance OS restarted before UART pairing")
+    require(re.fullmatch("[0-9a-f]{32}", token), "invalid UART challenge")
+    stty = ["stty", "-F", "/dev/ttyAMA10"]
+    speed = subprocess.check_output([*stty, "speed"]).strip()
+    if speed != b"115200":
+        # A USB reconnect can deliver BREAKs to the Pi's multi-speed agetty.
+        # Only restore the configured console speed at an idle login prompt.
+        require(
+            speed in (b"57600", b"38400", b"9600")
+            and "console=ttyAMA10,115200" in Path("/proc/cmdline").read_text().split()
+            and subprocess.check_output(["ps", "-t", "ttyAMA10", "-o", "comm="]).split() == [b"agetty"],
+            f"ttyAMA10 at {speed.decode()} baud, cannot safely restore 115200",
+        )
+        subprocess.run([*stty, "115200"], check=True)
+        require(subprocess.check_output([*stty, "speed"]).strip() == b"115200", "ttyAMA10 speed did not settle")
+        print(f"Restored Pi OS ttyAMA10 from {speed.decode()} to 115200 baud")
+    with open("/dev/ttyAMA10", "w") as uart:
+        print(token, file=uart)
+
+
 @contextmanager
 def mountpoint():
     # A failed unmount can leave the SD filesystem here. Never recursively
@@ -152,5 +174,7 @@ def install(card, boot_id, upload, sha):
 if __name__ == "__main__":
     if len(sys.argv) == 2:
         print(preflight(sys.argv[1]))
+    elif len(sys.argv) == 4:
+        challenge(*sys.argv[1:])
     else:
         install(*sys.argv[1:])

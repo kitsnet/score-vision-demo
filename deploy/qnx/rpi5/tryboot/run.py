@@ -73,10 +73,14 @@ class Board:
             raise RuntimeError(result.stderr.decode().strip())
         return str(uuid.UUID(result.stdout.decode().strip()))
 
-    def pair(self, uart):
+    def pair(self, uart, boot_id):
         token = secrets.token_hex(16)
-        self.ssh("sh", "-c", f"echo {token} > /dev/ttyAMA10", check=True, timeout=10)
-        uart.wait(token, 5)
+        result = self.ssh("python3", "-I", "-c", self.helper, self.args.card, boot_id, token, timeout=15)
+        if result.returncode:
+            raise RuntimeError("Pi OS UART check failed: " + result.stderr.decode().strip())
+        if result.stdout:
+            print(result.stdout.decode().strip(), flush=True)
+        uart.wait(token, 5, description="Pi OS challenge at 115200 baud")
         print("SSH and UART match", flush=True)
 
     def require_hdmi(self):
@@ -165,7 +169,8 @@ def main():
     parser.add_argument(
         "--check",
         action="store_true",
-        help="check the board, UART and any HDMI requirement without building, writing the slot or rebooting",
+        help="check the board, UART and any HDMI requirement, restoring an idle Pi OS console to 115200 if needed. "
+        "Skips building, writing the slot and rebooting",
     )
     args = parser.parse_args()
     if not re.fullmatch("[0-9a-f]{8}", args.card):
@@ -181,7 +186,7 @@ def main():
     directory.mkdir(parents=True)
     print(f"Pi OS {boot_id}, partition 1, tryboot=0. Evidence in {directory}", flush=True)
     with (directory / "uart.log").open("xb") as log, console.connect(args.port, log) as uart:
-        board.pair(uart)
+        board.pair(uart, boot_id)
         if args.profile == "movenet":
             board.require_hdmi()
         if args.check:

@@ -69,6 +69,28 @@ Pi OS reported both HDMI ports disconnected. QNX Screen still reported a 1024 ×
 
 All three runs completed optional Ethernet configuration. Launch Manager exited with status zero. Sensor, I²C4, I²C6, Screen and DRM exited in order and the device endpoints disappeared. Firmware selected partition 1 on each normal reboot. Pinned SSH confirmed a fresh Linux boot ID, the unchanged selector and `tryboot=0` each time.
 
+### Debug Probe reconnects and COM5
+
+On 25 December 2026 the lab used WSL, Windows PowerShell 5.1 and Microsoft's `usbser` driver (10.0.26100.10248) with a Raspberry Pi Debug Probe on COM5. Two different failures had prevented SSH-to-UART pairing.
+
+**Baud rate change.** On Pi OS with Linux 6.18.65 and util-linux 2.41.5, the kernel specified `console=ttyAMA10,115200`. The serial login service ran `agetty --keep-baud 115200,57600,38400,9600`. We sampled `TIOCGICOUNT` and the live terminal speed over SSH while leaving the UART lead connected and the Pi powered. The Linux boot ID and getty PID stayed the same throughout.
+
+| UTC | Action | Cumulative UART BREAKs | Pi transmit rate |
+| --- | --- | --- | --- |
+| 22:35–22:36 | Pair after eight hours idle, then open, pair and close 12 times | 0 | 115200 |
+| 22:37:14–20 | Disconnect and reconnect only the probe's USB cable | 2 | 115200 |
+| 22:38:00–08 | Repeat the USB disconnect and reconnect | 4 | 57600 |
+| 22:38:20 | Original `--check` on `03d9252` opened COM5 at 115200 and timed out with 62 garbled bytes | 4 | 57600 |
+| 22:40:03 | Updated `--check` restored the configured rate and paired successfully | 4 | 115200 |
+
+The receive count increased by four. Framing, overrun and parity counts stayed at zero. Hardware and software flow control were off. The observed sequence fits the [PL011 driver](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/drivers/tty/serial/amba-pl011.c#L350-L378) and [serial SysRq handling](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/include/linux/serial_core.h#L1310-L1329) consuming the first BREAK of a pair. With these terminal settings, [agetty handles a NUL](https://github.com/util-linux/util-linux/blob/v2.41.5/term-utils/agetty.c#L2243-L2252) by [selecting the next speed](https://github.com/util-linux/util-linux/blob/v2.41.5/term-utils/agetty.c#L2114-L2133). With `--keep-baud`, its first explicit choice repeats 115200. The next is 57600. The earlier failed challenge at 14:11:50 produced 61 garbled bytes after USB removals at 11:04 and 14:01. We have no BREAK counters from that boot.
+
+**Windows access and timeouts.** At 10:58–11:02, two bridge timeouts and two access denials left empty UART logs. The original bridge had no separate open acknowledgement. We reproduced [access denial](https://learn.microsoft.com/en-us/dotnet/api/system.io.ports.serialport.open?view=netframework-4.8.1) by deliberately opening COM5 from a second reader. The first reader still paired. After it closed, the next reader opened normally. A 20-second sleep in the original reader also released the port after timeout cleanup. The persistent failure remains unexplained. No matching USB removal preceded those errors in the Windows Kernel-PnP log.
+
+The [updated bridge](../../deploy/qnx/rpi5/tryboot/console.py) passed ten consecutive open, pair and close cycles. Separate 20-second delays injected before open, during a read and before disposal each produced the corresponding timeout. COM5 reopened after each one. These sleeps exercise process cleanup. They do not reproduce a stalled driver.
+
+**Boot regression.** At 22:42:50 and 22:43:54 UTC we verified the existing `59f99724…` MoveNet slot read-only and booted it once per run. Each reader stayed open from pairing through QNX startup, headless IMX708 and MoveNet progress over LoLa shared memory, four healthy Alive monitors, ordered shutdown and the Linux boot banner. Each run returned to a fresh Pi OS boot on partition 1 with `tryboot=0` and the selector unchanged. A final `--check` paired at 115200. No Windows driver, power policy, probe firmware or persistent Pi settings changed.
+
 ### Local return by button or timeout
 
 On 25 December 2026 the Pi 5 Model B Rev 1.1 ran the [diagnostic MoveNet image](../../deploy/qnx/rpi5/tryboot/README.md#local-return-by-button-or-timeout) headlessly with immutable policy `3487152093`, the ordinary BSP `wdtkick` and genuine S-CORE LoLa shared memory. The Pi OS device tree identified the [active-low power key](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b.dts#L2459-L2469) as BCM2712 GPIO20, key code 116, with 50 ms debounce. The [BSP register definitions](https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/blob/573dda1a1ca387551e5413eeb84db5a4721e5ce3/src/hardware/startup/boards/bcm/bcm2712/rpi5/board.h#L69-L82) locate the controller at `0x107d508500`. The [reader](../../deploy/qnx/rpi5/trial_button.cpp) maps the direction and data registers read-only and requires stable idle, press and release.

@@ -69,6 +69,25 @@ Pi OS reported both HDMI ports disconnected. QNX Screen still reported a 1024 ×
 
 All three runs completed optional Ethernet configuration. Launch Manager exited with status zero. Sensor, I²C4, I²C6, Screen and DRM exited in order and the device endpoints disappeared. Firmware selected partition 1 on each normal reboot. Pinned SSH confirmed a fresh Linux boot ID, the unchanged selector and `tryboot=0` each time.
 
+### Local return by button or timeout
+
+On 25 December 2026 the Pi 5 Model B Rev 1.1 ran the [diagnostic MoveNet image](../../deploy/qnx/rpi5/tryboot/README.md#local-return-by-button-or-timeout) headlessly with immutable policy `3487152093`, the ordinary BSP `wdtkick` and genuine S-CORE LoLa shared memory. The Pi OS device tree identified the [active-low power key](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b.dts#L2459-L2469) as BCM2712 GPIO20, key code 116, with 50 ms debounce. The [BSP register definitions](https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/blob/573dda1a1ca387551e5413eeb84db5a4721e5ce3/src/hardware/startup/boards/bcm/bcm2712/rpi5/board.h#L69-L82) locate the controller at `0x107d508500`. The [reader](../../deploy/qnx/rpi5/trial_button.cpp) maps the direction and data registers read-only and requires stable idle, press and release.
+
+| UTC start | Trigger and elapsed time on QNX | IMX708 | MoveNet | Viewer | Screen posts |
+| --- | --- | --- | --- | --- | --- |
+| 14:21:18 | Physical short press, 41,128 ms | 135 → 613 | 132 → 610 | 135 → 614 | 136 → 614 |
+| 14:23:08 | Local timeout, 120,009 ms | 132 → 611 | 129 → 607 | 132 → 612 | 133 → 612 |
+
+Both trials reached FullVision with four healthy Alive monitors. Screen posted at 1024 × 600 with no HDMI display connected. The board stopped Launch Manager with status zero, then Sensor, I²C4, I²C6, Screen and DRM, checked that the endpoints had disappeared and issued `shutdown -S reboot`. No host shutdown command was sent. The debug probe remained attached. The board remained responsive. Kernel hangs and physical cable removal remain untested.
+
+The first image had SHA-256 `ad388c9f2a78567d6a37a6c2f7b558959d8d751f08ab75c13f06f0826b19471c`. Two concurrent startup messages interleaved on UART, so the automated readiness check failed. A second passive capture recorded the physical button event and complete return. Pinned SSH confirmed a fresh Pi OS boot on partition 1 with the unchanged selector and cleared trial flag. The second image, SHA-256 `5f3cdee4fa0b7f08572c8dc5464198c02088e5e5494fedbdf6869e9daf3b4ed1`, recorded readiness in a root-only RAM file. The timeout run passed automatically, including the fresh Pi OS boot, selector and cleared trial flag checks. The physical button test predates this readiness change.
+
+At 14:26:12 UTC the host restored the 24 December `59f99724…` ordinary MoveNet IFS to partition 3, checked the full digest on remount and ran the usual UART-managed headless trial. All four Alive checks passed, camera advanced from 135 to 617 and Screen posts advanced from 135 to 619. Orderly shutdown returned to a fresh Pi OS boot on partition 1.
+
+### DRM watchdog isolation experiment
+
+On the same board, a separate diagnostic policy omitted only the `rpi5_drm_init_t` mapping of `0x107d200000–0x107d200fff`. On two boots, a read-only 10 ms sampler saw no reload above the BSP's 167,500 ticks over 20 seconds each. DRM reported a failed physical mapping, registered `card0` with both HDMI connectors and never created `card1`. The second boot continued the normal startup sequence past the missing device check. The Screen allocator tried to open `/dev/dri/card1` and aborted with status 134. Both tests stopped the remaining DRM initialization process after a zero manager exit and returned to Pi OS. The reviewed policy retains the mapping. This experiment rules out simply removing that permission with the pinned graphics stack.
+
 ## Raspberry Pi 5 Screen and IMX708 prerequisites
 
 The local SDP 8.0.5 AArch64 build assembled both firmware and U-Boot multimedia IFS variants, both synthetic-only variants, and the Logging build targets. The multimedia IFS audits checked the boot scripts, the packaged Screen and Camera API runtime, both AArch64 probe ELFs and their shared library dependencies. The multimedia images each occupy 71,328,256 bytes. The local SHA-256 values were `8a7500935a9be2879e40ef1b865850da993a0e4350a6cf8bdfd0848fc3069200` for firmware and `8e283d7447f43f97101cac66367d3431db284380f48b4df6f361aeb906f617dd` for U-Boot. [Pinned dependency inventory](../../deploy/qnx/rpi5/multimedia/packages.json)

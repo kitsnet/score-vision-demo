@@ -137,6 +137,9 @@ class MoveNetTest(unittest.TestCase):
         for profile in ("movenet", "movenet-headless"):
             self.assertEqual(run.build(None, profile).name, "ifs-rpi5-multimedia.bin")
             self.assertEqual(invoke.call_args.args[0][-1], "//deploy/qnx/rpi5:multimedia_image")
+        for profile in ("movenet-button", "movenet-timeout"):
+            self.assertEqual(run.build(None, profile).name, "ifs-rpi5-multimedia-return.bin")
+            self.assertEqual(invoke.call_args.args[0][-1], "//deploy/qnx/rpi5:multimedia_return_image")
         self.assertEqual(run.build(None, "synthetic").name, "ifs-rpi5.bin")
         self.assertEqual(invoke.call_args.args[0][-1], "//deploy/qnx/rpi5:image")
 
@@ -229,6 +232,68 @@ class MoveNetTest(unittest.TestCase):
                     self.assertIn("MoveNet", console.trial(uart, 12345, "movenet-headless"))
                     uart.wait.assert_called_with("Booting Linux", 90, "shutdown -S reboot")
                 shutdown.assert_called_once_with(uart)
+
+
+class LocalReturnTest(unittest.TestCase):
+    READY = "TRIAL_RETURN armed gpio20=input timeout_s=120\n"
+    RETURN = """TRIAL_RETURN trigger=button elapsed_ms=41128
+TRIAL_RETURN manager=702 status=0
+TRIAL_RETURN stopped rpi5_sensor_t
+TRIAL_RETURN stopped rpi5_i2c4_run_t
+TRIAL_RETURN stopped rpi5_i2c6_run_t
+TRIAL_RETURN stopped rpi5_screen_t
+TRIAL_RETURN stopped rpi5_drm_t
+TRIAL_RETURN endpoints clear, rebooting
+MSIX RP1 server exiting
+RPi: BOOTSYS
+Trying partition: 1
+Booting Linux
+"""
+
+    @patch.object(console.time, "sleep")
+    def test_return_is_local_and_trigger_specific(self, _sleep):
+        for trigger, elapsed in (("button", "41128"), ("timeout", "120005")):
+            uart = Mock()
+            uart.wait.side_effect = [BOOT, self.RETURN.replace("button", trigger).replace("41128", elapsed)]
+            uart.shell.side_effect = ["", live_sample(1), live_sample(2), STARTUP, HEALTH, self.READY]
+            result = console.trial(uart, 12345, "movenet-" + trigger)
+            self.assertIn(f"Local {trigger} after {elapsed} ms", result)
+            self.assertEqual(uart.shell.call_args.args, ("cat /var/score-vision/trial-return.ready",))
+            self.assertEqual(len(uart.wait.call_args.args), 2)  # No host reboot command.
+
+    def test_timeout_cannot_pass_as_press_or_vice_versa(self):
+        with self.assertRaises(ValueError):
+            console.verify_return(self.READY + self.RETURN, "702", "timeout")
+        with self.assertRaises(ValueError):
+            console.verify_return(self.READY + self.RETURN.replace("button", "timeout"), "702", "timeout")
+        with self.assertRaises(ValueError):
+            console.verify_return(self.READY + self.RETURN.replace("41128", "120000"), "702", "button")
+
+    def test_require_complete_ordered_shutdown_and_firmware_evidence(self):
+        text = self.READY + self.RETURN
+        for marker in text.splitlines():
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                console.verify_return(text.replace(marker, ""), "702", "button")
+        for invalid in (
+            text.replace("i2c4", "swap").replace("i2c6", "i2c4").replace("swap", "i2c6"),
+            text.replace("manager=702", "manager=7020"),
+            text.replace("status=0", "status=1"),
+            text.replace("RPi: BOOTSYS", "RPi: BOOTSYS\nRPi: BOOTSYS"),
+            text.replace("MSIX", "TRIAL_RETURN failed\nMSIX"),
+            text + self.RETURN,
+        ):
+            with self.assertRaises(ValueError):
+                console.verify_return(invalid, "702", "button")
+
+    @patch.object(console.time, "sleep")
+    def test_failed_health_never_starts_a_second_teardown(self, _sleep):
+        uart = Mock()
+        uart.wait.return_value = BOOT
+        uart.shell.side_effect = ["", live_sample(1), live_sample(2), STARTUP, ""]
+        with self.assertRaisesRegex(ValueError, "FullVision"):
+            console.trial(uart, 12345, "movenet-timeout")
+        self.assertEqual(uart.shell.call_count, 5)
+        uart.wait.assert_called_once_with("VISION_BOOT starting serial shell", 90)
 
 
 class PreflightTest(unittest.TestCase):

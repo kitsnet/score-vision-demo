@@ -19,6 +19,7 @@ class ShellDependenciesTest(unittest.TestCase):
         sources = {
             "/proc/boot/boot-steps.sh": PI / "boot-steps.sh",
             "/proc/boot/network.sh": PI / "network.sh",
+            "/proc/boot/trial-return.sh": PI / "trial-return.sh",
             "/proc/boot/start-board.sh": PI / "start-board.sh",
             "/proc/boot/start-ssh.sh": PI / "start-ssh.sh",
             "/proc/boot/start-vision.sh": PI / "start-vision.sh",

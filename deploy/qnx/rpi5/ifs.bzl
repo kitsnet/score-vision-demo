@@ -35,6 +35,8 @@ def _rpi5_ifs_impl(ctx):
         audit_args.add("--collection-policy", ctx.file.collection_policy)
         audit_args.add("--collection-config", ctx.file.collection_config)
         audit_inputs.extend([ctx.file.collection_policy, ctx.file.collection_config])
+    if ctx.attr.trial_return:
+        audit_args.add("--trial-return")
     if ctx.attr.movenet:
         audit_args.add("--movenet")
     ctx.actions.run(
@@ -58,6 +60,7 @@ _rpi5_ifs = rule(
         hailo = attr.string(default = "none", values = ["none", "probe", "live"]),
         multimedia_inventory = attr.label(allow_single_file = True),
         movenet = attr.bool(),
+        trial_return = attr.bool(),
         policy = attr.label(allow_single_file = True, mandatory = True),
         startup = attr.label(allow_single_file = True, mandatory = True),
         _shell_dependencies = attr.label(
@@ -73,7 +76,7 @@ _rpi5_ifs = rule(
     toolchains = [QNX_FS_TOOLCHAIN],
 )
 
-def rpi5_image(name, out, extra_build_files, uboot = None, collection_policy = None, hailo = "none", **kwargs):
+def rpi5_image(name, out, extra_build_files, uboot = None, collection_policy = None, hailo = "none", trial_return = False, **kwargs):
     """Declare one firmware image and optionally its (target, output) U-Boot pair."""
     collection_config = None
     if collection_policy:
@@ -81,7 +84,7 @@ def rpi5_image(name, out, extra_build_files, uboot = None, collection_policy = N
         collection_config = "//deploy/qnx/security:collection/" + service + ".cfg"
         extra_build_files = extra_build_files + ["policy-collection.build"]
 
-    images = [(name, out, ":firmware.build")]
+    images = [(name, out, ":trial-return.build" if trial_return else ":firmware.build")]
     if uboot:
         uboot_name, uboot_out = uboot
         images.append((uboot_name, uboot_out, ":uboot.build"))
@@ -90,6 +93,7 @@ def rpi5_image(name, out, extra_build_files, uboot = None, collection_policy = N
             name = target,
             out = output,
             build_file = bootstrap,
+            trial_return = trial_return,
             extra_build_files = extra_build_files,
             collection_policy = collection_policy,
             collection_config = collection_config,

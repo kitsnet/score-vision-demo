@@ -54,9 +54,9 @@ The Pi firmware device tree identified a Hailo-8L HAT. HailoRT 4.14.0 reported H
 
 ### Unattended Pi 5 trials
 
-Attended [network deployment](../deploy/qnx/rpi5/tryboot/README.md) can proceed with UART and independent reset access. The one-shot selector chooses Pi OS on the next boot. It cannot reset a hung candidate.
+Attended [network deployment](../deploy/qnx/rpi5/tryboot/README.md) can proceed with UART and independent reset access. The one-shot selector chooses Pi OS on the next boot. It cannot reset a hung candidate. The [local return experiment](verification/pi5-bring-up.md#local-return-by-button-or-timeout) lets a responsive MoveNet trial shut down without a final UART command. The normal images keep their existing shutdown behavior.
 
-- Resolve watchdog ownership or provide an independent board reset. On the tested QNX 8.0.5 image, `drm-rpi5` periodically reloaded the BCM2712 watchdog. Stopping the BSP feeder could leave the board running past its deadline. Keep the standard images unchanged while investigating this separately.
+- Resolve watchdog ownership or provide an independent board reset. On the tested QNX 8.0.5 image, `drm-rpi5` periodically reloaded the BCM2712 watchdog. Stopping the BSP feeder could leave the board running past its deadline. Denying DRM the power-manager page also prevented Screen from opening its required second DRM device. Keep the standard images unchanged while investigating this separately.
 - Before enabling unattended trials, demonstrate bounded recovery with a stalled boot, a stalled manager and an interrupted multimedia shutdown. Include loss of the watchdog service with DRM active, at different points in its reload cycle. Require a fresh Pi OS boot on partition 1 with `tryboot=0`, unchanged selector and no manual intervention. Verify orderly shutdown still succeeds.
 
 ## Records by topic

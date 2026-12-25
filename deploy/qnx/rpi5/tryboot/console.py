@@ -111,12 +111,39 @@ def check_health(text):
     return f"FullVision, four Alive checks OK, overlays {frames[0][1]} to {sequence}"
 
 
+def verify_return(text, pid, trigger):
+    observed = re.findall(r"TRIAL_RETURN trigger=(\w+) elapsed_ms=(\d+)", text)
+    if len(observed) != 1 or observed[0][0] != trigger:
+        raise ValueError(f"expected a local {trigger} reboot, observed {observed}")
+    elapsed = int(observed[0][1])
+    minimum, limit = (1, 120000) if trigger == "button" else (120000, 125000)
+    if not minimum <= elapsed < limit:
+        raise ValueError(f"unexpected {trigger} time {elapsed} ms")
+    records = [
+        "TRIAL_RETURN armed gpio20=input timeout_s=120",
+        f"TRIAL_RETURN trigger={trigger} elapsed_ms={elapsed}",
+        f"TRIAL_RETURN manager={pid} status=0",
+        *(f"TRIAL_RETURN stopped {service}" for service, _ in movenet.SERVICES),
+        "TRIAL_RETURN endpoints clear, rebooting",
+    ]
+    if re.findall(r"TRIAL_RETURN [^\n]+", text) != records:
+        raise ValueError("unexpected local shutdown record or service order")
+    if text.count("RPi: BOOTSYS") != 1:
+        raise ValueError("expected exactly one firmware restart")
+    for marker in (records[-1], "MSIX RP1 server exiting", "RPi: BOOTSYS", "Trying partition: 1\n", "Booting Linux"):
+        _, found, text = text.partition(marker)
+        if not found:
+            raise ValueError(f"missing or out-of-order local return evidence: {marker!r}")
+    return f"Local {trigger} after {elapsed} ms, orderly multimedia shutdown"
+
+
 def trial(console, image_size, profile="synthetic"):
     boot = console.wait("VISION_BOOT starting serial shell", 90)
     manager = re.search(r"VISION_BOOT launch_manager pid=([1-9]\d*)\b", boot)
     if not manager:
         raise ValueError("no managed QNX startup on the UART")
     pid = manager.group(1)
+    local_return = profile in ("movenet-button", "movenet-timeout")
     try:
         if not re.search(
             r"TRYBOOT_A_B_MODE.*?Trying partition: 3\b.*?Read ifs-rpi5\.bin bytes\s+"
@@ -144,23 +171,38 @@ def trial(console, image_size, profile="synthetic"):
             result = check_health(report)
         else:
             check_lifecycle(report)
-            result = "FullVision, four Alive checks OK, " + movenet.check(
-                report, samples, profile == "movenet-headless"
-            )
+            result = "FullVision, four Alive checks OK, " + movenet.check(report, samples, profile != "movenet")
         network = re.search(r"VISION_BOOT optional-network (ethernet-config OK|FAILED [^\n]+)", boot + report)
         note = network.group(1) if network else "still pending at shutdown"
         result += f"\nOptional QNX network: {note}"
         print(result, flush=True)
-        return result
     finally:
-        print("Stopping Launch Manager and requesting a normal boot", flush=True)
-        console.shell(
-            f'cd /var/score-vision && test "$(cat launch_manager.pid)" = {pid} && kill -TERM {pid} && '
-            'waitfor /var/score-vision/launch_manager.exit 40 && test "$(cat launch_manager.exit)" = 0',
-            48,
-        )
-        if profile != "synthetic":
-            movenet.stop(console)
-        back = console.wait("Booting Linux", 90, "shutdown -S reboot")
-        if "Trying partition: 1\n" not in back:
-            raise ValueError("missing Linux partition selection on return")
+        # Never race the diagnostic image's own shutdown, even on a failed observation.
+        if not local_return:
+            print("Stopping Launch Manager and requesting a normal boot", flush=True)
+            console.shell(
+                f'cd /var/score-vision && test "$(cat launch_manager.pid)" = {pid} && kill -TERM {pid} && '
+                'waitfor /var/score-vision/launch_manager.exit 40 && test "$(cat launch_manager.exit)" = 0',
+                48,
+            )
+            if profile != "synthetic":
+                movenet.stop(console)
+            back = console.wait("Booting Linux", 90, "shutdown -S reboot")
+            if "Trying partition: 1\n" not in back:
+                raise ValueError("missing Linux partition selection on return")
+    if local_return:
+        trigger = profile.removeprefix("movenet-")
+        ready = console.shell("cat /var/score-vision/trial-return.ready")
+        if "TRIAL_RETURN armed gpio20=input timeout_s=120" not in ready:
+            raise ValueError("no confirmed GPIO input, leave the button alone and allow the local timeout")
+        if trigger == "button":
+            print("Press and release the Pi 5 power button once now. Do not hold it.", flush=True)
+        else:
+            print("Waiting for the local timeout without sending further commands", flush=True)
+        back = console.wait("Booting Linux|TRIAL_RETURN failed", 270)
+        if "TRIAL_RETURN failed" in back:
+            raise RuntimeError("local shutdown failed, inspect the UART log")
+        summary = verify_return(ready + back, pid, trigger)
+        print(summary, flush=True)
+        result += "\n" + summary
+    return result

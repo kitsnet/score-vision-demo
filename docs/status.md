@@ -13,6 +13,8 @@ The demo runs on Linux x86_64, QNX 8 x86_64 under KVM and a physical Raspberry P
 | Linux, managed | Separate ITF Docker scenarios covered crash recovery, bounded initialization failure and Alive Supervision with orderly shutdown. The HUD distinguished exits from Alive failures and retained recovery history. | [ITF scenarios](verification/linux.md#linux-recovery-on-24-december-2026) · [State Manager](verification/linux.md#state-manager-recovery-policy) · [Multicast logs](verification/logging.md#earlier-linux-and-qnx-runs) |
 | QNX x86_64, SDP 8.0.5, KVM | All five targets passed. Separate autonomous guests exercised crash recovery with authorization probes and Alive Supervision under immutable policy. One staged initialization failure remains under investigation. | [Guest results](verification/qnx-x86_64.md#qnx-sdp-805-migration) · [Intermittent failure](verification/qnx-x86_64.md#staged-initialization-failure-on-kvm) |
 | AArch64 assembly | All nine Pi variants and five additional dummy builds passed packed image audits locally. Only the two live Hailo images package the native client, worker and supervisor. Hosted assembly covered the synthetic pair. | [Audits](verification/pi5.md#image-variants-and-policy-comparison) · [Estimator packaging](verification/pi5.md#estimator-packaging) · [Hosted builds](verification/pi5.md#hosted-synthetic-images) |
+| Pi 5, maintenance OS | WSL uploaded the synthetic QNX boot set to Pi RAM over SFTP. All eight file hashes matched. Key-only access survived a Linux reboot. | [SFTP verification](verification/pi5-bring-up.md#upload-to-raspberry-pi-os-over-sftp) |
+| Physical Pi 5, SD multiboot | Three synthetic and three headless IMX708/MoveNet trials reached FullVision on partition 3 and returned to Pi OS with the trial flag clear. All three live runs stopped the five multimedia services cleanly. | [Automated deployment and return](verification/pi5-bring-up.md#automated-deployment-and-return) |
 | Physical Pi 5, synthetic | PPM overlays continued through an Ethernet interruption and after boot without a cable. | [SDP 8.0.4 bring-up](verification/pi5-bring-up.md#ethernet-loss-and-cold-boot) |
 | Physical Pi 5, MoveNet | Live HDMI video continued through estimator SIGKILL and SIGSTOP. The HUD identified each cause. Overlays resumed with a new estimator epoch. | [Recovery HUD](verification/pi5.md#demonstration-status-hud) · [Live video](verification/pi5.md#low-latency-live-presentation) · [Ethernet logs](verification/logging.md#raspberry-pi-5-ethernet-capture-on-10-december-2026) |
 | Physical Pi 5, live Hailo | Verified tracking, inference under immutable policy, managed estimator recovery and independent worker and driver recovery across several images. | [Hailo results by policy and fault](#hailo-on-raspberry-pi-5) |
@@ -34,7 +36,7 @@ The Pi firmware device tree identified a Hailo-8L HAT. HailoRT 4.14.0 reported H
 
 ## Limits of the results
 
-- **Image identity.** The 16 and 24 December 2026 audits verified assembly. Those local images were not booted. Physical results apply to the particular firmware, policy and workload recorded for each run.
+- **Image identity.** The 16 and 24 December 2026 assembly audits and the separate [SD boot trials](verification/pi5-bring-up.md#one-shot-qnx-boot-from-raspberry-pi-os) cover different builds. Physical results apply to the particular firmware, policy and workload recorded for each run.
 - **Video timing.** In the [moving-scene sample](verification/pi5.md#low-latency-live-presentation), Screen accepted 30.03 posts/s. Median capture-to-post time was 21.99 ms and median displayed pose age was 152.64 ms. Posting ends at Screen submission, before HDMI scanout. The viewer reused the latest valid pose across frames with [MoveNet at 192 pixels and one thread](verification/inference.md#pi-5-movenet-configuration-sweep).
 - **Hailo timing.** The 20-minute run counted worker completions. Current [estimator statistics](quickstart/hailo.md#boot-and-verify-inference) count validated replies. Neither rate measures accuracy or latency to HDMI. Service recovery timings start at the first unavailable record. HUD timings start at settled fallback, after fault detection.
 - **Recovery.** The State Manager bounds its own FullVision requests after successful fallback. If a required fallback member keeps failing, [Launch Manager can restart that member repeatedly](verification/linux.md#launch-manager-fallback-activation-failure). Local TCG runs have exposed [timing and shutdown failures](verification/qnx-x86_64.md#lifecycle-alive-supervision-before-the-shared-timing-change). Hosted validation requires KVM.
@@ -48,7 +50,14 @@ The Pi firmware device tree identified a Hailo-8L HAT. HailoRT 4.14.0 reported H
 - Investigate the [HAT identity discrepancy](experiments/hailo-qnx.md#observations) and the [LoLa inotify errors](experiments/hailo-qnx.md#alive-supervision-with-hailo-inference) observed during otherwise successful activations.
 - Compare MoveNet and Hailo on the same labelled footage from the intended camera position. The [paired replay](verification/inference.md#pi-5-movenet-configuration-sweep) used a small unlabelled sample.
 - Measure resource cleanup and throughput under sustained load and repeated forced exits. Include a consumer killed while holding a middleware sample.
-- Obtain separate EEPROM recovery media before attempting [physical network boot](experiments/rpi5-network-boot.md). The working deployment boots from SD.
+- Verify visible HDMI overlays with a person in frame during a [MoveNet SD trial](verification/pi5-bring-up.md#headless-movenet-deployment-and-return). The [TFTP investigation](experiments/rpi5-network-boot.md) still needs a verified EEPROM recovery procedure before any EEPROM changes.
+
+### Unattended Pi 5 trials
+
+Attended [network deployment](../deploy/qnx/rpi5/tryboot/README.md) can proceed with UART and independent reset access. The one-shot selector chooses Pi OS on the next boot. It cannot reset a hung candidate.
+
+- Resolve watchdog ownership or provide an independent board reset. On the tested QNX 8.0.5 image, `drm-rpi5` periodically reloaded the BCM2712 watchdog. Stopping the BSP feeder could leave the board running past its deadline. Keep the standard images unchanged while investigating this separately.
+- Before enabling unattended trials, demonstrate bounded recovery with a stalled boot, a stalled manager and an interrupted multimedia shutdown. Include loss of the watchdog service with DRM active, at different points in its reload cycle. Require a fresh Pi OS boot on partition 1 with `tryboot=0`, unchanged selector and no manual intervention. Verify orderly shutdown still succeeds.
 
 ## Records by topic
 

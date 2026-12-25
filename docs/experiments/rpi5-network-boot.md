@@ -2,7 +2,7 @@
 
 [Verification status](../status.md)
 
-**Physical testing awaits separate EEPROM recovery media.** The known-good QNX SD remains the development path. Serial diagnostics confirmed the SD deployment reached IMX708 capture, MoveNet inference and HDMI display initialization. Neither network boot path was exercised on the Pi. The investigation made no changes to the EEPROM or SD.
+**TFTP testing awaits separate EEPROM recovery media.** For routine image trials use the [verified one-shot SD boot](../verification/pi5-bring-up.md#automated-deployment-and-return). It uses the installed EEPROM and needs no TFTP server. Serial diagnostics confirmed the SD deployment reached IMX708 capture, MoveNet inference and HDMI display initialization. Neither network boot path was exercised on the Pi. The investigation made no changes to the EEPROM or SD.
 
 ## Boot paths
 
@@ -11,7 +11,7 @@
 
 ## EEPROM and recovery
 
-Only the known-good QNX SD was available. Before applying any EEPROM change, use separate bootable Raspberry Pi OS or recovery media to save the installed EEPROM version, original configuration and matching bootloader image. Confirm the recovery medium can boot and obtain explicit maintainer approval for the proposed change. Use the same EEPROM release for the configuration trial if suitable. [Raspberry Pi EEPROM tools and recovery](https://github.com/raspberrypi/rpi-eeprom#using-rpi-eeprom-update)
+At the time of the TFTP investigation only the known-good QNX SD was available. Before applying any EEPROM change, use separate bootable Raspberry Pi OS or recovery media to save the installed EEPROM version, original configuration and matching bootloader image. Confirm the recovery medium can boot and obtain explicit maintainer approval for the proposed change. Use the same EEPROM release for the configuration trial if suitable. [Raspberry Pi EEPROM tools and recovery](https://github.com/raspberrypi/rpi-eeprom#using-rpi-eeprom-update)
 
 The proposed settings were `BOOT_ORDER=0xf12` (Ethernet, then SD, then repeat), `BOOT_UART=1`, `NET_BOOT_MAX_RETRIES=0` and `TFTP_IP=<host IPv4>`. A fixed directory can be tried with `TFTP_PREFIX=1` and `TFTP_PREFIX_STR=qnx/`. Check the actual TFTP requests for a prefix or root fallback. The multimedia IFS is about 86 MB. Compare the installed release with the September 23, 2025 BCM2712 TFTP block-counter rollover fix and capture the negotiated block size and full transfer. An EEPROM release change needs separate approval. [Boot order and TFTP settings](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#boot_order) · [BCM2712 release notes](https://github.com/raspberrypi/rpi-eeprom/blob/master/firmware-2712/release-notes.md#2025-09-23-fix-tftp-to-allow-larger-files-latest)
 

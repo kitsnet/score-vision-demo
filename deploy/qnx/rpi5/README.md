@@ -63,6 +63,8 @@ done
 cp deploy/qnx/rpi5/config.txt bazel-bin/deploy/qnx/rpi5/ifs-rpi5.bin "$boot_dir/"
 ```
 
+On a prepared multiboot card, [run a synthetic or live MoveNet trial from WSL](tryboot/README.md). The command uses Pi OS for SFTP and returns there after checking FullVision over the debug UART.
+
 ## First boot and development network
 
 Connect the Pi 5 dedicated debug UART to a 3.3 V serial adapter at **115200 baud, 8N1**, without flow control. Assert DTR when using the Raspberry Pi Debug Probe as the USB serial adapter. Expect BCM2712 and SMP kernel messages, then `VISION_BOOT Raspberry Pi 5 /dev/ser10`. The mandatory stages check `/dev/random` and `/dev/urandom`, both filesystem notification endpoints, and the QNX6 RAM mount. The wrapper tests a write, rename and read before starting Lifecycle. A failure reports the stage, command and status, then the serial shell opens. A healthy boot reports the immutable policy and Launch Manager PID before the serial shell opens. [QNX hardware setup](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp_raspberrypi.bcm2712.rpi5_8.0/topic/bsp_hw.html) · [Debug Probe UART](https://github.com/raspberrypi/debugprobe/blob/master/src/cdc_uart.c)

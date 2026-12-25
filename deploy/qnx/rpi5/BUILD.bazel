@@ -41,6 +41,7 @@ py_test(
     srcs = ["audit/shell_dependencies_test.py"],
     data = _BOOT_SCRIPTS + [
         "shell-dependencies.json",
+        "trial-return.sh",
         "//deploy/qnx:common/start-datarouter",
         "//deploy/qnx:common/startup.sh",
         "//deploy/qnx:common/vision-control",
@@ -383,4 +384,69 @@ rpi5_image(
     hailo = "live",
     multimedia_inventory = _MULTIMEDIA_INVENTORY,
     policy = "//deploy/qnx/security:hailo_enforced_policy",
+)
+
+cc_library(
+    name = "trial_button_state",
+    hdrs = ["trial_button.h"],
+)
+
+cc_test(
+    name = "trial_button_test",
+    size = "small",
+    srcs = ["trial_button_test.cpp"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":trial_button_state",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "trial_button",
+    srcs = ["trial_button.cpp"],
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+    deps = [":trial_button_state"],
+)
+
+pkg_files(
+    name = "trial_return_files",
+    srcs = [
+        "trial-return.sh",
+        ":trial_button",
+    ],
+    attributes = pkg_attributes(mode = "0500"),
+    prefix = "/",
+    renames = {
+        "trial-return.sh": "proc/boot/trial-return.sh",
+        ":trial_button": "bin/trial_button",
+    },
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+genrule(
+    name = "trial_return_boot",
+    srcs = [":firmware.build"],
+    outs = ["trial-return.build"],
+    cmd = """
+        awk '{ print } index($$0, " /proc/boot/start-vision.sh") { print "    /proc/boot/trial-return.sh &" }' $< > $@
+    """,
+    tags = ["manual"],
+    target_compatible_with = _QNX_AARCH64,
+)
+
+rpi5_image(
+    name = "multimedia_return_image",
+    srcs = _MULTIMEDIA_INPUTS + [
+        ":trial_return_files",
+        "//deploy/qnx:enforced_multimedia_payload",
+    ],
+    out = "ifs-rpi5-multimedia-return.bin",
+    extra_build_files = _MULTIMEDIA_BUILD_FILES,
+    movenet = _MOVENET,
+    multimedia_inventory = _MULTIMEDIA_INVENTORY,
+    policy = _POLICY,
+    trial_return = True,
 )

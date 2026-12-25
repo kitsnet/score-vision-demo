@@ -22,7 +22,18 @@
       "sources": "/proc/boot/boot-steps.sh"
     }
   },
+  "trial_return_startup": {
+    "sha256": "131d9582596a6ffbc1f49ebb8fc450e2434d18175ea3b8e6c2eb4877e1e977f0",
+    "commands": "wdtkick devc-serpl011-rpi5 pipe /proc/boot/start-vision.sh /proc/boot/trial-return.sh /bin/sh",
+    "procnto": "procmgr_symlink waitfor reopen display_msg"
+  },
   "scripts": {
+    "/proc/boot/trial-return.sh": {
+      "sha256": "f3504dc3bbf87cee129fc1eb1c82eee79c0c6d16df0fd546330cf93e29333a50",
+      "optional": true,
+      "commands": "/bin/trial_button pidin printf grep cat waitfor sleep /sbin/shutdown",
+      "builtins": "cd echo exec exit kill return set test trap umask"
+    },
     "/proc/boot/startup-script": {
       "sha256": "2e067d5629c8527cb92709b4d302033fb1e05c938d80f14cec25efc19b755e90",
       "commands": "wdtkick devc-serpl011-rpi5 pipe /proc/boot/start-vision.sh /bin/sh",

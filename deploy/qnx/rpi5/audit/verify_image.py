@@ -46,7 +46,14 @@ def audit(args, work):
         )
     check_hailo(image, args.hailo, collection, args.movenet)
     report.append(f"Hailo variant verified: {args.hailo}")
-    report.extend(check_shell(image, json.loads(args.review.read_text()), readelf, sdk_target, collection))
+    review = json.loads(args.review.read_text())
+    for path in ("/proc/boot/trial-return.sh", "/bin/trial_button"):
+        if (path in image.executables) != args.trial_return or (path in image.entries) != args.trial_return:
+            raise ValueError(f"{path}: unexpected trial return configuration")
+    if args.trial_return:
+        review["scripts"]["/proc/boot/startup-script"] = review["trial_return_startup"]
+        report.append("Diagnostic startup with local trial return")
+    report.extend(check_shell(image, review, readelf, sdk_target, collection))
     if args.multimedia_inventory:
         multimedia = json.loads(args.multimedia_inventory.read_text())
         report.extend(check_multimedia(image, multimedia, readelf, args.movenet))
@@ -65,6 +72,7 @@ def main():
     parser.add_argument("--collection-config", type=Path)
     parser.add_argument("--hailo", choices=("none", "probe", "live"), required=True)
     parser.add_argument("--movenet", action="store_true")
+    parser.add_argument("--trial-return", action="store_true")
     args = parser.parse_args()
     try:
         with tempfile.TemporaryDirectory() as work_directory:

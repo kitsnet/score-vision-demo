@@ -23,6 +23,8 @@ PROFILES = {
     "synthetic": ("image", install.IMAGE),
     "movenet": ("multimedia_image", "ifs-rpi5-multimedia.bin"),
     "movenet-headless": ("multimedia_image", "ifs-rpi5-multimedia.bin"),
+    "movenet-button": ("multimedia_return_image", "ifs-rpi5-multimedia-return.bin"),
+    "movenet-timeout": ("multimedia_return_image", "ifs-rpi5-multimedia-return.bin"),
 }
 
 
@@ -143,7 +145,10 @@ def main():
         "--profile",
         choices=PROFILES,
         default="synthetic",
-        help="movenet requires an attached display, movenet-headless tests the camera, inference and viewer without requiring Screen posts",
+        help=(
+            "movenet requires a display. The other MoveNet profiles are headless. "
+            "movenet-button and movenet-timeout test board-initiated reboot after a short press or 120 seconds."
+        ),
     )
     parser.add_argument("--card", required=True, help="expected eight-digit MBR ID in lower-case hex")
     parser.add_argument("--port", required=True, help="Windows debug probe port, e.g. COM5")

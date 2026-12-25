@@ -10,6 +10,8 @@ This walkthrough starts with synthetic video, then adds a Camera Module 3 (IMX70
 
 These images enforce an immutable security policy. Use [collection images](../security.md#policy-development-for-hardware-and-services) only for diagnostics. [Board measurements](../verification/pi5.md) · [Hailo service recovery results](../experiments/hailo-qnx.md#supervised-pi-5-results)
 
+For repeated tests on a prepared multiboot card, [deploy a synthetic or MoveNet image over SFTP from WSL](../../deploy/qnx/rpi5/tryboot/README.md). Raspberry Pi OS remains the default. Keep the debug UART connected and reset access available.
+
 ## Stage and build
 
 Use your own licensed QNX SDP 8.0.5 and stage the pinned SDK and BCM2712 PCI 3.0 package in the same distribution directory. Start with the synthetic image to isolate boot and runtime storage from camera and display setup. [BSP, package and boot variants](../../deploy/qnx/rpi5/README.md#bsp-and-sdk)

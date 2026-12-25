@@ -3,6 +3,7 @@
 
 """Host tests for the scratch-card workflow. Never contact hardware."""
 
+from contextlib import chdir
 import io
 from pathlib import Path
 import tempfile
@@ -228,6 +229,42 @@ class MoveNetTest(unittest.TestCase):
                     self.assertIn("MoveNet", console.trial(uart, 12345, "movenet-headless"))
                     uart.wait.assert_called_with("Booting Linux", 90, "shutdown -S reboot")
                 shutdown.assert_called_once_with(uart)
+
+
+class PreflightTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(chdir(self.enterContext(tempfile.TemporaryDirectory())))
+        self.enterContext(patch.object(run.os, "umask"))
+        self.board = self.enterContext(patch.object(run, "Board")).return_value
+        self.board.preflight.return_value = "test-boot"
+        self.connect = self.enterContext(patch.object(console, "connect"))
+        self.build = self.enterContext(patch.object(run, "build", return_value=Path("trial.bin")))
+        self.build.return_value.write_bytes(b"test")
+
+    def invoke(self, *options):
+        with patch.object(run.sys, "argv", ["tryboot", "--card", CARD, "--port", "COM5", *options]):
+            run.main()
+
+    def test_check_pairs_without_build_or_upload(self):
+        self.invoke("--check", "--profile", "movenet")
+        self.build.assert_not_called()
+        self.board.preflight.assert_called_once_with()
+        self.board.pair.assert_called_once_with(self.connect.return_value.__enter__.return_value)
+        self.board.require_hdmi.assert_called_once_with()
+        self.board.deploy.assert_not_called()
+
+    def test_closed_bridge_prevents_upload(self):
+        self.connect.side_effect = RuntimeError("serial bridge closed")
+        with self.assertRaisesRegex(RuntimeError, "serial bridge closed"):
+            self.invoke()
+        self.board.pair.assert_not_called()
+        self.board.deploy.assert_not_called()
+
+    def test_unmatched_uart_prevents_upload(self):
+        self.board.pair.side_effect = TimeoutError("UART challenge timed out")
+        with self.assertRaisesRegex(TimeoutError, "UART challenge timed out"):
+            self.invoke()
+        self.board.deploy.assert_not_called()
 
 
 class ConsoleTest(unittest.TestCase):

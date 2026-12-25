@@ -14,7 +14,7 @@ from tests.qnx.guest_target import check_users
 RUNTIME = Path("/var/score-vision")
 BIN = "/opt/score-vision/lifecycle/bin"
 POLICY = r"VISION_BOOT immutable security policy active \(id=(\d+)\)"
-PROCESS = re.compile(rf"^[ \t]*(\d+)[ \t]+(\d+)[ \t]+(\w+)[ \t]+/?{BIN[1:]}/(\w+)[ \t]*$", re.M)
+PROCESS = re.compile(rf"^[ \t]*(\d+)[ \t]+(\d+)[ \t]+(\S+)[ \t]+/?{BIN[1:]}/(\S+)[ \t]*$", re.M)
 
 
 class PiTarget:

@@ -84,6 +84,19 @@ The first image had SHA-256 `ad388c9f2a78567d6a37a6c2f7b558959d8d751f08ab75c13f0
 
 At 14:26:12 UTC the host restored the 24 December `59f99724…` ordinary MoveNet IFS to partition 3, checked the full digest on remount and ran the usual UART-managed headless trial. All four Alive checks passed, camera advanced from 135 to 617 and Screen posts advanced from 135 to 619. Orderly shutdown returned to a fresh Pi OS boot on partition 1.
 
+### Physical Lifecycle observer
+
+On 25 December 2026 UTC, two attended one-shot boots exercised the [workstation observer](../../tests/qnx/pi5.py) at `4868cf9` on this Pi 5. The first synthetic attempt timed out opening COM5 before upload. Reconnecting the Debug Probe USB cable restored pairing. The workstation then used the trial installer and UART runner with the already audited QNX 8.0.5 images below. It verified the SHA-256 before upload and from the trial slot. The second deployment restored the original MoveNet IFS.
+
+| Start (UTC) | Profile and IFS SHA-256 | Observed progress over LoLa shared memory |
+| --- | --- | --- |
+| 23:10:19 | Synthetic, `347dd8d376b5164b4f16bb591716365468b38958b7f98233365bb1aabe830a6d` | Overlays 181 to 627 and nonempty PPM |
+| 23:11:32 | Headless MoveNet, `59f9972466d19d470230356ec4c9031954a6bc9e2630bca318b4a43113571413` | IMX708 126 to 582, inference 122 to 578, viewer and 1024 × 600 Screen posts 126 to 583. Both samples showed zero people. |
+
+Both boots activated immutable policy `3487152093` before Launch Manager and the serial shell. The observer matched the manager PID from the boot log and runtime file to the live process tree. All four managed roles started and reported ready once, with matching parent PIDs, executable paths, security types, real, effective and saved UID/GID pairs and zero reported supplementary groups. The estimator subscribed once to Camera and the viewer once each to Camera and Pose. FullVision and all four Alive checks passed.
+
+Launch Manager exited with status zero on both trials. The live trial also stopped Sensor, I²C4, I²C6, Screen and DRM. Both returned to new Pi OS boots on partition 1 with `tryboot=0` and an unchanged selector. A final SSH and UART challenge passed at 115200. Replaying both serial captures also passed after extending the process parser to count rows with a dash in the security type column. These runs did not inject faults, probe effective authorization or verify HDMI scanout.
+
 ### DRM watchdog isolation experiment
 
 On the same board, a separate diagnostic policy omitted only the `rpi5_drm_init_t` mapping of `0x107d200000–0x107d200fff`. On two boots, a read-only 10 ms sampler saw no reload above the BSP's 167,500 ticks over 20 seconds each. DRM reported a failed physical mapping, registered `card0` with both HDMI connectors and never created `card1`. The second boot continued the normal startup sequence past the missing device check. The Screen allocator tried to open `/dev/dri/card1` and aborted with status 134. Both tests stopped the remaining DRM initialization process after a zero manager exit and returned to Pi OS. The reviewed policy retains the mapping. This experiment rules out simply removing that permission with the pinned graphics stack.

@@ -86,6 +86,8 @@ class ObserverTest(unittest.TestCase):
             tree.replace("vision_launch_manager_t", "vision_development_t"),
             tree.replace("bin/pose_viewer", "bin/pose_viewer_other"),
             tree + tree.splitlines(keepends=True)[1],
+            tree + f" 900 702 - {BIN}/camera_provider\n",
+            tree + f" 901 1 - {BIN}/bounded_log\n" * 7,
         ):
             with self.subTest(tree=bad), self.assertRaises(AssertionError):
                 self.tree = bad

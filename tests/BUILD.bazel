@@ -10,11 +10,13 @@ py_library(
         "support/__init__.py",
         "support/diagnostics.py",
     ],
+    visibility = ["//tests/qnx:__pkg__"],
 )
 
 py_library(
     name = "frames",
     srcs = ["support/frames.py"],
+    visibility = ["//tests/qnx:__pkg__"],
 )
 
 py_library(

@@ -3,13 +3,15 @@
 
 """Observe the autonomous Pi 5 deployment during an attended one-shot trial."""
 
+from functools import partial
 import json
 from pathlib import Path
 import re
 
 from deploy.qnx.rpi5.tryboot import run
-from tests.lifecycle import LifecycleScenario, ROLES
+from tests.lifecycle import ESTIMATOR, LifecycleScenario, ROLES
 from tests.qnx.guest_target import check_users
+from tests.qnx.pi5_crash import crash_estimator
 
 RUNTIME = Path("/var/score-vision")
 BIN = "/opt/score-vision/lifecycle/bin"
@@ -20,22 +22,23 @@ PROCESS = re.compile(rf"^[ \t]*(\d+)[ \t]+(\d+)[ \t]+(\S+)[ \t]+/?{BIN[1:]}/(\S+
 class PiTarget:
     """Expose just the read operations needed by LifecycleScenario on the board."""
 
-    def __init__(self, console):
+    def __init__(self, console, *, recovered=False):
         self.console = console
+        self.limit = 15 if recovered else 12
 
     def read(self, path):
         if path != RUNTIME / "lifecycle.log":
             raise ValueError(f"unexpected board log: {path}")
-        # Four START, four READY and three subscriptions. Request one extra
-        # record to detect a restart without streaming the entire camera log.
-        text = self.console.shell(f"grep -E ' (START|READY|SUBSCRIBED) ' {path} | head -n 12")
+        # Eleven startup records plus three per estimator replacement.
+        # Ask for one extra to detect an unexpected restart.
+        text = self.console.shell(f"grep -E ' (START|READY|SUBSCRIBED) ' {path} | head -n {self.limit}")
         return text.encode()
 
     def verify_credentials(self, pid, identity):
         check_users(pid, identity, self.console.shell(f"pidin -p {pid} users"))
 
 
-def observe(console, boot, manager):
+def observe(console, boot, manager, *, crash_profile=None):
     """Run after the trial has verified the IFS size, FullVision, Alive and data progress."""
     markers = re.findall(
         r"VISION_BOOT (?:immutable security policy active .*|launch_manager pid=\d+|starting serial shell)", boot
@@ -47,24 +50,46 @@ def observe(console, boot, manager):
     active = re.fullmatch(POLICY, markers[0])
     assert active, markers
     policy = active[1]
+    identities = json.loads(Path("deploy/lifecycle/identities.json").read_text())
+    initial = verify_deployment(console, manager, policy, identities)
+    result = f"Policy {policy}, Launch Manager {manager}, four verified child identities, three LoLa subscriptions"
+    if crash_profile is not None:
+        evidence = crash_estimator(console, manager, initial, crash_profile)
+        current = verify_deployment(console, manager, policy, identities, initial.latest_pids())
+        result += (
+            f"\nEstimator SIGKILL {initial.latest_pids()[ESTIMATOR]} -> {current.latest_pids()[ESTIMATOR]}, {evidence}"
+        )
+    return result
+
+
+def verify_deployment(console, manager, policy, identities, original=None):
     status = console.shell(
         f'test "$(cat {RUNTIME}/launch_manager.pid)" = {manager} && '
         f"test ! -e {RUNTIME}/launch_manager.exit && {BIN}/policy_exec"
     )
     assert re.findall(POLICY, status) == [policy], f"expected boot policy {policy}: {status}"
 
-    identities = json.loads(Path("deploy/lifecycle/identities.json").read_text())
-    target = PiTarget(console)
+    target = PiTarget(console, recovered=original is not None)
     scenario = LifecycleScenario(target, RUNTIME, "QNX 8 Pi 5 autonomous LoLa with secpol", identities)
     scenario.update()
     pids = scenario.latest_pids()
     assert pids.keys() == ROLES == scenario.starts.keys(), (scenario.starts, scenario.ready)
     assert len({manager, *pids.values()}) == 5, pids
+    assert min(manager, *pids.values()) > 1, pids
     for role, pid in pids.items():
-        assert len(scenario.starts[role]) == len(scenario.ready[role]) == 1, role
-        start, started_pid = scenario.starts[role][0]
-        assert started_pid == pid and start < scenario.ready[role][0][0], role
-    assert sum(" SUBSCRIBED " in line for line in scenario.lines) == 3, scenario.lines
+        expected = [pid]
+        if original is not None:
+            if role == ESTIMATOR:
+                assert original[role] != pid, "estimator was not replaced"
+                expected.insert(0, original[role])
+            else:
+                assert original[role] == pid, f"{role} restarted"
+        assert [p for _, p in scenario.starts[role]] == [p for _, p in scenario.ready[role]] == expected, role
+        for (start, _), (ready, _) in zip(scenario.starts[role], scenario.ready[role]):
+            assert start < ready, role
+    assert sum(" SUBSCRIBED " in line for line in scenario.lines) == (4 if original else 3), scenario.lines
+    if original:
+        scenario.assert_subscriptions(original)
     scenario.assert_subscriptions(pids)
     scenario.verify_credentials()
 
@@ -77,10 +102,28 @@ def observe(console, boot, manager):
     for role, pid in pids.items():
         children = [(child, parent, kind) for child, parent, kind, name in rows if name == role]
         assert children == [(str(pid), str(manager), identities[role]["security_type"])], (role, output)
-    return f"Policy {policy}, Launch Manager {manager}, four verified child identities, three LoLa subscriptions"
+    return scenario
+
+
+def main():
+    if not __debug__:
+        raise SystemExit("The board observer requires Python assertions enabled")
+    parser = run.argument_parser()
+    parser.description = __doc__
+    parser.allow_abbrev = False
+    parser.add_argument(
+        "--kill-estimator",
+        action="store_true",
+        help="authorize one SIGKILL of the verified QNX estimator and check autonomous recovery",
+    )
+    args = parser.parse_args()
+    observer = observe
+    if args.kill_estimator:
+        if args.check or args.profile not in ("synthetic", "movenet-headless"):
+            parser.error("--kill-estimator requires a synthetic or movenet-headless trial without --check")
+        observer = partial(observe, crash_profile=args.profile)
+    run.cli(args=args, observer=observer)
 
 
 if __name__ == "__main__":
-    if not __debug__:
-        raise SystemExit("The board observer requires Python assertions enabled")
-    run.cli(observer=observe)
+    main()

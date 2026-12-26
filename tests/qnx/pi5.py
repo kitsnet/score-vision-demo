@@ -145,6 +145,13 @@ def main():
         const=(CAMERA, "SIGKILL"),
         help="authorize one SIGKILL of the verified QNX camera provider and check camera and estimator recovery",
     )
+    faults.add_argument(
+        "--stop-camera",
+        dest="fault",
+        action="store_const",
+        const=(CAMERA, "SIGSTOP"),
+        help="authorize one SIGSTOP of the verified QNX camera provider and check video loss, Alive expiry and recovery",
+    )
     args = parser.parse_args()
     observer = observe
     if args.fault:

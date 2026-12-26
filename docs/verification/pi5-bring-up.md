@@ -203,6 +203,24 @@ On 26 December 2026 the observer at `9bbfc02` checked individual frame identitie
 
 Both producers changed epochs. The viewer retained its PID and subscriptions. The IMX708 reopened on Sensor PID 630813 with the original mode and layout. Both runs passed orderly shutdown, serial close and return to Pi OS on partition 1 with a fresh boot ID, `tryboot=0` and an unchanged selector. These samples verify frame identity at the application boundaries. HDMI output and pixel contents were unobserved.
 
+### Automated camera suspension on the trial card
+
+On 26 December 2026 the Pi 5 Model B Rev 1.1 ran the [camera suspension test](../quickstart/pi5-lifecycle.md#suspend-the-camera-provider) with QNX SDP 8.0.5, [BSP 0.3.0](../../deploy/qnx/rpi5/README.md), diagnostic logging, immutable policy `3487152093` and genuine S-CORE LoLa shared memory. The workstation verified the [saved IFS digests](#physical-lifecycle-observer) in place of rebuilding and the installer verified each write to partition 3.
+
+The observer at `c7f10ef` passed replay of all three captures. The repeat ran that commit directly. The first two runs preceded the final checks for a positive last frame number and a first resumed frame before the FullVision request.
+
+The workstation sent one SIGSTOP to the verified camera provider and checked that its PID still existed. The viewer logged one `CAMERA_OFFLINE` after the last frame from the old epoch. Only the camera missed Alive reports. Launch Manager recorded empty windows at 26, 28, 30 and 32 seconds on the QNX clock. On the fourth it reported expiry, forced the original camera to exit with wait status 9 and stopped the healthy estimator for fallback. The State Manager requested FullVision once. Both producers changed PIDs and epochs. The viewer retained its PID and both subscriptions.
+
+| Start (UTC) | Workload | Camera PID | Estimator PID | Last old → first new viewer frame | Fallback raw frames | Recovered viewer |
+| --- | --- | --- | --- | --- | --- | --- |
+| 15:56:05 | Synthetic | 303123 → 790546 | 303122 → 839699 | 674 → 1 | 2 → 3 | Overlays 220 → 222 |
+| 15:57:37 | Headless IMX708 and CPU MoveNet | 303121 → 1142800 | 307216 → 1175569 | 650 → 1 | 1 → 2 | Raw 215 → 216 |
+| 16:00:40 | Headless repeat | 303121 → 1142801 | 303123 → 1175571 | 650 → 1 | 1 → 2 | Raw 214 → 215 |
+
+On the synthetic boot the first replacement frame reached the viewer just before the fallback announcement. The next two frames confirmed progress during fallback. Both sampled overlays matched their camera and pose publications. On both live boots the replacement reopened IMX708 unit 2 on Sensor PID 630813 at 1536 × 864 and 30 frames/s with unchanged NV12 layout. MoveNet published zero-person results for frames 215 and 217 on the first run and 214 and 217 on the repeat. The offline diagnostic confirms the viewer ran its clear path. The headless test cannot establish when a physical display went blank.
+
+The synthetic trial passed end to end. Both live trials passed the observer checks and stopped Launch Manager, Sensor, I²C4, I²C6, Screen and DRM. Windows [timed out closing COM5](#debug-probe-reconnects-and-com5) after each Linux banner, so the runner failed both trials. After each live trial the Windows reader eventually exited. A separate pairing check matched the UART and again timed out on close each time. Reconnecting only the Debug Probe USB cable allowed another trial but did not prevent the second close timeout. Separate pinned SSH checks confirmed a fresh Pi OS boot on partition 1 with `tryboot=0` and an unchanged selector after each trial.
+
 ### DRM watchdog isolation experiment
 
 On the same board, a separate diagnostic policy omitted only the `rpi5_drm_init_t` mapping of `0x107d200000–0x107d200fff`. On two boots, a read-only 10 ms sampler saw no reload above the BSP's 167,500 ticks over 20 seconds each. DRM reported a failed physical mapping, registered `card0` with both HDMI connectors and never created `card1`. The second boot continued the normal startup sequence past the missing device check. The Screen allocator tried to open `/dev/dri/card1` and aborted with status 134. Both tests stopped the remaining DRM initialization process after a zero manager exit and returned to Pi OS. The reviewed policy retains the mapping. This experiment rules out simply removing that permission with the pinned graphics stack.

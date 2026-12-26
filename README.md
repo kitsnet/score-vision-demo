@@ -11,6 +11,7 @@ The standard Pi multimedia image runs **MoveNet MultiPose** on the CPU. An optio
 | [Linux x86_64](docs/quickstart/linux.md) | Build with Bazel, start three processes from a shell and restart the estimator. Synthetic frames and dummy poses need no camera, model or QNX license. |
 | [MoveNet replay](docs/movenet-replay.md) | Run real inference on a recording and inspect exact frame matches on Linux. |
 | [Virtual QNX](docs/quickstart/virtual-qnx.md) | Build a bootable image with a licensed SDK. Check crash recovery and authorization in one KVM guest and detection of stalled processes in another. |
+| [Pi OS trial card](docs/quickstart/pi5-maintenance-card.md) | Prepare a scratch card for repeated QNX deployments from WSL. Start before the first Pi OS boot. |
 | [Raspberry Pi 5](docs/quickstart/raspberry-pi-5.md) | Boot from SD, add Camera Module 3 and HDMI, run MoveNet and follow diagnostics over Ethernet. |
 | [Pi 5 Lifecycle tests](docs/quickstart/pi5-lifecycle.md) | Check managed startup, camera or estimator crash recovery, or Alive expiry on an attended multiboot card. |
 | [Hailo on Pi 5](docs/quickstart/hailo.md) | Build the enforced live image, verify accelerator output and observe worker and driver recovery. |

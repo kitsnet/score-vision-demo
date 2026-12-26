@@ -6,9 +6,13 @@ The multimedia investigation follows the SDP 8.0.5 diagnostic and enforced boots
 
 ## One-shot QNX boot from Raspberry Pi OS
 
+**Preparing a new card?** Follow the [Pi OS installation and trial-slot guide](../quickstart/pi5-maintenance-card.md) before first boot. The results below describe the lab card.
+
 On 24 December 2026 a Raspberry Pi 5 Model B Rev 1.1 booted QNX 8 once from a scratch SD card and returned to Raspberry Pi OS Lite 64-bit on the next ordinary reboot. The board used its installed 13 June 2025 EEPROM release (`5855b10b`, `BOOT_ORDER=0xf461`). The trial required no EEPROM changes or TFTP server.
 
-The 32 GB card used an MBR partition table. Partition 1 held the normal Pi OS firmware and the selector. Partition 2 held the Linux root filesystem. The image omitted the first-boot `resize` argument and masked `rpi-eeprom-update.service` on the kernel command line. After checking free sectors, the operator added a 512 MiB FAT32 partition 3 in unused space, leaving room to grow Linux. Check the actual partition table before preparing another card.
+The saved [`2026-12-24-raspios-trixie-arm64-lite.img.xz`](https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2026-12-24/) matched the [published SHA-256](https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2026-12-24/2026-12-24-raspios-trixie-arm64-lite.img.xz.sha256) `32c714792587ada27dc9fb56fce9fe6f5232705d2321635ee6866078427e8e34`. Both `/etc/rpi-issue` and `/boot/firmware/issue.txt` reported the 24 December 2026 reference image, pi-gen `ac7da68984dee90bee0e581a3dd2af067ec824bd`, stage 2.
+
+The 32 GB card used an MBR partition table. Partition 1 held the normal Pi OS firmware and the selector. Partition 2 held the Linux root filesystem. Before first boot the operator removed the stock `resize` argument and masked `rpi-eeprom-update.service` on the kernel command line. After checking free sectors, the operator added a 512 MiB FAT32 partition 3 at sector 16777216, leaving room to grow Linux.
 
 The build at `ce3e9ca20804b952b940c3a10b879fa83b542d00` used `//deploy/qnx/rpi5:image`, `--config=qnx-aarch64`, `--define=vision_logging=diagnostic` and SDP 8.0.5. The packed audit passed. Partition 3 held the [pinned boot files](../../deploy/qnx/rpi5/README.md#firmware-boot-files) including its own `config.txt` and `ifs-rpi5.bin` (SHA-256 `5d400c79442271a538dc86e89e314dc5be89b00128f52506133a009c429acc4f`). A read-only remount verified all eight files against the staging manifest.
 

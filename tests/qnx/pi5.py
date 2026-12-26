@@ -9,9 +9,9 @@ from pathlib import Path
 import re
 
 from deploy.qnx.rpi5.tryboot import run
-from tests.lifecycle import ESTIMATOR, LifecycleScenario, ROLES
+from tests.lifecycle import CAMERA, ESTIMATOR, LifecycleScenario, ROLES
 from tests.qnx.guest_target import check_users
-from tests.qnx.pi5_recovery import verify_estimator_recovery
+from tests.qnx.pi5_recovery import verify_recovery
 
 RUNTIME = Path("/var/score-vision")
 BIN = "/opt/score-vision/lifecycle/bin"
@@ -22,15 +22,15 @@ PROCESS = re.compile(rf"^[ \t]*(\d+)[ \t]+(\d+)[ \t]+(\S+)[ \t]+/?{BIN[1:]}/(\S+
 class PiTarget:
     """Expose just the read operations needed by LifecycleScenario on the board."""
 
-    def __init__(self, console, *, recovered=False):
+    def __init__(self, console, *, replaced=()):
         self.console = console
-        self.limit = 15 if recovered else 12
+        # Eleven startup records, START/READY per replacement and a new
+        # estimator subscription. Read one extra to catch unexpected restarts.
+        self.limit = 12 + 2 * len(replaced) + (ESTIMATOR in replaced)
 
     def read(self, path):
         if path != RUNTIME / "lifecycle.log":
             raise ValueError(f"unexpected board log: {path}")
-        # Eleven startup records plus three per estimator replacement.
-        # Ask for one extra to detect an unexpected restart.
         text = self.console.shell(f"grep -E ' (START|READY|SUBSCRIBED) ' {path} | head -n {self.limit}")
         return text.encode()
 
@@ -54,22 +54,27 @@ def observe(console, boot, manager, *, fault=None, profile=None):
     initial = verify_deployment(console, manager, policy, identities)
     result = f"Policy {policy}, Launch Manager {manager}, four verified child identities, three LoLa subscriptions"
     if fault is not None:
-        evidence = verify_estimator_recovery(console, manager, initial, profile, fault)
-        current = verify_deployment(console, manager, policy, identities, initial.latest_pids())
-        result += (
-            f"\nEstimator {fault} {initial.latest_pids()[ESTIMATOR]} -> {current.latest_pids()[ESTIMATOR]}, {evidence}"
-        )
+        role, cause = fault
+        original = initial.latest_pids()
+        evidence = verify_recovery(console, manager, initial, profile, role, cause)
+        replaced = {role, ESTIMATOR}
+        current = verify_deployment(console, manager, policy, identities, original, replaced).latest_pids()
+        if role == CAMERA:
+            result += f"\nCamera {cause} {original[CAMERA]} -> {current[CAMERA]}, estimator"
+        else:
+            result += f"\nEstimator {cause}"
+        result += f" {original[ESTIMATOR]} -> {current[ESTIMATOR]}, {evidence}"
     return result
 
 
-def verify_deployment(console, manager, policy, identities, original=None):
+def verify_deployment(console, manager, policy, identities, original=None, replaced=()):
     status = console.shell(
         f'test "$(cat {RUNTIME}/launch_manager.pid)" = {manager} && '
         f"test ! -e {RUNTIME}/launch_manager.exit && {BIN}/policy_exec"
     )
     assert re.findall(POLICY, status) == [policy], f"expected boot policy {policy}: {status}"
 
-    target = PiTarget(console, recovered=original is not None)
+    target = PiTarget(console, replaced=replaced)
     scenario = LifecycleScenario(target, RUNTIME, "QNX 8 Pi 5 autonomous LoLa with secpol", identities)
     scenario.update()
     pids = scenario.latest_pids()
@@ -79,8 +84,8 @@ def verify_deployment(console, manager, policy, identities, original=None):
     for role, pid in pids.items():
         expected = [pid]
         if original is not None:
-            if role == ESTIMATOR:
-                assert original[role] != pid, "estimator was not replaced"
+            if role in replaced:
+                assert pid not in original.values(), f"{role} did not get a fresh PID"
                 expected.insert(0, original[role])
             else:
                 assert original[role] == pid, f"{role} restarted"
@@ -116,28 +121,35 @@ def main():
         "--kill-estimator",
         dest="fault",
         action="store_const",
-        const="SIGKILL",
+        const=(ESTIMATOR, "SIGKILL"),
         help="authorize one SIGKILL of the verified QNX estimator and check autonomous recovery",
     )
     faults.add_argument(
         "--stop-estimator",
         dest="fault",
         action="store_const",
-        const="SIGSTOP",
+        const=(ESTIMATOR, "SIGSTOP"),
         help="authorize one SIGSTOP of the verified QNX estimator and check Alive expiry and recovery",
     )
     faults.add_argument(
         "--stall-estimator",
         dest="fault",
         action="store_const",
-        const="loop stall",
+        const=(ESTIMATOR, "loop stall"),
         help="authorize one pre-inference stall of the verified QNX estimator and check Alive expiry and recovery",
+    )
+    faults.add_argument(
+        "--kill-camera",
+        dest="fault",
+        action="store_const",
+        const=(CAMERA, "SIGKILL"),
+        help="authorize one SIGKILL of the verified QNX camera provider and check camera and estimator recovery",
     )
     args = parser.parse_args()
     observer = observe
     if args.fault:
         if args.check or args.profile not in ("synthetic", "movenet-headless"):
-            parser.error("estimator faults require a synthetic or movenet-headless trial without --check")
+            parser.error("faults require a synthetic or movenet-headless trial without --check")
         observer = partial(observe, fault=args.fault, profile=args.profile)
     run.cli(args=args, observer=observer)
 

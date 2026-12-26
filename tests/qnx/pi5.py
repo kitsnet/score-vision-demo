@@ -161,6 +161,13 @@ def main():
         const=(VIEWER, "SIGKILL"),
         help="authorize one SIGKILL of the verified QNX viewer and check viewer and estimator recovery",
     )
+    faults.add_argument(
+        "--stop-viewer",
+        dest="fault",
+        action="store_const",
+        const=(VIEWER, "SIGSTOP"),
+        help="authorize one SIGSTOP of the verified QNX viewer and check producer progress, Alive expiry and recovery",
+    )
     args = parser.parse_args()
     observer = observe
     if args.fault:

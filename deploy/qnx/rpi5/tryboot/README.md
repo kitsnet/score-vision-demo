@@ -51,6 +51,8 @@ The command builds the selected target with QNX AArch64 and local diagnostic log
 
 A pass requires the trial partition and expected IFS size on UART, immutable policy activation, FullVision, all four Alive monitors OK and the workload evidence above. Launch Manager must exit with status zero. Multimedia shutdown then [stops Sensor, I²C4, I²C6, Screen and DRM](../README.md#multimedia-shutdown-and-reboot) in that order. Ambiguous service identities, a failed stop or a remaining device endpoint prevent the scripted reboot. Firmware must select partition 1 and pinned SSH must report a new Linux boot ID, the original selector and a cleared trial flag. Local evidence is under `build/tryboot/<UTC timestamp>/`. UART logs may contain board and network identifiers.
 
+For additional checks of manager and child identity, security types and LoLa subscriptions, use the [physical test observer](../../../../docs/testing.md#extending-the-test-harness-to-a-physical-target). It takes the same trial arguments and keeps the selected shutdown procedure.
+
 ## Local return by button or timeout
 
 Use **only on a one-shot slot**. The diagnostic IFS `ifs-rpi5-multimedia-return.bin` starts a two-minute timer on every boot. Installing it as the default would cause repeated reboots on a healthy board. The standard images have no short-press handler or trial deadline.

@@ -11,6 +11,15 @@ import time
 LOLA_ABILITIES = "/opt/score-vision/lifecycle/bin/lola-abilities"
 
 
+def check_users(pid, identity, users):
+    """Check all three UID/GID pairs in the QNX pidin users report."""
+    uid, gid = identity["uid"], identity["gid"]
+    lines = users.splitlines()
+    records = [line.split() for line in lines if line.split() and line.split()[0] == str(pid)]
+    assert len(records) == 1, lines
+    assert records[0][2:] == [str(uid), str(gid)] * 3, lines
+
+
 class GuestProcess:
     """Adapt ITF's async command to the subprocess interface used by the scenario."""
 
@@ -113,15 +122,11 @@ class GuestTarget:
         return self.start(self.identity_command(argv, identity), log, env=env)
 
     def verify_credentials(self, pid, identity):
-        uid, gid = identity["uid"], identity["gid"]
         command = f"pidin -p {pid} users"
         if self.enforced_policy:
             command += f" && printf '\\n---\\n' && pidin -p {pid} -F '%a %48_'"
         users, _, security_type = self.command(command).partition("\n---\n")
-        lines = users.splitlines()
-        records = [line.split() for line in lines if line.split() and line.split()[0] == str(pid)]
-        assert len(records) == 1, lines
-        assert records[0][2:] == [str(uid), str(gid)] * 3, lines
+        check_users(pid, identity, users)
 
         if self.enforced_policy:
             self.check_security_type(pid, identity["security_type"], security_type)

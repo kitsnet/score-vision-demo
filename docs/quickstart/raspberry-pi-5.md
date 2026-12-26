@@ -10,7 +10,7 @@ This walkthrough starts with synthetic video, then adds a Camera Module 3 (IMX70
 
 These images enforce an immutable security policy. Use [collection images](../security.md#policy-development-for-hardware-and-services) only for diagnostics. [Board measurements](../verification/pi5.md) · [Hailo service recovery results](../experiments/hailo-qnx.md#supervised-pi-5-results)
 
-For repeated tests on a prepared multiboot card, [deploy a synthetic or MoveNet image over SFTP from WSL](../../deploy/qnx/rpi5/tryboot/README.md). You can also [check managed startup, estimator crash recovery and Alive expiry](pi5-lifecycle.md) on the same card. Raspberry Pi OS remains the default. Keep the debug UART connected and reset access available.
+The standalone instructions below boot QNX directly and need no Pi OS. For repeated tests, [prepare a separate Pi OS card before its first boot](pi5-maintenance-card.md), then [deploy a synthetic or MoveNet image over SFTP from WSL](../../deploy/qnx/rpi5/tryboot/README.md) or [test Lifecycle recovery](pi5-lifecycle.md). Raspberry Pi OS remains the default on that card. Keep the debug UART connected and reset access available.
 
 ## Stage and build
 

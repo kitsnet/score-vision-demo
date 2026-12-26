@@ -6,13 +6,15 @@ The observer runs on your workstation. It reads the QNX boot record, process tab
 
 ## Prepare the board
 
-Follow the [one-shot setup](../../deploy/qnx/rpi5/tryboot/README.md#before-the-first-run) first. Use a prepared **scratch card** with Pi OS running, pinned SSH, the debug UART and a way to reset the board. Close other serial terminals. From the repository root in WSL, set `CARD` to the recorded eight-digit lowercase disk ID, `PORT` to the Windows COM name and `DISTDIR` to the absolute SDK staging path.
+For a new card, start the [Pi OS and QNX trial-slot guide](pi5-maintenance-card.md) **before the first boot**. For an existing card, check the [workstation and board prerequisites](../../deploy/qnx/rpi5/tryboot/README.md#before-the-first-run).
+
+Start in Pi OS with pinned SSH, the debug UART and a way to reset the board. Close other serial terminals. From the repository root in WSL, set `CARD` to the recorded eight-digit lowercase disk ID, `PORT` to the Windows COM name and `DISTDIR` to the absolute SDK staging path.
 
 ```sh
 python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --check
 ```
 
-Look for `SSH and UART match`. This checks the board connection and can restore an idle Pi OS console to 115200 baud. It skips image installation and reboot.
+Look for `SSH and UART match` and a successful exit. This checks the Linux mounts, selector, boot flags and board connection. It can restore an idle Pi OS console to 115200 baud. It skips SFTP, trial-slot file checks, installation and reboot.
 
 **Every trial below replaces the QNX image on partition 3, boots it once and requests an orderly return to Pi OS on partition 1.** Only run these commands with permission to deploy and reboot this board. Be ready to enter the Pi OS sudo password. The [runner guide](../../deploy/qnx/rpi5/tryboot/README.md#run-a-trial) covers credentials and other options.
 

@@ -11,7 +11,7 @@ import re
 from deploy.qnx.rpi5.tryboot import run
 from tests.lifecycle import ESTIMATOR, LifecycleScenario, ROLES
 from tests.qnx.guest_target import check_users
-from tests.qnx.pi5_crash import crash_estimator
+from tests.qnx.pi5_recovery import verify_estimator_recovery
 
 RUNTIME = Path("/var/score-vision")
 BIN = "/opt/score-vision/lifecycle/bin"
@@ -38,7 +38,7 @@ class PiTarget:
         check_users(pid, identity, self.console.shell(f"pidin -p {pid} users"))
 
 
-def observe(console, boot, manager, *, crash_profile=None):
+def observe(console, boot, manager, *, fault=None, profile=None):
     """Run after the trial has verified the IFS size, FullVision, Alive and data progress."""
     markers = re.findall(
         r"VISION_BOOT (?:immutable security policy active .*|launch_manager pid=\d+|starting serial shell)", boot
@@ -53,11 +53,11 @@ def observe(console, boot, manager, *, crash_profile=None):
     identities = json.loads(Path("deploy/lifecycle/identities.json").read_text())
     initial = verify_deployment(console, manager, policy, identities)
     result = f"Policy {policy}, Launch Manager {manager}, four verified child identities, three LoLa subscriptions"
-    if crash_profile is not None:
-        evidence = crash_estimator(console, manager, initial, crash_profile)
+    if fault is not None:
+        evidence = verify_estimator_recovery(console, manager, initial, profile, fault)
         current = verify_deployment(console, manager, policy, identities, initial.latest_pids())
         result += (
-            f"\nEstimator SIGKILL {initial.latest_pids()[ESTIMATOR]} -> {current.latest_pids()[ESTIMATOR]}, {evidence}"
+            f"\nEstimator {fault} {initial.latest_pids()[ESTIMATOR]} -> {current.latest_pids()[ESTIMATOR]}, {evidence}"
         )
     return result
 
@@ -111,17 +111,27 @@ def main():
     parser = run.argument_parser()
     parser.description = __doc__
     parser.allow_abbrev = False
-    parser.add_argument(
+    faults = parser.add_mutually_exclusive_group()
+    faults.add_argument(
         "--kill-estimator",
-        action="store_true",
+        dest="fault",
+        action="store_const",
+        const="SIGKILL",
         help="authorize one SIGKILL of the verified QNX estimator and check autonomous recovery",
+    )
+    faults.add_argument(
+        "--stop-estimator",
+        dest="fault",
+        action="store_const",
+        const="SIGSTOP",
+        help="authorize one SIGSTOP of the verified QNX estimator and check Alive expiry and recovery",
     )
     args = parser.parse_args()
     observer = observe
-    if args.kill_estimator:
+    if args.fault:
         if args.check or args.profile not in ("synthetic", "movenet-headless"):
-            parser.error("--kill-estimator requires a synthetic or movenet-headless trial without --check")
-        observer = partial(observe, crash_profile=args.profile)
+            parser.error("estimator faults require a synthetic or movenet-headless trial without --check")
+        observer = partial(observe, fault=args.fault, profile=args.profile)
     run.cli(args=args, observer=observer)
 
 

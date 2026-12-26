@@ -1,6 +1,6 @@
 # Check Lifecycle recovery on a Raspberry Pi 5
 
-Use this attended test to answer two questions. Did QNX start the intended processes under the right identities? If the pose estimator crashes, does video continue while the deployed system restores inference on its own?
+Use this attended test to answer two questions. Did QNX start the intended processes under the right identities? If the pose estimator crashes or stops making progress, does video continue while the deployed system restores inference on its own?
 
 The observer runs on your workstation. It reads the QNX boot record, process table and selected log lines over the Debug Probe. The Pi needs no QNX SSH service or test agent. Launch Manager and the Vision State Manager own recovery.
 
@@ -24,31 +24,42 @@ python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --pr
 
 The runner checks FullVision, all four Alive monitors and workload progress. The observer then matches the immutable policy and Launch Manager from boot to the running system. Each role must start and report ready once, with the expected parent, executable, credentials and QNX security type. The estimator must report one Camera subscription and the viewer one each to Camera and Pose. This is a startup snapshot. It does not test which operations the policy denies.
 
-## Inject one estimator crash
+## Choose one fault per boot
 
-**Use `--kill-estimator` only with explicit permission to send SIGKILL.** Each command starts a fresh trial and repeats the startup checks. Choose one workload per run.
+Each fault requires explicit permission and a fresh trial. Both commands repeat the startup checks and recheck the estimator's identity immediately before sending one signal. If the reply is lost, the harness fails without retrying the signal. It never requests FullVision or starts a replacement.
+
+The examples use a synthetic camera and dummy poses. To test a physical Camera Module 3 and CPU MoveNet without a display, replace `--profile synthetic` with `--profile movenet-headless`. Neither fault is available with `--check`, the display profile or the button and timeout profiles.
+
+### Inject one estimator crash
+
+Use `--kill-estimator` to test recovery after an immediate exit. The workstation sends SIGKILL. Launch Manager must report an unexpected exit of the selected ready estimator with wait status 9. All Alive monitors must stay healthy until their respective processes exit.
 
 ```sh
-# Synthetic camera and dummy poses. No camera or display needed.
 python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --profile synthetic --kill-estimator
-
-# Physical Camera Module 3 and CPU MoveNet. No display needed.
-python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --profile movenet-headless --kill-estimator
 ```
 
-The harness rechecks the estimator's identity immediately before sending one signal. If the reply is lost, the harness fails the test without retrying the signal. It never requests FullVision or starts a replacement. The flag is unavailable with `--check`, the display profile and the button or timeout profiles.
+### Test Alive Supervision
+
+Use `--stop-estimator` to test whether Launch Manager detects a loss of progress while the estimator still exists. The workstation sends SIGSTOP and checks that the PID survives. **Leave the estimator suspended.** Allow roughly 8–10 seconds for [Alive expiry](../health-supervision.md#configuration-and-latency), plus recovery and shutdown time.
+
+```sh
+python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --profile synthetic --stop-estimator
+```
+
+The viewer must report advancing raw video between the first failed reporting window and expiry. Only the estimator may miss Alive reports. On the fourth empty window, Launch Manager must report `EXPIRED`, log a forced stop for that PID and report its exit with wait status 9. The workstation never resumes or kills the suspended estimator.
+
+### What both recovery tests check
 
 | Stage | Required evidence |
 | --- | --- |
-| Crash | Launch Manager reports an unexpected exit of the selected ready estimator with wait status 9. No application fails Alive Supervision. |
 | Fallback | The viewer reports advancing raw frames from the same camera while the estimator is absent, before the State Manager requests FullVision. |
 | Recovery | The State Manager requests FullVision once. A new estimator PID reports ready, subscribes to Camera and reaches Alive OK. The original manager, camera, viewer and State Manager remain in place. The viewer reports no repeat subscriptions. |
 | Output | Pose publications resume under a new estimator epoch. Synthetic overlays resume. Headless MoveNet must publish fresh inference results, and raw video is valid for an empty scene. |
 
-These checks use log records and live process information. They cannot establish pixel correctness or visible HDMI output. A crash bypasses the detection of stalled work. [Alive expiry](../health-supervision.md) needs a separate test.
+These checks use log records and live process information. They cannot establish pixel correctness or visible HDMI output.
 
 ## Read the result
 
-Wait for the final `PASS: Pi OS` line. The runner checks a fresh Linux boot ID, partition 1, a cleared trial flag and the unchanged selector. Partition 3 retains the last installed image. In `build/tryboot/<UTC timestamp>/`, look for `sha256`, `uart.log` and, on success, `result.txt`. For a crash trial the summary records the old and new estimator PIDs and epochs, raw frame sequences during fallback and viewer progress after recovery. Keep raw logs private because they can identify the board and network.
+Wait for the final `PASS: Pi OS` line. The runner checks a fresh Linux boot ID, partition 1, a cleared trial flag and the unchanged selector. Partition 3 retains the last installed image. In `build/tryboot/<UTC timestamp>/`, look for `sha256`, `uart.log` and, on success, `result.txt`. For either fault the summary records the old and new estimator PIDs and epochs, raw frame sequences during fallback and viewer progress after recovery. A suspension trial also records raw frames before expiry. Keep raw logs private because they can identify the board and network.
 
 If the test fails, inspect the last UART records before retrying. The runner attempts shutdown after an observer failure. A lost UART or hung board can still require a physical reset. Confirm Pi OS with `--check` before another trial. [UART troubleshooting and recovery](../../deploy/qnx/rpi5/tryboot/README.md#if-a-trial-fails) · [Startup results](../verification/pi5-bring-up.md#physical-lifecycle-observer) · [Crash results](../verification/pi5-bring-up.md#automated-estimator-crash-on-the-trial-card)

@@ -1,13 +1,13 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""One operator-authorized estimator crash in a verified Pi 5 deployment."""
+"""Check recovery from one operator-authorized estimator crash or suspension on a Pi 5."""
 
 import re
 import time
 
 from deploy.qnx.rpi5.summarize_movenet import parse_records
-from tests.lifecycle import ESTIMATOR, ROLES
+from tests.lifecycle import ESTIMATOR, ROLES, SUPERVISION_KILL
 from tests.support.diagnostics import diagnostic
 from tests.support.frames import frame_records
 
@@ -21,7 +21,32 @@ def frames(output):
     return [(n, event, frame) for n, line in numbered(output) for event, frame in frame_records(*diagnostic(line))]
 
 
-def transitions(output, pid):
+def supervision_interval(rows, pid, baseline, exit_line):
+    """Match the four empty reporting windows of the deployed Alive configuration."""
+    cycles = []
+    for n, line in rows:
+        if "Alive Supervision" in line and "switched to OK" not in line:
+            match = re.search(
+                rf"Alive Supervision \( {ESTIMATOR} \) (switched to FAILED|next cycle FAILED|switched to EXPIRED)"
+                r"\s*, due to 0 reported alive indication\(s\) \(expected >= 1 \). Failed supervision cycles: (\d+) / 3\b",
+                line,
+            )
+            assert match, line
+            cycles.append((n, match[1], int(match[2])))
+    assert [(state, count) for _, state, count in cycles] == [
+        ("switched to FAILED", 1),
+        ("next cycle FAILED", 2),
+        ("next cycle FAILED", 3),
+        ("switched to EXPIRED", 4),
+    ], cycles
+    stops = [(n, SUPERVISION_KILL.findall(line)) for n, line in rows if "alive supervision failed" in line]
+    assert len(stops) == 1 and stops[0][1] == [(ESTIMATOR, str(pid))], stops
+    first, expired = cycles[0][0], cycles[-1][0]
+    assert baseline < first < expired < stops[0][0] < exit_line, (cycles, stops, exit_line)
+    return first, expired
+
+
+def transitions(output, pid, fault, baseline):
     rows = numbered(output)
     assert len(rows) < 20, "truncated recovery log"
     log = "\n".join(line for _, line in rows)
@@ -34,10 +59,15 @@ def transitions(output, pid):
     assert re.findall(
         r"Component: (\w+) pid: (\d+) terminated while ready \(unexpected\), wait status: (\d+)", log
     ) == [(ESTIMATOR, str(pid), "9")], log
-    assert "alive supervision failed" not in log, log
+    assert all(a[0] < b[0] for a, b in zip(rows, rows[1:])), rows
     for role in ROLES:
         states = re.findall(rf"Alive Supervision \( {role} \) switched to (\w+)", log)
-        assert states == (["OK", "OK"] if role == ESTIMATOR else ["OK"]), (role, states)
+        expected = ["OK"]
+        if role == ESTIMATOR:
+            if fault == "SIGSTOP":
+                expected.extend(["FAILED", "EXPIRED"])
+            expected.append("OK")
+        assert states == expected, (role, states)
 
     def position(marker):
         return next(n for n, line in rows if marker in line)
@@ -48,8 +78,13 @@ def transitions(output, pid):
     exit_line = position("terminated while ready (unexpected)")
     assert position("RUN_TARGET FullVision initial") < exit_line < fallback < request < full, log
     alive = [n for n, line in rows if f"Alive Supervision ( {ESTIMATOR} ) switched to OK" in line]
-    assert len(alive) == 2 and alive[0] < exit_line and request < alive[1], log
-    return fallback, request, full
+    assert len(alive) == 2 and alive[0] < baseline < exit_line and request < alive[1], log
+    suspended = None
+    if fault == "SIGSTOP":
+        suspended = supervision_interval(rows, pid, baseline, exit_line)
+    else:
+        assert "alive supervision failed" not in log and "next cycle FAILED" not in log, log
+    return suspended, fallback, request, full
 
 
 def check_stream(before, raw, after, views, inference):
@@ -79,7 +114,7 @@ def check_stream(before, raw, after, views, inference):
     )
 
 
-def crash_estimator(console, manager, initial, profile):
+def verify_estimator_recovery(console, manager, initial, profile, fault):
     pid = initial.latest_pids()[ESTIMATOR]
     kind = initial.identities[ESTIMATOR]["security_type"]
     log = initial.log
@@ -91,12 +126,18 @@ def crash_estimator(console, manager, initial, profile):
     # Revalidate the exact child in the same shell command as the only signal.
     # Never retry a signal after an ambiguous UART response.
     if not __debug__ or pid <= 1 or manager <= 1 or profile not in ("synthetic", "movenet-headless"):
-        raise ValueError("invalid estimator crash target")
-    print(f"Sending one SIGKILL to verified estimator {pid}", flush=True)
+        raise ValueError("invalid estimator target")
+    if fault not in ("SIGKILL", "SIGSTOP"):
+        raise ValueError("invalid estimator fault")
+    print(f"Sending one {fault} to verified estimator {pid}", flush=True)
     console.shell(
         f"pidin -p {pid} -F '%a %e %48_ %n' | grep -Eq '^[ ]*{pid} +{manager} +{kind} +"
-        f"/?opt/score-vision/lifecycle/bin/pose_estimator *$' && kill -KILL {pid}"
+        f"/?opt/score-vision/lifecycle/bin/pose_estimator *$' && kill -{fault[3:]} {pid}"
     )
+
+    if fault == "SIGSTOP":
+        # Probe existence without resuming or terminating the suspended process.
+        console.shell(f"kill -0 {pid}")
 
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
@@ -111,10 +152,24 @@ def crash_estimator(console, manager, initial, profile):
         "grep -nE 'RUN_TARGET|RECOVERY_REQUEST|terminated while ready|Alive Supervision|alive supervision failed' "
         f"{log} | head -n 20"
     )
-    fallback, request, full = transitions(history, pid)
-    # Restrict RAW to the fallback interval even when the scene was already empty.
-    outage = console.shell(f"tail -n +{fallback} {log} | grep -n ' RAW ' | head -n 2")
-    raw = [f for n, event, f in frames(outage) if event == "RAW" and 1 < n <= request - fallback]
+    suspended, fallback, request, full = transitions(history, pid, fault, baseline[0][0])
+
+    def raw_between(start, end):
+        # grep numbers relative to the first line returned by tail.
+        outage = console.shell(f"tail -n +{start} {log} | grep -n ' RAW ' | head -n 2")
+        return [f for n, event, f in frames(outage) if event == "RAW" and 1 < n <= end - start]
+
+    evidence = ""
+    if suspended:
+        stalled = raw_between(*suspended)
+        assert len(stalled) == 2 and all(
+            f.camera_epoch == before.camera_epoch and f.estimator_epoch == 0 for f in stalled
+        ), stalled
+        assert before.sequence < stalled[0].sequence < stalled[1].sequence, stalled
+        evidence = f"raw {stalled[0].sequence} to {stalled[1].sequence} before Alive expiry, "
+    raw = raw_between(fallback, request)
+    if suspended:
+        assert raw and stalled[1].sequence < raw[0].sequence, raw
 
     def latest(pattern):
         return console.shell(f"grep -nE ' {pattern} [0-9]' {log} | tail -n 2")
@@ -131,4 +186,4 @@ def crash_estimator(console, manager, initial, profile):
     if profile == "movenet-headless":
         lines = [line for n, line in numbered(latest("MOVENET_FRAME_NS")) if n > full]
         inference = parse_records(lines)["MOVENET_FRAME_NS"]
-    return check_stream(before, raw, after, views, inference)
+    return evidence + check_stream(before, raw, after, views, inference)

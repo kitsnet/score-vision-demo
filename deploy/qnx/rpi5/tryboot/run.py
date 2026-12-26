@@ -199,11 +199,14 @@ def main(*, observer=None, args=None):
         if args.profile == "movenet":
             board.require_hdmi()
         if args.check:
+            uart.wait_for_quiet()
             return
         (directory / "sha256").write_text(sha + "\n")
         board.deploy(image, sha, boot_id)
         result = console.trial(uart, image.stat().st_size, args.profile, observer=observer)
-    returned = board.wait_for_return(boot_id)
+        returned = board.wait_for_return(boot_id)
+        print(f"Pi OS {returned}, partition 1, tryboot=0, selector unchanged. Closing UART", flush=True)
+        uart.wait_for_quiet()
     (directory / "result.txt").write_text(f"Profile {args.profile}\n{result}\nPi OS boot IDs {boot_id} -> {returned}\n")
     print(f"PASS: Pi OS {returned}, partition 1, tryboot=0, selector unchanged")
 

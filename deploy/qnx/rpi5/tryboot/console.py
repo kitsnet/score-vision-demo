@@ -111,13 +111,16 @@ class Console:
         if self._reply("port open") != b"OPEN":
             raise RuntimeError(f"{self.reader} missing open acknowledgement")
 
-    def exchange(self, line=""):
+    def _exchange_bytes(self, line):
         self.process.stdin.write(line.encode("ascii") + b"\n")
         self.process.stdin.flush()
         data = base64.b64decode(self._reply("write/read" if line else "read"), validate=True)
         self.log.write(data)
         self.log.flush()
-        return data.decode("ascii", "replace").replace("\r", "")
+        return data
+
+    def exchange(self, line=""):
+        return self._exchange_bytes(line).decode("ascii", "replace").replace("\r", "")
 
     def wait(self, marker, seconds, line="", *, description=None):
         end = time.monotonic() + seconds
@@ -128,6 +131,19 @@ class Console:
             time.sleep(0.15)
             text += self.exchange()
         return text
+
+    def wait_for_quiet(self):
+        # Closing the Debug Probe in a receive burst can stall Windows even
+        # on subsequent opens. Keep logging without writing to the UART.
+        last_data = time.monotonic()
+        deadline = last_data + 15
+        while time.monotonic() < deadline:
+            time.sleep(0.1)
+            if self._exchange_bytes(""):
+                last_data = time.monotonic()
+            elif time.monotonic() - last_data >= 0.5:
+                return
+        raise TimeoutError(f"{self.reader} UART still busy before close")
 
     def shell(self, command, seconds=8):
         # Split the completion marker in the command so tty echo cannot satisfy it.
@@ -239,6 +255,8 @@ def trial(console, image_size, profile="synthetic", *, observer=None):
             if profile != "synthetic":
                 movenet.stop(console)
             back = console.wait("Booting Linux", 90, "shutdown -S reboot")
+            # Also drain on the way out of a failed health check or observer.
+            console.wait_for_quiet()
             if "Trying partition: 1\n" not in back:
                 raise ValueError("missing Linux partition selection on return")
     if local_return:
@@ -253,6 +271,7 @@ def trial(console, image_size, profile="synthetic", *, observer=None):
         back = console.wait("Booting Linux|TRIAL_RETURN failed", 270)
         if "TRIAL_RETURN failed" in back:
             raise RuntimeError("local shutdown failed, inspect the UART log")
+        console.wait_for_quiet()
         summary = verify_return(ready + back, pid, trigger)
         print(summary, flush=True)
         result += "\n" + summary

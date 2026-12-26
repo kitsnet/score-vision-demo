@@ -8,7 +8,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, mock_open, patch
 
 from deploy.qnx.rpi5.tryboot import console, install, movenet, run
 
@@ -296,6 +296,69 @@ Booting Linux
         uart.wait.assert_called_once_with("VISION_BOOT starting serial shell", 90)
 
 
+class ChallengeTest(unittest.TestCase):
+    def setUp(self):
+        self.boot = self.enterContext(patch.object(install, "preflight", return_value="boot"))
+        self.command = self.enterContext(
+            patch.object(Path, "read_text", return_value="console=ttyAMA10,115200 console=tty1")
+        )
+        self.query = self.enterContext(patch.object(install.subprocess, "check_output"))
+        self.change = self.enterContext(patch.object(install.subprocess, "run"))
+        self.uart = self.enterContext(patch("builtins.open", mock_open()))
+
+    def test_normal_speed_is_read_only_until_challenge(self):
+        self.query.return_value = b"115200\n"
+        install.challenge(CARD, "boot", "a" * 32)
+        self.boot.assert_called_once_with(CARD)
+        self.change.assert_not_called()
+        self.uart.assert_called_once_with("/dev/ttyAMA10", "w")
+        self.uart().write.assert_any_call("a" * 32)
+
+    def test_restore_only_known_getty_fallbacks_and_verify_speed(self):
+        for rate in (b"57600", b"38400", b"9600"):
+            self.query.side_effect = [rate, b"agetty\n", b"115200\n"]
+            install.challenge(CARD, "boot", "a" * 32)
+            self.change.assert_called_with(["stty", "-F", "/dev/ttyAMA10", "115200"], check=True)
+            self.query.assert_called_with(["stty", "-F", "/dev/ttyAMA10", "speed"])
+        self.assertEqual(self.uart.call_count, 3)
+
+    def test_no_speed_change_or_challenge_on_unexpected_console(self):
+        for output in ([b"19200"], [b"57600", b"login\n"], [b"38400", b"agetty\nsh\n"]):
+            self.query.side_effect = output
+            with self.assertRaisesRegex(ValueError, "cannot safely restore"):
+                install.challenge(CARD, "boot", "a" * 32)
+        self.command.return_value = "console=ttyAMA10,1152000"
+        self.query.side_effect = [b"57600"]
+        with self.assertRaisesRegex(ValueError, "cannot safely restore"):
+            install.challenge(CARD, "boot", "a" * 32)
+        with self.assertRaisesRegex(ValueError, "restarted"):
+            install.challenge(CARD, "old", "a" * 32)
+        with self.assertRaisesRegex(ValueError, "invalid UART"):
+            install.challenge(CARD, "boot", "bad\n")
+        self.change.assert_not_called()
+        self.uart.assert_not_called()
+
+    def test_failed_readback_prevents_challenge(self):
+        self.query.side_effect = [b"57600", b"agetty", b"38400"]
+        with self.assertRaisesRegex(ValueError, "did not settle"):
+            install.challenge(CARD, "boot", "a" * 32)
+        self.uart.assert_not_called()
+
+    def test_pair_requires_the_same_token_after_successful_ssh(self):
+        board = run.Board(Mock(card=CARD))
+        uart = Mock()
+        board.ssh = Mock(return_value=Mock(returncode=1, stderr=b"unexpected console"))
+        with self.assertRaisesRegex(RuntimeError, "unexpected console"):
+            board.pair(uart, "boot")
+        uart.wait.assert_not_called()
+        board.ssh.return_value = Mock(returncode=0, stdout=b"")
+        board.pair(uart, "boot")
+        token = board.ssh.call_args.args[-1]
+        self.assertRegex(token, "^[0-9a-f]{32}$")
+        self.assertEqual(board.ssh.call_args.args[-3:], (CARD, "boot", token))
+        self.assertEqual(uart.wait.call_args.args, (token, 5))
+
+
 class PreflightTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(chdir(self.enterContext(tempfile.TemporaryDirectory())))
@@ -314,7 +377,7 @@ class PreflightTest(unittest.TestCase):
         self.invoke("--check", "--profile", "movenet")
         self.build.assert_not_called()
         self.board.preflight.assert_called_once_with()
-        self.board.pair.assert_called_once_with(self.connect.return_value.__enter__.return_value)
+        self.board.pair.assert_called_once_with(self.connect.return_value.__enter__.return_value, "test-boot")
         self.board.require_hdmi.assert_called_once_with()
         self.board.deploy.assert_not_called()
 
@@ -332,9 +395,64 @@ class PreflightTest(unittest.TestCase):
         self.board.deploy.assert_not_called()
 
 
+class BridgeTest(unittest.TestCase):
+    def setUp(self):
+        self.ready = self.enterContext(patch.object(console.select, "select", return_value=([1], [], [])))
+        self.read = self.enterContext(patch.object(console.os, "read"))
+        self.log = io.BytesIO()
+        self.uart = console.Console(Mock(), self.log, "COM5")
+
+    def test_bridge_framing_keeps_control_records_out_of_raw_log(self):
+        self.read.side_effect = [b"1234\r\n", b"OPEN\r\n", b"/w", b"BC\r\n", b"\r\n"]
+        self.uart.open()
+        self.uart.process.stdin.write.assert_called_once_with(b"OPEN\n")
+        self.assertEqual(self.uart.exchange(), "\ufffd\0B")
+        self.assertEqual(self.uart.exchange(), "")
+        self.assertEqual(self.log.getvalue(), b"\xff\0B")
+
+    def test_denied_open_names_port_phase_and_windows_reader(self):
+        self.read.side_effect = [b"1234\n", b"!UnauthorizedAccessException\r\n"]
+        with self.assertRaisesRegex(RuntimeError, r"COM5 .*Windows PID 1234.*port open.*access denied"):
+            self.uart.open()
+        self.assertEqual(self.log.getvalue(), b"")
+
+    def test_partial_read_and_silent_startup_have_bounded_waits(self):
+        self.ready.side_effect = [([], [], []), ([1], [], []), ([], [], [])]
+        with self.assertRaisesRegex(TimeoutError, "PowerShell startup"):
+            self.uart.open()
+        self.read.return_value = b"QQ=="
+        with self.assertRaisesRegex(TimeoutError, "during read"):
+            self.uart.exchange()
+        self.assertEqual(self.log.getvalue(), b"")
+
+    def test_uart_timeout_does_not_print_the_challenge(self):
+        self.read.return_value = b"QQ==\n"
+        with self.assertRaisesRegex(TimeoutError, "Pi OS challenge.*characters received: 1") as failure:
+            self.uart.wait("secret", 0, description="Pi OS challenge")
+        self.assertNotIn("secret", str(failure.exception))
+
+    @patch.object(console.subprocess, "Popen")
+    def test_close_timeout_reaps_reader_and_preserves_earlier_error(self, start):
+        process = start.return_value.__enter__.return_value
+        process.wait.side_effect = console.subprocess.TimeoutExpired("powershell.exe", 4)
+        self.read.side_effect = [b"1234\n", b"OPEN\n", b"\n"]
+        with self.assertRaisesRegex(TimeoutError, "timed out closing"), console.connect("COM5", self.log):
+            pass
+        process.kill.assert_called_once_with()
+        self.read.side_effect = [b"1234\n", b""]
+        with (
+            patch.object(console.sys, "stderr", io.StringIO()) as errors,
+            self.assertRaisesRegex(RuntimeError, "closed during port open"),
+            console.connect("COM5", self.log),
+        ):
+            self.fail("closed bridge cannot be used")
+        self.assertIn("timed out closing", errors.getvalue())
+        self.assertEqual(process.kill.call_count, 2)
+
+
 class ConsoleTest(unittest.TestCase):
     def test_split_marker_and_tty_echo(self):
-        uart = console.Console(None, None)
+        uart = console.Console(None, None, "COM5")
         uart.exchange = Mock(side_effect=["echo TRIAL_'DONE'_$?\nTRIAL_DONE_", "0\n"])
         self.assertIn("TRIAL_DONE_0", uart.shell("true"))
         uart.exchange = Mock(return_value="TRIAL_DONE_1\n")

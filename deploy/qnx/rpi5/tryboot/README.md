@@ -9,7 +9,7 @@ This command replaces the QNX image on **partition 3 of a prepared scratch SD ca
 - Use a trusted checkout on WSL with Python 3.11 or newer, Bazel, OpenSSH and Windows PowerShell interop. Stage the [licensed AArch64 SDK and PCI archives](../README.md#bsp-and-sdk). Review the checkout before running it because the [installer](install.py) runs as root on the maintenance OS.
 - Use the [tested card layout and selector](../../../../docs/verification/pi5-bring-up.md#one-shot-qnx-boot-from-raspberry-pi-os). Pi OS must be running from `mmcblk0p2` (`rootfs`) with `mmcblk0p1` (`bootfs`) at `/boot/firmware`. The unmounted VFAT partition `mmcblk0p3` (`QNXTRIAL`) must contain exactly the [eight boot files](../README.md#firmware-boot-files) and `SHA256SUMS`. For initial provisioning, generate the manifest from that partition's root with `sha256sum COPYING.linux *.dtb config.txt ifs-rpi5.bin overlays/* > SHA256SUMS`. The command never partitions, formats, edits the selector or updates EEPROM.
 - Use the debug UART at 115200 baud with DTR and firmware boot logging already active. Close other serial terminals. Check the SD disk ID from a trusted Pi OS console with `lsblk -dnro PTUUID /dev/mmcblk0`. Keep that value as an independent check for subsequent deployments.
-- Use a key-only Pi OS account with write access to `/dev/ttyAMA10` and normal password-protected sudo. Confirm network access is approved. Pin the Pi OS host key from serial and set up an OpenSSH profile named `pi5` for both SSH and SFTP. Supply the profile file with `--ssh-config` or use `~/.ssh/score-vision-pi5/config`. The Pi OS installation needs Python 3.11 or newer, `lsblk`, `mount`, `umount` and `reboot`. The transfer requires no QNX network service.
+- Use a key-only Pi OS account with read and write access to `/dev/ttyAMA10` and normal password-protected sudo. Confirm network access is approved. Pin the Pi OS host key from serial and set up an OpenSSH profile named `pi5` for both SSH and SFTP. Supply the profile file with `--ssh-config` or use `~/.ssh/score-vision-pi5/config`. The Pi OS installation needs Python 3.11 or newer, `lsblk`, `stty`, `ps`, `mount`, `umount` and `reboot`. The transfer requires no QNX network service.
 
 ## Run a trial
 
@@ -18,6 +18,8 @@ From the repository root, set `CARD`, `PORT` and `DISTDIR` to the recorded disk 
 ```sh
 python3 -m deploy.qnx.rpi5.tryboot.run --card "$CARD" --port "$PORT" --check
 ```
+
+Both `--check` and a trial can restore the Pi OS UART speed after [USB reconnection](../../../../docs/verification/pi5-bring-up.md#debug-probe-reconnects-and-com5). The unprivileged helper rechecks the card and boot ID first. It changes only the live baud rate, and only from 57600, 38400 or 9600 when the kernel specifies `console=ttyAMA10,115200` and `agetty` is the sole process on that terminal. It verifies the speed and still requires a fresh challenge from the pinned SSH session on the chosen COM port. No service configuration changes.
 
 Run the complete test with the same board connected.
 
@@ -63,7 +65,14 @@ The timer helps when the host becomes unavailable while QNX is responsive. Early
 
 ## If a trial fails
 
-If the serial bridge times out or Windows denies access to the COM port before pairing, the host has not uploaded the image or requested a reboot. Close other serial terminals and retry `--check`. If Windows still holds the port, reconnect only the Debug Probe USB cable and check the port number again.
+If pairing fails, the host has not uploaded the image or requested a reboot. Save the error and the UTC evidence directory. Retry with `--check` before attempting a deployment.
+
+| Symptom | What to check |
+| --- | --- |
+| PowerShell startup timeout | Check that WSL can run `powershell.exe -NoProfile -Command '$PSVersionTable.PSVersion'`. The bridge has yet to request a port. |
+| Access denied during port open | Close other serial terminals. Windows grants exclusive serial access. The PID in the error identifies the bridge making the attempt. Another process may hold the port. |
+| Timeout opening, reading, writing or closing | Record the phase and Windows PID. Check `Get-Process -Id <PID>` in PowerShell before retrying. The Windows reader can outlive the WSL relay for a minute or more. Check that the probe appears under Ports in Device Manager. If the port stays unavailable, reconnect only the probe's USB cable, confirm the COM number and retry. |
+| Unexpected speed or missing challenge | From the pinned SSH session, check `stty -F /dev/ttyAMA10 -a` and `ps -t ttyAMA10 -o pid,comm`. Check the UART lead and the selected port. Leave any active serial session undisturbed. The raw bytes are in `uart.log`. |
 
 After a trial starts, inspect the last UART records before retrying. For standard profiles the host attempts orderly shutdown after a failed health check when it has identified the managed QNX shell. For the two local return profiles it leaves shutdown to the board. If the board hangs it needs a reset. After a reset, verify Linux with `--check`. If power was lost during a write, inspect the unmounted FAT partition and restore the complete trial file set before retrying. Replacing the image and manifest is not a power-loss-atomic transaction.
 

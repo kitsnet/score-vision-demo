@@ -5,29 +5,41 @@
 
 import base64
 from contextlib import contextmanager
+import os
 import re
 import select
 import subprocess
+import sys
 import time
 
 from deploy.qnx.rpi5.tryboot import movenet
 
-# Keep one handle open from the Linux challenge through both reboots. One line
-# in, one base64 response out so console control characters stay in the log.
+# Keep one handle open from the Linux challenge through both reboots. Announce
+# the Windows PID before Open() so a blocked driver is distinct from slow WSL
+# startup. After OPEN, one line in, one base64 response out.
 BRIDGE = r"""
 $ErrorActionPreference = 'Stop'
+[Console]::WriteLine($PID)
+if ([Console]::ReadLine() -ne 'OPEN') { exit 1 }
 $p = [System.IO.Ports.SerialPort]::new('PORT_NAME',115200,'None',8,'One')
 $p.DtrEnable = $true
 $p.ReadBufferSize = 131072
+$p.ReadTimeout = 1000
 $p.WriteTimeout = 3000
-$p.Open()
+$bytes = [byte[]]::new($p.ReadBufferSize)
 try {
+    $p.Open()
+    [Console]::WriteLine('OPEN')
     while ($null -ne ($line = [Console]::ReadLine())) {
         if ($line.Length) { $p.Write($line + [char]13) }
-        $bytes = [Text.Encoding]::ASCII.GetBytes($p.ReadExisting())
-        [Console]::WriteLine([Convert]::ToBase64String($bytes))
+        $count = [Math]::Min($p.BytesToRead, $bytes.Length)
+        if ($count) { $count = $p.Read($bytes, 0, $count) }
+        [Console]::WriteLine([Convert]::ToBase64String($bytes, 0, $count))
     }
-} finally { $p.Close() }
+} catch {
+    [Console]::WriteLine('!' + $_.Exception.GetBaseException().GetType().Name)
+    exit 1
+} finally { $p.Dispose() }
 """
 
 
@@ -40,42 +52,79 @@ def connect(port, log):
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
     ) as process:
+        console = Console(process, log, port)
+        completed = False
         try:
-            console = Console(process, log)
+            console.open()
             console.exchange()
             yield console
+            completed = True
         finally:
             process.stdin.close()
             try:
-                process.wait(timeout=4)
+                status = process.wait(timeout=4)
             except subprocess.TimeoutExpired:
                 process.kill()
+                message = f"{console.reader} timed out closing the serial bridge"
+                if completed:
+                    raise TimeoutError(message) from None
+                # Preserve the original failure if closing the bridge also hangs.
+                print(message, file=sys.stderr)
+            else:
+                if status and completed:
+                    raise RuntimeError(f"{console.reader} exited with status {status}")
 
 
 class Console:
-    def __init__(self, process, log):
+    def __init__(self, process, log, port):
         self.process = process
         self.log = log
+        self.reader = port
+
+    def _reply(self, phase):
+        # A partial line must not turn a six-second timeout into an unbounded
+        # readline. The bridge sends exactly one response per request.
+        end = time.monotonic() + 6
+        response = bytearray()
+        while not response.endswith(b"\n"):
+            remaining = end - time.monotonic()
+            if remaining <= 0 or not select.select([self.process.stdout], [], [], remaining)[0]:
+                raise TimeoutError(f"{self.reader} serial bridge timed out during {phase}")
+            chunk = os.read(self.process.stdout.fileno(), 65536)
+            if not chunk:
+                raise RuntimeError(f"{self.reader} serial bridge closed during {phase}")
+            response.extend(chunk)
+        if response.startswith(b"!"):
+            error = response[1:].decode("ascii", "replace").strip()
+            if error == "UnauthorizedAccessException":
+                error += " (access denied, check for another reader)"
+            raise RuntimeError(f"{self.reader} failed during {phase}: {error}")
+        return response.rstrip(b"\r\n")
+
+    def open(self):
+        pid = self._reply("PowerShell startup")
+        if not pid.isdigit():
+            raise RuntimeError(f"{self.reader} missing Windows bridge PID")
+        self.reader += f" (Windows PID {pid.decode()})"
+        self.process.stdin.write(b"OPEN\n")
+        self.process.stdin.flush()
+        if self._reply("port open") != b"OPEN":
+            raise RuntimeError(f"{self.reader} missing open acknowledgement")
 
     def exchange(self, line=""):
         self.process.stdin.write(line.encode("ascii") + b"\n")
         self.process.stdin.flush()
-        if not select.select([self.process.stdout], [], [], 6)[0]:
-            raise TimeoutError("serial bridge stopped responding")
-        response = self.process.stdout.readline()
-        if not response:
-            raise RuntimeError("serial bridge closed")
-        data = base64.b64decode(response.strip(), validate=True)
+        data = base64.b64decode(self._reply("write/read" if line else "read"), validate=True)
         self.log.write(data)
         self.log.flush()
         return data.decode("ascii", "replace").replace("\r", "")
 
-    def wait(self, marker, seconds, line=""):
+    def wait(self, marker, seconds, line="", *, description=None):
         end = time.monotonic() + seconds
         text = self.exchange(line)
         while not re.search(marker, text):
             if time.monotonic() >= end:
-                raise TimeoutError(f"UART did not report {marker!r}")
+                raise TimeoutError(f"UART did not report {description or marker!r} (characters received: {len(text)})")
             time.sleep(0.15)
             text += self.exchange()
         return text

@@ -5,11 +5,22 @@
 
 import re
 import time
+from typing import NamedTuple
 
 from deploy.qnx.rpi5.summarize_movenet import parse_records
-from tests.lifecycle import CAMERA, ESTIMATOR, ROLES, SUPERVISION_KILL
+from deploy.qnx.rpi5.tryboot.movenet import SERVICES
+from tests.lifecycle import CAMERA, ESTIMATOR, ROLES, SUPERVISION_KILL, VIEWER
 from tests.support.diagnostics import diagnostic
 from tests.support.frames import FrameRecord, frame_records
+
+
+class RecoveryLines(NamedTuple):
+    """Absolute lifecycle.log line numbers shared by the independent UART samples."""
+
+    exit: int
+    fallback: int
+    request: int
+    full: int
 
 
 def numbered(output):
@@ -60,7 +71,7 @@ def transitions(output, pids, target, fault, baseline):
     assert re.findall(
         r"Component: (\w+) pid: (\d+) terminated while ready \(unexpected\), wait status: (\d+)", log
     ) == [(target, str(pid), "9")], log
-    expected_stops = [(ESTIMATOR, str(pids[ESTIMATOR]))] if target == CAMERA else []
+    expected_stops = [(ESTIMATOR, str(pids[ESTIMATOR]))] if target in (CAMERA, VIEWER) else []
     assert (
         re.findall(r"Component: (\w+) pid: (\d+) terminated after being stopped \(expected\)", log) == expected_stops
     ), log
@@ -84,11 +95,11 @@ def transitions(output, pids, target, fault, baseline):
     assert position("RUN_TARGET FullVision initial") < exit_line < fallback < request < full, log
     alive = [n for n, line in rows if f"Alive Supervision ( {ESTIMATOR} ) switched to OK" in line]
     assert len(alive) == 2 and alive[0] < baseline < exit_line and request < alive[1], log
-    if target == CAMERA:
+    if target in (CAMERA, VIEWER):
         stopped = position("terminated after being stopped (expected)")
-        camera_ok = [n for n, line in rows if f"Alive Supervision ( {CAMERA} ) switched to OK" in line]
+        target_ok = [n for n, line in rows if f"Alive Supervision ( {target} ) switched to OK" in line]
         assert exit_line < stopped < fallback, log
-        assert camera_ok[0] < baseline and exit_line < camera_ok[1] < request, log
+        assert target_ok[0] < baseline and exit_line < target_ok[1] < request, log
     interval = None
     if fault != "SIGKILL":
         interval = supervision_interval(rows, target, pid, baseline, exit_line)
@@ -96,7 +107,7 @@ def transitions(output, pids, target, fault, baseline):
         assert "alive supervision failed" not in log and "next cycle FAILED" not in log, log
     stalls = [(n, line) for n, line in rows if " ESTIMATOR_STALL " in line]
     assert len(stalls) == (1 if fault == "loop stall" else 0), stalls
-    return interval, exit_line, fallback, request, full, stalls
+    return interval, RecoveryLines(exit_line, fallback, request, full), stalls
 
 
 def verify_stall(console, log, pid, baseline, stall, first_failure):
@@ -151,7 +162,7 @@ def check_stream(before, raw, after, views, inference, *, camera_restarted):
     )
 
 
-def verify_camera_outage(console, log, baseline, expired, exit_line, request, first_raw):
+def verify_camera_outage(console, log, baseline, expired, recovery, first_raw):
     """Bracket the viewer's clear with actual output from the two camera epochs."""
     start, _, before = baseline
     # Ignore any startup clear. The viewer can time out before the first
@@ -170,14 +181,14 @@ def verify_camera_outage(console, log, baseline, expired, exit_line, request, fi
     resumed = frames(console.shell(f"tail -n +{offline} {log} | grep -nE ' (RAW|OVERLAY) [0-9]' | head -n 1"))
     assert len(resumed) == 1, resumed
     offset, event, new = resumed[0]
-    assert exit_line < offline + offset - 1 < request and event == "RAW", resumed
+    assert recovery.exit < offline + offset - 1 < recovery.request and event == "RAW", resumed
     assert new.camera_epoch == first_raw.camera_epoch and new.estimator_epoch == 0, resumed
     assert 0 < new.sequence <= first_raw.sequence, resumed
     return f"viewer CAMERA_OFFLINE after frame {old.sequence} before Alive expiry, resumed on frame {new.sequence}, "
 
 
-def verify_camera_samples(console, log, raw, views, inference, exit_line, request, full):
-    """Trace the viewer and inference samples back to the replacement producers."""
+def verify_camera_samples(console, log, raw, views, inference, recovery):
+    """Trace the viewer and inference samples back to their producers."""
     camera = raw[0].camera_epoch
     # Exact mode overlays the source frame. Live mode can show an older pose
     # on newer video, and can render raw video for an empty scene.
@@ -193,22 +204,23 @@ def verify_camera_samples(console, log, raw, views, inference, exit_line, reques
     assert len(records) == len(expected) and {(event, f) for _, event, f in records} == expected, (expected, records)
     for n, event, frame in records:
         if frame in raw:
-            # The replacement can publish before the fallback notification.
-            assert exit_line < n < request, (n, frame)
+            # The camera can publish before the fallback notification.
+            assert recovery.exit < n < recovery.request, (n, frame)
         else:
-            assert n > full, (n, event, frame)
+            assert n > recovery.full, (n, event, frame)
 
 
-def sensor_pid(console):
-    output = console.shell("pidin -F '%a %48_ %n' | grep rpi5_sensor_t | head -n 2")
-    rows = re.findall(r"^[ \t]*(\d+)[ \t]+rpi5_sensor_t[ \t]+/?(\S+)[ \t]*$", output, re.M)
-    assert len(rows) == 1 and rows[0][1] == "usr/bin/sensor" and int(rows[0][0]) > 1, output
+def service_pid(console, kind):
+    path = dict(SERVICES)[kind]
+    output = console.shell(f"pidin -F '%a %48_ %n' | grep {kind} | head -n 2")
+    rows = re.findall(rf"^[ \t]*(\d+)[ \t]+{kind}[ \t]+/?(\S+)[ \t]*$", output, re.M)
+    assert len(rows) == 1 and rows[0][1] == path and int(rows[0][0]) > 1, output
     return int(rows[0][0])
 
 
 def verify_imx708(console, log, sensor, baseline, request):
     """Require the same Sensor service and a fresh camera open before FullVision is requested."""
-    assert sensor_pid(console) == sensor, "Sensor service changed"
+    assert service_pid(console, "rpi5_sensor_t") == sensor, "Sensor service changed"
     capture = numbered(console.shell(f"grep -nE ' IMX708_(STARTED|LAYOUT) |terminated while ready' {log} | head -n 6"))
     assert len(capture) == 5, capture
     first, layout, exit_line, reopened, new_layout = capture
@@ -224,18 +236,87 @@ def verify_imx708(console, log, sensor, baseline, request):
     assert re.fullmatch(r"IMX708_LAYOUT y_stride uv_stride uv_offset [1-9]\d* [1-9]\d* [1-9]\d*", geometry), geometry
 
 
+def screen_posts(console, log, start, camera, estimator, *, end=None):
+    """Sample successful Screen submissions, independently of the viewer's render loop."""
+    # Select the first two in fallback, or the latest two in FullVision.
+    select = "head" if end is not None else "tail"
+    rows = numbered(console.shell(f"tail -n +{start} {log} | grep -n ' SCREEN_POST_NS ' | {select} -n 2"))
+    assert len(rows) == 2 and 1 < rows[0][0] < rows[1][0], rows
+    if end is not None:
+        assert start + rows[1][0] - 1 < end, rows
+    posts = []
+    posted_poses = {}
+    for _, line in rows:
+        app, payload = diagnostic(line)
+        assert app == "VIEW" and re.fullmatch(r"SCREEN_POST_NS( [0-9]+){6}", payload), line
+        source, seq, pose, captured, posted, pose_time = map(int, payload.split()[1:])
+        assert source == camera and seq > 0 and 0 < captured <= posted, line
+        assert (pose == pose_time == 0) or (pose == estimator != 0 and 0 < pose_time <= posted), line
+        posts.append((seq, captured, posted))
+        posted_poses[seq] = pose
+    assert all(b > a for a, b in zip(*posts)), posts
+
+    # Screen can skip a rendered frame or discard a pose that aged out in
+    # the pending slot. Match its own video IDs, independent of log order.
+    ids = "|".join(map(str, posted_poses))
+    records = frames(console.shell(f"grep -nE ' (FRAME|RAW|OVERLAY) {camera} ({ids}) ' {log} | head -n 5"))
+    assert len(records) == 4, records
+    for seq, pose in posted_poses.items():
+        sample = [(event, f.estimator_epoch) for _, event, f in records if f[:2] == (camera, seq)]
+        assert len(sample) == 2 and ("FRAME", 0) in sample, sample
+        if pose:
+            assert ("OVERLAY", pose) in sample, sample
+        else:
+            assert ("RAW", 0) in sample or (estimator and ("OVERLAY", estimator) in sample), sample
+    return posts
+
+
+def verify_screen(console, log, screen, baseline, recovery, after):
+    """A new viewer must create its own window on the original Screen service."""
+    pid, original = screen
+    baseline_line, _, before = baseline
+    assert service_pid(console, "rpi5_screen_t") == pid, "Screen service changed"
+    windows = numbered(console.shell(f"grep -n ' SCREEN_READY ' {log} | head -n 3"))
+    assert len(windows) == 2 and windows[0][0] < baseline_line < recovery.exit < windows[1][0] < recovery.request, (
+        windows
+    )
+    app, mode = diagnostic(windows[0][1])
+    assert app == "VIEW" and (app, mode) == diagnostic(windows[1][1]), windows
+    assert re.fullmatch(r"SCREEN_READY display_w display_h buffer_w buffer_h [1-9]\d* [1-9]\d* 768 432", mode), mode
+    camera = before.camera_epoch
+    raw = screen_posts(console, log, max(windows[1][0], recovery.fallback), camera, 0, end=recovery.request)
+    resumed = screen_posts(console, log, recovery.full, camera, after.estimator_epoch)
+    for previous, current in ((original, raw), (raw, resumed)):
+        assert all(b > a for a, b in zip(previous[-1], current[0])), (previous, current)
+    return (
+        f"window reopened on Screen PID {pid}, fallback posts {raw[0][0]} to {raw[1][0]}, "
+        f"FullVision posts {resumed[0][0]} to {resumed[1][0]} (HDMI unverified), "
+    )
+
+
 def verify_recovery(console, manager, initial, profile, role, fault):
-    if role not in (CAMERA, ESTIMATOR) or (role == CAMERA and fault not in ("SIGKILL", "SIGSTOP")):
+    if fault not in {
+        CAMERA: ("SIGKILL", "SIGSTOP"),
+        ESTIMATOR: ("SIGKILL", "SIGSTOP", "loop stall"),
+        VIEWER: ("SIGKILL",),
+    }.get(role, ()):
         raise ValueError("unsupported fault target")
     pids = initial.latest_pids()
     pid = pids[role]
     kind = initial.identities[role]["security_type"]
     log = initial.log
-    sensor = sensor_pid(console) if role == CAMERA and profile == "movenet-headless" else None
+    sensor = service_pid(console, "rpi5_sensor_t") if role == CAMERA and profile == "movenet-headless" else None
     baseline = frames(console.shell(f"grep -n ' POSE [0-9]' {log} | tail -n 1"))
     assert len(baseline) == 1 and baseline[0][1] == "POSE", baseline
     before = baseline[0][2]
     assert before.camera_epoch and before.estimator_epoch, before
+    screen = None
+    if role == VIEWER and profile == "movenet-headless":
+        # A headless startup alone does not require a working Screen window.
+        screen = (
+            service_pid(console, "rpi5_screen_t"),
+            screen_posts(console, log, baseline[0][0], before.camera_epoch, before.estimator_epoch),
+        )
 
     # Revalidate the exact child in the same shell command as the fault.
     # Never retry an injection after an ambiguous UART response.
@@ -246,10 +327,8 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         # and clean up there even if the workstation loses the UART reply.
         marker = initial.directory / f".fault-stall-estimator.{pid}.{before.estimator_epoch}"
         inject = f'(m={marker}; set -C && : >"$m" && {{ sleep 2; rm "$m" && test ! -e "$m"; }})'
-    elif fault in ("SIGKILL", "SIGSTOP"):
-        inject = f"kill -{fault[3:]} {pid}"
     else:
-        raise ValueError("invalid estimator fault")
+        inject = f"kill -{fault[3:]} {pid}"
     print(f"Injecting one {fault} into verified {role} {pid}", flush=True)
     console.shell(
         f"pidin -p {pid} -F '%a %e %48_ %n' | grep -Eq '^[ ]*{pid} +{manager} +{kind} +"
@@ -269,13 +348,13 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         raise TimeoutError("no autonomous return to FullVision")
     time.sleep(3)  # Allow the replacement to enter Alive supervision and publish.
     console.shell(f"! kill -0 {pid} 2>/dev/null")
-    if role == CAMERA:
+    if role in (CAMERA, VIEWER):
         console.shell(f"! kill -0 {pids[ESTIMATOR]} 2>/dev/null")
     history = console.shell(
         "grep -nE 'RUN_TARGET|RECOVERY_REQUEST|terminated while ready|terminated after being stopped|Alive Supervision|alive supervision failed| ESTIMATOR_STALL ' "
         f"{log} | head -n 20"
     )
-    interval, exit_line, fallback, request, full, stalls = transitions(history, pids, role, fault, baseline[0][0])
+    interval, recovery, stalls = transitions(history, pids, role, fault, baseline[0][0])
 
     def raw_between(start, end):
         # grep numbers relative to the first line returned by tail.
@@ -294,37 +373,39 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         ), stalled
         assert last_sequence < stalled[0].sequence < stalled[1].sequence, stalled
         evidence += f"raw {stalled[0].sequence} to {stalled[1].sequence} before Alive expiry, "
-    raw = raw_between(fallback, request)
+    raw = raw_between(recovery.fallback, recovery.request)
     if interval and role == ESTIMATOR:
         assert raw and stalled[1].sequence < raw[0].sequence, raw
 
     def latest(pattern):
         return console.shell(f"grep -nE ' {pattern} [0-9]' {log} | tail -n 2")
 
-    after = [f for n, event, f in frames(latest("POSE")) if event == "POSE" and n > full]
+    after = [f for n, event, f in frames(latest("POSE")) if event == "POSE" and n > recovery.full]
     views = []
     for n, event, frame in frames(latest("(RAW|OVERLAY)")):
-        if n > full:
+        if n > recovery.full:
             assert (event == "RAW" and frame.estimator_epoch == 0) or (
                 event == "OVERLAY" and frame.estimator_epoch > 0
             ), frame
             views.append(frame)
     inference = None
     if profile == "movenet-headless":
-        lines = [line for n, line in numbered(latest("MOVENET_FRAME_NS")) if n > full]
+        lines = [line for n, line in numbered(latest("MOVENET_FRAME_NS")) if n > recovery.full]
         inference = parse_records(lines)["MOVENET_FRAME_NS"]
     summary = check_stream(before, raw, after, views, inference, camera_restarted=role == CAMERA)
-    if role == CAMERA:
-        if interval:
-            evidence = verify_camera_outage(console, log, baseline[0], interval[1], exit_line, request, raw[0])
-        verify_camera_samples(console, log, raw, views, inference, exit_line, request, full)
-        published = [f for n, event, f in frames(latest("FRAME")) if event == "FRAME" and n > full]
+    if role in (CAMERA, VIEWER):
+        if role == CAMERA and interval:
+            evidence = verify_camera_outage(console, log, baseline[0], interval[1], recovery, raw[0])
+        verify_camera_samples(console, log, raw, views, inference, recovery)
+        published = [f for n, event, f in frames(latest("FRAME")) if event == "FRAME" and n > recovery.full]
         assert len(published) == 2 and all(
             f.camera_epoch == raw[0].camera_epoch and f.estimator_epoch == 0 for f in published
         ), published
         assert raw[1].sequence < published[0].sequence < published[1].sequence, published
         if sensor is not None:
-            verify_imx708(console, log, sensor, baseline[0][0], request)
+            verify_imx708(console, log, sensor, baseline[0][0], recovery.request)
             evidence += f"IMX708 reopened on Sensor PID {sensor}, "
+        if screen is not None:
+            evidence += verify_screen(console, log, screen, baseline[0], recovery, after[0])
         evidence += f"matched video and pose publications, frames {published[0].sequence} to {published[1].sequence}, "
     return evidence + summary

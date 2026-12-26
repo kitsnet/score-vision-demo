@@ -243,6 +243,31 @@ On the synthetic boot the first replacement frame reached the viewer just before
 
 The synthetic trial passed end to end. Both live trials passed the observer checks and stopped Launch Manager, Sensor, I²C4, I²C6, Screen and DRM. Windows [timed out closing COM5](#debug-probe-reconnects-and-com5) after each Linux banner, so the runner failed both trials. After each live trial the Windows reader eventually exited. A separate pairing check matched the UART and again timed out on close each time. Reconnecting only the Debug Probe USB cable allowed another trial but did not prevent the second close timeout. Separate pinned SSH checks confirmed a fresh Pi OS boot on partition 1 with `tryboot=0` and an unchanged selector after each trial.
 
+### Automated viewer crash on the trial card
+
+On 26 December 2026 the Pi 5 Model B Rev 1.1 ran the [viewer crash test](../quickstart/pi5-lifecycle.md#inject-one-viewer-crash) on QNX SDP 8.0.5 with BSP 0.3.0, diagnostic logging, immutable policy `3487152093` and genuine S-CORE LoLa shared memory. The workstation verified the [saved IFS digests](#physical-lifecycle-observer) in place of rebuilding. The installer verified each write to partition 3.
+
+The workstation sent one SIGKILL to the verified viewer per boot. Launch Manager reported an unexpected viewer exit with wait status 9 and an expected stop of the estimator. No Alive monitor failed. The replacement viewer subscribed to Camera in fallback and to Pose when the estimator returned. The State Manager requested FullVision once. Both replacements reached Alive OK. Launch Manager, the State Manager and camera kept their PIDs. The camera epoch stayed the same and the estimator epoch changed.
+
+| Start (UTC) | Workload | Viewer PID | Estimator PID | Fallback raw frames | Recovered viewer |
+| --- | --- | --- | --- | --- | --- |
+| 17:23:01 | Synthetic | 303124 → 675857 | 303121 → 708628 | 681 → 682 | Overlays 895 → 898 |
+| 17:24:27 | Headless IMX708 and CPU MoveNet | 303123 → 1052691 | 303124 → 1085460 | 659 → 660 | Raw 883 → 884 |
+| 17:27:16 | Headless repeat | 303124 → 1069074 | 303122 → 1101844 | 666 → 667 | Raw 888 → 889 |
+
+Both synthetic overlays matched their camera and pose publications. On the live boots MoveNet reported zero people on frames 885 and 887, then 889 and 891 on the repeat. Each sampled result matched a camera frame and pose. Both replacement viewers opened 768 × 432 buffers on a 1024 × 600 surface on the original Screen server, PID 491546.
+
+| Headless run | Screen posts before SIGKILL | Posts in fallback | Posts after FullVision |
+| --- | --- | --- | --- |
+| First | 650 → 651 | 658 → 659 | 921 → 922 |
+| Repeat | 650 → 651 | 666 → 667 | 926 → 927 |
+
+The first live run checked window creation, camera epoch and advancing Screen sequences and timestamps. The repeat added a lookup of each sampled post by camera epoch and sequence. All six had a matching camera publication and viewer record. The Screen worker and viewer loop run independently, so their separately sampled frame numbers can differ. These trials did not check visible HDMI output, pixel contents or resource usage across repeated crashes on one boot.
+
+The final observer at `d1ac4a5` passed replay of the synthetic trial and the headless repeat. The first live capture predates the queries that match Screen posts to individual frames.
+
+All three runs passed orderly shutdown and COM5 close. Both live runs stopped Sensor, I²C4, I²C6, Screen and DRM. Pinned SSH confirmed a fresh Pi OS boot on partition 1 with `tryboot=0` and the selector unchanged after each trial.
+
 ### DRM watchdog isolation experiment
 
 On the same board, a separate diagnostic policy omitted only the `rpi5_drm_init_t` mapping of `0x107d200000–0x107d200fff`. On two boots, a read-only 10 ms sampler saw no reload above the BSP's 167,500 ticks over 20 seconds each. DRM reported a failed physical mapping, registered `card0` with both HDMI connectors and never created `card1`. The second boot continued the normal startup sequence past the missing device check. The Screen allocator tried to open `/dev/dri/card1` and aborted with status 134. Both tests stopped the remaining DRM initialization process after a zero manager exit and returned to Pi OS. The reviewed policy retains the mapping. This experiment rules out simply removing that permission with the pinned graphics stack.

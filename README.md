@@ -13,7 +13,7 @@ The standard Pi multimedia image runs **MoveNet MultiPose** on the CPU. An optio
 | [Virtual QNX](docs/quickstart/virtual-qnx.md) | Build a bootable image with a licensed SDK. Check crash recovery and authorization in one KVM guest and detection of stalled processes in another. |
 | [Pi OS trial card](docs/quickstart/pi5-maintenance-card.md) | Prepare a scratch card for repeated QNX deployments from WSL. Start before the first Pi OS boot. |
 | [Raspberry Pi 5](docs/quickstart/raspberry-pi-5.md) | Boot from SD, add Camera Module 3 and HDMI, run MoveNet and follow diagnostics over Ethernet. |
-| [Pi 5 Lifecycle tests](docs/quickstart/pi5-lifecycle.md) | Check managed startup, camera or estimator crash recovery, or Alive expiry on an attended multiboot card. |
+| [Pi 5 Lifecycle tests](docs/quickstart/pi5-lifecycle.md) | Check managed startup, recovery from a camera, estimator or viewer crash, and Alive expiry on an attended multiboot card. |
 | [Hailo on Pi 5](docs/quickstart/hailo.md) | Build the enforced live image, verify accelerator output and observe worker and driver recovery. |
 | [Independent integration course](docs/tutorials/README.md) | Start with a two-process Linux counter. Add managed recovery, then adapt it for QNX, CI and a board. |
 

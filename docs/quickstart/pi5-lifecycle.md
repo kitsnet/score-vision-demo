@@ -1,6 +1,6 @@
 # Check Lifecycle recovery on a Raspberry Pi 5
 
-Use this attended test to check startup identities and recovery on the board. An estimator fault should leave video running. A camera crash or suspension interrupts capture. The viewer should receive video again from the new provider and resume showing inference results when they become available.
+Use this attended test to check startup identities and recovery on the board. An estimator fault should leave video running. After a camera fault, the existing viewer should resume receiving video from the replacement camera. After a viewer crash, the replacement viewer should receive the original camera stream.
 
 The observer runs on your workstation. It reads the QNX boot record, process table and selected log lines over the Debug Probe. The Pi needs no QNX SSH service or test agent. Launch Manager and the Vision State Manager own recovery.
 
@@ -54,6 +54,18 @@ python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --pr
 
 Look for `Camera SIGSTOP` and `viewer CAMERA_OFFLINE`. The viewer must report clearing stale video once before camera supervision expires. Only the camera may miss Alive reports. On the fourth empty window, Launch Manager must force that PID to exit. The first viewer frame after the clear must be raw video from the replacement camera. The [camera crash checks](#inject-one-camera-crash) for both replacements, frame matching and IMX708 reopening also apply.
 
+### Inject one viewer crash
+
+Use `--kill-viewer` to send SIGKILL to the viewer. This interrupts presentation while capture continues.
+
+```sh
+python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --profile synthetic --kill-viewer
+```
+
+Look for `Viewer SIGKILL` and new viewer and estimator PIDs. Launch Manager must report the viewer's unexpected exit with wait status 9 and an expected stop of the estimator. The camera keeps its PID and epoch. The new viewer must subscribe once each to Camera and Pose, show advancing raw video in fallback and resume overlays with synthetic poses.
+
+With `--profile movenet-headless`, the observer requires advancing QNX Screen posts before sending SIGKILL. A board without a working Screen surface cannot run this fault test. Look for `window reopened on Screen PID` and advancing post sequences in fallback and FullVision. The Screen server must keep its PID. Each sampled post must match a camera publication and a viewer record for the same frame. Posts can succeed with HDMI disconnected.
+
 ### Inject one estimator crash
 
 Use `--kill-estimator` to test recovery after an immediate exit. The workstation sends SIGKILL. Launch Manager must report an unexpected exit of the selected ready estimator with wait status 9. All Alive monitors must stay healthy until their respective processes exit.
@@ -86,8 +98,8 @@ Look for `stalled before inference on frame` in the summary. The estimator must 
 
 | Stage | Required evidence |
 | --- | --- |
-| Fallback | The viewer reports advancing raw frames before the State Manager requests FullVision. They come from the replacement camera after a camera fault and the original camera after an estimator fault. |
-| Recovery | The State Manager requests FullVision once. A new estimator PID reports ready, subscribes to Camera and reaches Alive OK. Launch Manager, the viewer and the State Manager keep their PIDs. The viewer reports no repeat subscriptions. |
+| Fallback | The viewer reports advancing raw frames before the State Manager requests FullVision. They come from the replacement camera after a camera fault and the original camera after an estimator or viewer fault. |
+| Recovery | The State Manager requests FullVision once. A new estimator PID reports ready, subscribes to Camera and reaches Alive OK. Launch Manager and the State Manager keep their PIDs. Each viewer PID subscribes once to Camera and once to Pose. |
 | Output | Pose publications resume under a new estimator epoch. Synthetic overlays resume. Headless MoveNet must publish fresh inference results, and raw video is valid for an empty scene. |
 
 These checks use log records and live process information. They cannot establish pixel correctness or visible HDMI output.
@@ -96,8 +108,8 @@ These checks use log records and live process information. They cannot establish
 
 Wait for the final `PASS: Pi OS` line. The runner checks a fresh Linux boot ID, partition 1, a cleared trial flag and the unchanged selector. Partition 3 retains the last installed image. In `build/tryboot/<UTC timestamp>/`, look for `sha256`, `uart.log` and, on success, `result.txt`. Keep raw logs private because they can identify the board and network.
 
-For each fault the summary records the old and new estimator PIDs and epochs, raw frame sequences during fallback and viewer progress after recovery. Camera trials also show both camera PIDs and epochs. Camera suspension records the last viewer frame before the clear and the first one after it. Estimator suspension and loop stalls record raw frames before expiry.
+For each fault the summary records the old and new estimator PIDs and epochs, raw frame sequences during fallback and viewer progress after recovery. Viewer crash trials show both viewer PIDs and, on the live profile, the Screen PID and post sequences. Camera trials also show both camera PIDs and epochs. Camera suspension records the last viewer frame before the clear and the first one after it. Estimator suspension and loop stalls record raw frames before expiry.
 
 If the test fails, inspect the last UART records before retrying. The runner attempts shutdown after an observer failure. A lost UART or hung board can still require a physical reset. Confirm Pi OS with `--check` before another trial. [UART troubleshooting and recovery](../../deploy/qnx/rpi5/tryboot/README.md#if-a-trial-fails)
 
-[Startup results](../verification/pi5-bring-up.md#physical-lifecycle-observer) · [Camera crash results](../verification/pi5-bring-up.md#automated-camera-crash-on-the-trial-card) · [Camera suspension results](../verification/pi5-bring-up.md#automated-camera-suspension-on-the-trial-card) · [Estimator crash results](../verification/pi5-bring-up.md#automated-estimator-crash-on-the-trial-card) · [Estimator suspension results](../verification/pi5-bring-up.md#automated-estimator-suspension-on-the-trial-card) · [Loop-stall results](../verification/pi5-bring-up.md#automated-estimator-loop-stall-on-the-trial-card)
+[Startup results](../verification/pi5-bring-up.md#physical-lifecycle-observer) · [Camera crash results](../verification/pi5-bring-up.md#automated-camera-crash-on-the-trial-card) · [Camera suspension results](../verification/pi5-bring-up.md#automated-camera-suspension-on-the-trial-card) · [Viewer crash results](../verification/pi5-bring-up.md#automated-viewer-crash-on-the-trial-card) · [Estimator crash results](../verification/pi5-bring-up.md#automated-estimator-crash-on-the-trial-card) · [Estimator suspension results](../verification/pi5-bring-up.md#automated-estimator-suspension-on-the-trial-card) · [Loop-stall results](../verification/pi5-bring-up.md#automated-estimator-loop-stall-on-the-trial-card)

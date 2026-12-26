@@ -192,6 +192,17 @@ On both live boots, `usr/bin/sensor` retained PID 630813 and type `rpi5_sensor_t
 
 All three boots completed orderly QNX shutdown. Both live boots stopped Sensor, I²C4, I²C6, Screen and DRM. The first live run reached the Linux banner but the Windows bridge [timed out closing COM5](#debug-probe-reconnects-and-com5). The runner failed that trial. A separate pinned SSH check confirmed a fresh Pi OS boot. A pairing check also timed out on close. After reconnecting only the Debug Probe USB cable, the repeat passed end to end. Both successful runs verified fresh Pi OS boots on partition 1 with `tryboot=0` and an unchanged selector. Partition 3 retained the original MoveNet IFS.
 
+#### Matching publications after a camera crash
+
+On 26 December 2026 the observer at `9bbfc02` checked individual frame identities on two more boots of the same Pi 5. Both used the [saved QNX 8.0.5 images](#physical-lifecycle-observer), BSP 0.3.0, immutable policy `3487152093`, diagnostic logging and genuine S-CORE LoLa shared memory. The workstation verified the saved SHA-256 digests in place of rebuilding and the installer checked each write. Each boot received one camera-provider SIGKILL.
+
+| Start (UTC) | Workload | Camera PID | Estimator PID | Matched fallback frames | Matched FullVision output |
+| --- | --- | --- | --- | --- | --- |
+| 15:10:28 | Synthetic | 303121 → 675857 | 303123 → 708627 | 1, 2 | Overlays 215 and 218 each had a matching camera frame and pose. |
+| 15:11:45 | Headless IMX708 and CPU MoveNet | 303122 → 1028112 | 307216 → 1060882 | 1, 2 | The viewer logged raw frames 220 and 221. MoveNet reported zero people on 220 and 222. Both results matched camera and pose publications. |
+
+Both producers changed epochs. The viewer retained its PID and subscriptions. The IMX708 reopened on Sensor PID 630813 with the original mode and layout. Both runs passed orderly shutdown, serial close and return to Pi OS on partition 1 with a fresh boot ID, `tryboot=0` and an unchanged selector. These samples verify frame identity at the application boundaries. HDMI output and pixel contents were unobserved.
+
 ### DRM watchdog isolation experiment
 
 On the same board, a separate diagnostic policy omitted only the `rpi5_drm_init_t` mapping of `0x107d200000–0x107d200fff`. On two boots, a read-only 10 ms sampler saw no reload above the BSP's 167,500 ticks over 20 seconds each. DRM reported a failed physical mapping, registered `card0` with both HDMI connectors and never created `card1`. The second boot continued the normal startup sequence past the missing device check. The Screen allocator tried to open `/dev/dri/card1` and aborted with status 134. Both tests stopped the remaining DRM initialization process after a zero manager exit and returned to Pi OS. The reviewed policy retains the mapping. This experiment rules out simply removing that permission with the pinned graphics stack.

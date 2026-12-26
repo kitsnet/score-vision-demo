@@ -1,7 +1,7 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Check recovery from one operator-authorized estimator crash or suspension on a Pi 5."""
+"""Check recovery from one operator-authorized estimator fault on a Pi 5."""
 
 import re
 import time
@@ -64,7 +64,7 @@ def transitions(output, pid, fault, baseline):
         states = re.findall(rf"Alive Supervision \( {role} \) switched to (\w+)", log)
         expected = ["OK"]
         if role == ESTIMATOR:
-            if fault == "SIGSTOP":
+            if fault != "SIGKILL":
                 expected.extend(["FAILED", "EXPIRED"])
             expected.append("OK")
         assert states == expected, (role, states)
@@ -79,12 +79,34 @@ def transitions(output, pid, fault, baseline):
     assert position("RUN_TARGET FullVision initial") < exit_line < fallback < request < full, log
     alive = [n for n, line in rows if f"Alive Supervision ( {ESTIMATOR} ) switched to OK" in line]
     assert len(alive) == 2 and alive[0] < baseline < exit_line and request < alive[1], log
-    suspended = None
-    if fault == "SIGSTOP":
-        suspended = supervision_interval(rows, pid, baseline, exit_line)
+    interval = None
+    if fault != "SIGKILL":
+        interval = supervision_interval(rows, pid, baseline, exit_line)
     else:
         assert "alive supervision failed" not in log and "next cycle FAILED" not in log, log
-    return suspended, fallback, request, full
+    stalls = [(n, line) for n, line in rows if " ESTIMATOR_STALL " in line]
+    assert len(stalls) == (1 if fault == "loop stall" else 0), stalls
+    return interval, fallback, request, full, stalls
+
+
+def verify_stall(console, log, pid, baseline, stall, first_failure):
+    """Match the blocked camera frame and the last publication by the original estimator."""
+    baseline_line, _, before = baseline
+    stall_line, line = stall
+    app, payload = diagnostic(line)
+    match = re.fullmatch(rf"ESTIMATOR_STALL {pid} {before.camera_epoch} (\d+) ([1-9]\d*)", payload)
+    assert app == "POSE" and match, line
+    sequence = int(match[1])
+    assert baseline_line < stall_line < first_failure, stall
+
+    # Read a positive witness, so a failed grep cannot masquerade as silence.
+    last = frames(console.shell(f"grep -nE ' POSE [0-9]+ [0-9]+ {before.estimator_epoch}( |$)' {log} | tail -n 1"))
+    assert len(last) == 1, last
+    n, event, frame = last[0]
+    assert baseline_line <= n < stall_line and event == "POSE", last
+    assert (frame.camera_epoch, frame.estimator_epoch) == (before.camera_epoch, before.estimator_epoch), last
+    assert before.sequence <= frame.sequence < sequence, last
+    return sequence
 
 
 def check_stream(before, raw, after, views, inference):
@@ -123,20 +145,27 @@ def verify_estimator_recovery(console, manager, initial, profile, fault):
     before = baseline[0][2]
     assert before.camera_epoch and before.estimator_epoch, before
 
-    # Revalidate the exact child in the same shell command as the only signal.
-    # Never retry a signal after an ambiguous UART response.
+    # Revalidate the exact child in the same shell command as the fault.
+    # Never retry an injection after an ambiguous UART response.
     if not __debug__ or pid <= 1 or manager <= 1 or profile not in ("synthetic", "movenet-headless"):
         raise ValueError("invalid estimator target")
-    if fault not in ("SIGKILL", "SIGSTOP"):
+    if fault == "loop stall":
+        # The hook latches on the next fresh frame. Use noclobber in a subshell
+        # and clean up there even if the workstation loses the UART reply.
+        marker = initial.directory / f".fault-stall-estimator.{pid}.{before.estimator_epoch}"
+        inject = f'(m={marker}; set -C && : >"$m" && {{ sleep 2; rm "$m" && test ! -e "$m"; }})'
+    elif fault in ("SIGKILL", "SIGSTOP"):
+        inject = f"kill -{fault[3:]} {pid}"
+    else:
         raise ValueError("invalid estimator fault")
-    print(f"Sending one {fault} to verified estimator {pid}", flush=True)
+    print(f"Injecting one {fault} into verified estimator {pid}", flush=True)
     console.shell(
         f"pidin -p {pid} -F '%a %e %48_ %n' | grep -Eq '^[ ]*{pid} +{manager} +{kind} +"
-        f"/?opt/score-vision/lifecycle/bin/pose_estimator *$' && kill -{fault[3:]} {pid}"
+        f"/?opt/score-vision/lifecycle/bin/pose_estimator *$' && {inject}"
     )
 
-    if fault == "SIGSTOP":
-        # Probe existence without resuming or terminating the suspended process.
+    if fault != "SIGKILL":
+        # Probe existence without resuming or terminating the process.
         console.shell(f"kill -0 {pid}")
 
     deadline = time.monotonic() + 60
@@ -149,10 +178,10 @@ def verify_estimator_recovery(console, manager, initial, profile, fault):
     time.sleep(3)  # Allow the replacement to enter Alive supervision and publish.
     console.shell(f"! kill -0 {pid} 2>/dev/null")
     history = console.shell(
-        "grep -nE 'RUN_TARGET|RECOVERY_REQUEST|terminated while ready|Alive Supervision|alive supervision failed' "
+        "grep -nE 'RUN_TARGET|RECOVERY_REQUEST|terminated while ready|Alive Supervision|alive supervision failed| ESTIMATOR_STALL ' "
         f"{log} | head -n 20"
     )
-    suspended, fallback, request, full = transitions(history, pid, fault, baseline[0][0])
+    interval, fallback, request, full, stalls = transitions(history, pid, fault, baseline[0][0])
 
     def raw_between(start, end):
         # grep numbers relative to the first line returned by tail.
@@ -160,15 +189,19 @@ def verify_estimator_recovery(console, manager, initial, profile, fault):
         return [f for n, event, f in frames(outage) if event == "RAW" and 1 < n <= end - start]
 
     evidence = ""
-    if suspended:
-        stalled = raw_between(*suspended)
+    if interval:
+        last_sequence = before.sequence
+        if stalls:
+            last_sequence = verify_stall(console, log, pid, baseline[0], stalls[0], interval[0])
+            evidence = f"stalled before inference on frame {last_sequence}, "
+        stalled = raw_between(*interval)
         assert len(stalled) == 2 and all(
             f.camera_epoch == before.camera_epoch and f.estimator_epoch == 0 for f in stalled
         ), stalled
-        assert before.sequence < stalled[0].sequence < stalled[1].sequence, stalled
-        evidence = f"raw {stalled[0].sequence} to {stalled[1].sequence} before Alive expiry, "
+        assert last_sequence < stalled[0].sequence < stalled[1].sequence, stalled
+        evidence += f"raw {stalled[0].sequence} to {stalled[1].sequence} before Alive expiry, "
     raw = raw_between(fallback, request)
-    if suspended:
+    if interval:
         assert raw and stalled[1].sequence < raw[0].sequence, raw
 
     def latest(pattern):

@@ -126,6 +126,13 @@ def main():
         const="SIGSTOP",
         help="authorize one SIGSTOP of the verified QNX estimator and check Alive expiry and recovery",
     )
+    faults.add_argument(
+        "--stall-estimator",
+        dest="fault",
+        action="store_const",
+        const="loop stall",
+        help="authorize one pre-inference stall of the verified QNX estimator and check Alive expiry and recovery",
+    )
     args = parser.parse_args()
     observer = observe
     if args.fault:

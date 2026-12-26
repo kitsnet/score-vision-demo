@@ -11,6 +11,8 @@ from unittest.mock import Mock, patch
 from deploy.qnx.rpi5.tryboot import console
 from tests.qnx.pi5 import BIN, main, observe
 
+FAULTS = {"--kill-estimator": "SIGKILL", "--stop-estimator": "SIGSTOP", "--stall-estimator": "loop stall"}
+STALL = "58:POSE DIAG log warn verbose 5 ESTIMATOR_STALL 802 10 104 123456\n"
 POLICY = "VISION_BOOT immutable security policy active (id=123)"
 BOOT = f"""TRYBOOT_A_B_MODE
 Trying partition: 3
@@ -19,6 +21,10 @@ Read ifs-rpi5.bin bytes 12345 hnd 0x46
 VISION_BOOT launch_manager pid=702
 VISION_BOOT starting serial shell
 """
+
+
+def injects_fault(command):
+    return any(token in command for token in ("kill -KILL", "kill -STOP", ".fault-stall-estimator."))
 
 
 class ObserverTest(unittest.TestCase):
@@ -124,7 +130,7 @@ class ObserverTest(unittest.TestCase):
         with patch("sys.argv", base):
             main()
         self.assertIs(cli.call_args.kwargs["observer"], observe)
-        for option, fault in (("--kill-estimator", "SIGKILL"), ("--stop-estimator", "SIGSTOP")):
+        for option, fault in FAULTS.items():
             for profile in ("synthetic", "movenet-headless"):
                 with patch("sys.argv", base + ["--profile", profile, option]):
                     main()
@@ -139,36 +145,43 @@ class ObserverTest(unittest.TestCase):
                 with patch("sys.argv", base + options + [option]), patch("sys.stderr"), self.assertRaises(SystemExit):
                     main()
             cli.assert_not_called()
-        for options in (["--kill"], ["--stop"], ["--stop-estimator", "--kill-estimator"]):
+        for options in (
+            ["--kill"],
+            ["--stop"],
+            ["--stall"],
+            ["--stop-estimator", "--kill-estimator"],
+            ["--stall-estimator", "--kill-estimator"],
+            ["--stall-estimator", "--stop-estimator"],
+        ):
             with patch("sys.argv", base + options), patch("sys.stderr"), self.assertRaises(SystemExit):
                 main()
         cli.assert_not_called()
 
     def test_failed_identity_check_prevents_fault(self):
         self.tree = self.tree.replace("802 702", "802 703")
-        for fault in ("SIGKILL", "SIGSTOP"):
+        for fault in FAULTS.values():
             with self.assertRaises(AssertionError):
                 observe(self.uart, BOOT, 702, fault=fault, profile="synthetic")
-        self.assertFalse(any("kill -" in call.args[0] for call in self.uart.shell.call_args_list))
+        self.assertFalse(any(injects_fault(call.args[0]) for call in self.uart.shell.call_args_list))
 
-    def test_ambiguous_signal_is_never_retried(self):
+    def test_ambiguous_injection_is_never_retried(self):
         def shell(command):
             if command.startswith("grep -n ' POSE"):
                 return "55:POSE DIAG log debug verbose 4 POSE 10 101 20\n"
-            if "kill -" in command:
+            if injects_fault(command):
                 raise TimeoutError("lost reply")
             return self.shell(command)
 
         self.uart.shell.side_effect = shell
-        for fault in ("SIGKILL", "SIGSTOP"):
+        for fault in FAULTS.values():
             self.uart.reset_mock()
             with self.assertRaisesRegex(TimeoutError, "lost reply"):
                 observe(self.uart, BOOT, 702, fault=fault, profile="synthetic")
-            self.assertEqual(sum("kill -" in call.args[0] for call in self.uart.shell.call_args_list), 1)
+            self.assertEqual(sum(injects_fault(call.args[0]) for call in self.uart.shell.call_args_list), 1)
 
     def recovery(self, profile="synthetic", *, fault="SIGKILL", change=lambda text: text):
         self.reset_board()
-        if fault == "SIGSTOP":
+        if fault != "SIGKILL":
             for cycle, state in enumerate(
                 ("switched to FAILED", "next cycle FAILED", "next cycle FAILED", "switched to EXPIRED"), 1
             ):
@@ -189,16 +202,18 @@ Alive Supervision ( pose_estimator ) switched to OK.
 """
         )
         history = "".join(f"{n * 10}:{line}\n" for n, line in enumerate(history.splitlines(), 1))
+        if fault == "loop stall":
+            history = history.replace("60:Alive", STALL + "60:Alive")
         live = profile == "movenet-headless"
         view = "RAW" if live else "OVERLAY"
-        fallback = 120 if fault == "SIGSTOP" else 70
+        fallback = 70 if fault == "SIGKILL" else 120
         replies = {
             "grep -n ' POSE": "55:POSE DIAG log debug verbose 4 POSE 10 101 20\n",
             "grep -n 'RUN_TARGET": f"{fallback + 20}:RUN_TARGET FullVision request\n",
             "! kill -0 802": "",
             "grep -nE 'RUN_TARGET": history,
             f"tail -n +{fallback} ": "2:VIEW DIAG log debug verbose 4 RAW 10 110 0\n3:VIEW DIAG log debug verbose 4 RAW 10 111 0\n",
-            "grep -nE ' POSE": "154:POSE DIAG log debug verbose 4 POSE 10 200 30\n155:POSE DIAG log debug verbose 4 POSE 10 201 30\n",
+            "grep -nE ' POSE [0-9]'": "154:POSE DIAG log debug verbose 4 POSE 10 200 30\n155:POSE DIAG log debug verbose 4 POSE 10 201 30\n",
             "grep -nE ' (RAW|OVERLAY)": "".join(
                 f"{n}:VIEW DIAG log debug verbose 4 {view} 10 {n + 50} {0 if live else 30}\n" for n in (156, 157)
             ),
@@ -208,23 +223,35 @@ Alive Supervision ( pose_estimator ) switched to OK.
             ),
         }
 
-        if fault == "SIGSTOP":
+        if fault != "SIGKILL":
             replies["kill -0 802"] = ""
             replies["tail -n +60 "] = (
                 "2:VIEW DIAG log debug verbose 4 RAW 10 105 0\n3:VIEW DIAG log debug verbose 4 RAW 10 106 0\n"
             )
 
+        if fault == "loop stall":
+            replies["grep -nE ' POSE [0-9]+ [0-9]+ 20( |$)' /var/score-vision/lifecycle.log | tail -n 1"] = (
+                "57:POSE DIAG log debug verbose 4 POSE 10 103 20\n"
+            )
+
         def shell(command):
-            if "&& kill -" in command:
+            if injects_fault(command):
                 self.assertIn("pidin -p 802", command)
                 self.assertIn("802 +702 +vision_estimator_t", command)
-                self.assertTrue(command.endswith(f"/pose_estimator *$' && kill -{fault[3:]} 802"))
+                if fault == "loop stall":
+                    self.assertIn("/pose_estimator *$' && (m=/var/score-vision/.fault-stall-estimator.802.20;", command)
+                    self.assertIn('set -C && : >"$m" && ', command)
+                    self.assertIn('rm "$m" && test ! -e "$m"', command)
+                else:
+                    self.assertTrue(command.endswith(f"/pose_estimator *$' && kill -{fault[3:]} 802"))
                 self.users[805] = self.users[802].replace("802 ", "805 ")
                 self.tree = change(self.tree.replace("802 ", "805 "))
                 self.log += change(
                     "".join(line.replace("802", "805") for line in self.log.splitlines(True) if "802" in line)
                 )
                 return ""
+            if command.startswith("grep -nE 'RUN_TARGET"):
+                self.assertIn("| ESTIMATOR_STALL ", command)
             for prefix, reply in replies.items():
                 if command.startswith(prefix):
                     return change(reply)
@@ -236,7 +263,8 @@ Alive Supervision ( pose_estimator ) switched to OK.
         signals = [
             call.args[0].split("kill -")[-1] for call in self.uart.shell.call_args_list if "kill -" in call.args[0]
         ]
-        expected = ["STOP 802", "0 802"] if fault == "SIGSTOP" else ["KILL 802"]
+        expected = {"SIGSTOP": ["STOP 802", "0 802"], "SIGKILL": ["KILL 802"], "loop stall": ["0 802"]}[fault]
+        self.assertEqual(sum(injects_fault(call.args[0]) for call in self.uart.shell.call_args_list), 1)
         self.assertEqual(signals, [*expected, "0 802 2>/dev/null"])
         return result
 
@@ -247,6 +275,31 @@ Alive Supervision ( pose_estimator ) switched to OK.
     def test_suspension_and_empty_scene(self):
         self.assertIn("SIGSTOP 802 -> 805, raw 105 to 106 before Alive expiry", self.recovery(fault="SIGSTOP"))
         self.assertIn("raw, zero people", self.recovery("movenet-headless", fault="SIGSTOP"))
+
+    def test_loop_stall_and_empty_scene(self):
+        self.assertIn("loop stall 802 -> 805, stalled before inference on frame 104", self.recovery(fault="loop stall"))
+        self.assertIn("raw, zero people", self.recovery("movenet-headless", fault="loop stall"))
+
+    def test_requires_instance_specific_stall_and_no_later_poses(self):
+        for old, new in (
+            (STALL, ""),
+            (STALL, STALL.replace("58:", "57:") + STALL),
+            ("58:POSE", "58:VIEW"),
+            ("58:POSE", "54:POSE"),
+            ("ESTIMATOR_STALL 802", "ESTIMATOR_STALL 805"),
+            ("802 10 104", "802 11 104"),
+            ("802 10 104", "802 10 103"),
+            ("802 10 104", "802 10 105"),
+            ("104 123456", "104 0"),
+            ("57:POSE", "59:POSE"),
+            ("57:POSE", "missing"),
+            ("POSE 10 103 20", "POSE 10 103 30"),
+        ):
+            with self.subTest(old=old), self.assertRaises(AssertionError):
+                self.recovery(fault="loop stall", change=lambda text: text.replace(old, new))
+        for fault in ("SIGKILL", "SIGSTOP"):
+            with self.subTest(fault=fault), self.assertRaises(AssertionError):
+                self.recovery(fault=fault, change=lambda text: text.replace("60:", STALL + "60:"))
 
     def test_crash_and_supervision_are_distinct(self):
         def remove_supervision(text):

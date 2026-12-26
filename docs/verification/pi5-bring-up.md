@@ -157,6 +157,21 @@ The first pair of raw frames falls between the first missed window and expiry. T
 
 Both trials passed orderly shutdown and returned to fresh Pi OS boots on partition 1 with `tryboot=0` and the selector unchanged. The live trial stopped Sensor, I²C4, I²C6, Screen and DRM and left the original MoveNet IFS on partition 3.
 
+### Automated estimator loop stall on the trial card
+
+On 26 December 2026 the Pi 5 Model B Rev 1.1 ran the [loop-stall test](../quickstart/pi5-lifecycle.md#stall-the-estimator-loop) at `955894e` with QNX SDP 8.0.5, [BSP 0.3.0](../../deploy/qnx/rpi5/README.md), diagnostic logging, immutable policy `3487152093` and genuine S-CORE LoLa shared memory. The workstation checked the [same two audited images](#physical-lifecycle-observer) against their saved SHA-256 digests in place of rebuilding. The installer verified each image on partition 3.
+
+The UART shell created a marker for the verified PID and estimator epoch, removed it after two seconds and confirmed the PID still existed. Each trial logged one `ESTIMATOR_STALL` before the first failed Alive window. The final pose from the original epoch preceded the stall in both log order and camera sequence. The viewer advanced during the stall and again during fallback. Only the estimator expired. Launch Manager terminated it after four empty windows and the State Manager requested FullVision once.
+
+| Start (UTC) | Workload | Last old pose → blocked frame | Raw before expiry | Raw in fallback | Replacement PID | New poses |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12:27:30 | Synthetic | 689 → 691 | 772 → 773 | 949 → 950 | 823313 | 1181 → 1184 |
+| 12:29:01 | Headless IMX708 and CPU MoveNet | 646 → 648 | 725 → 726 | 905 → 906 | 1134609 | 1117 → 1119 |
+
+The original estimator PID was 303121 on each independent boot. Both replacements reached Alive OK and published under new epochs. The camera epoch, surviving PIDs and viewer subscription counts stayed unchanged. Synthetic overlays resumed at sampled frames 1186 and 1188. The headless viewer reported raw frames 1126 and 1127. MoveNet published results with zero people at frames 1126 and 1129. The hook blocked before inference. These tests did not exercise a hang inside the model or verify visible HDMI output.
+
+Both trials completed orderly shutdown and returned to fresh Pi OS boots on partition 1 with `tryboot=0` and an unchanged selector. The live trial stopped Sensor, I²C4, I²C6, Screen and DRM, leaving the original MoveNet IFS on partition 3.
+
 ### DRM watchdog isolation experiment
 
 On the same board, a separate diagnostic policy omitted only the `rpi5_drm_init_t` mapping of `0x107d200000–0x107d200fff`. On two boots, a read-only 10 ms sampler saw no reload above the BSP's 167,500 ticks over 20 seconds each. DRM reported a failed physical mapping, registered `card0` with both HDMI connectors and never created `card1`. The second boot continued the normal startup sequence past the missing device check. The Screen allocator tried to open `/dev/dri/card1` and aborted with status 134. Both tests stopped the remaining DRM initialization process after a zero manager exit and returned to Pi OS. The reviewed policy retains the mapping. This experiment rules out simply removing that permission with the pinned graphics stack.

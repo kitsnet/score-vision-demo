@@ -1,6 +1,6 @@
 # Check Lifecycle recovery on a Raspberry Pi 5
 
-Use this attended test to check startup identities and recovery on the board. An estimator fault should leave video running. After a camera fault, the existing viewer should resume receiving video from the replacement camera. After a viewer crash, the replacement viewer should receive the original camera stream.
+Use this attended test to check startup identities and recovery on the board. An estimator fault should leave video running. After a camera fault, the existing viewer should resume receiving video from the replacement camera. After a viewer fault, the replacement viewer should receive the original camera stream.
 
 The observer runs on your workstation. It reads the QNX boot record, process table and selected log lines over the Debug Probe. The Pi needs no QNX SSH service or test agent. Launch Manager and the Vision State Manager own recovery.
 
@@ -66,6 +66,16 @@ Look for `Viewer SIGKILL` and new viewer and estimator PIDs. Launch Manager must
 
 With `--profile movenet-headless`, the observer requires advancing QNX Screen posts before sending SIGKILL. A board without a working Screen surface cannot run this fault test. Look for `window reopened on Screen PID` and advancing post sequences in fallback and FullVision. The Screen server must keep its PID. Each sampled post must match a camera publication and a viewer record for the same frame. Posts can succeed with HDMI disconnected.
 
+### Suspend the viewer
+
+Use `--stop-viewer` to suspend the whole viewer with SIGSTOP, including its Screen worker on the live image. **Leave the viewer suspended.** Allow about 8–10 seconds for [Alive expiry](../health-supervision.md#configuration-and-latency), plus recovery and shutdown time. The last picture may stay visible while the viewer cannot update it.
+
+```sh
+python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --profile synthetic --stop-viewer
+```
+
+Look for `Viewer SIGSTOP` and `viewer output paused`. From the first missed Alive window until the viewer exits, the observer must see no new raw frames, overlays or Screen posts from the viewer. During that gap, the original estimator must still publish poses for advancing camera frames. Only the viewer may miss Alive reports. Launch Manager must terminate it after the fourth empty window. The [viewer crash checks](#inject-one-viewer-crash) for the replacement processes, subscriptions and Screen window also apply.
+
 ### Inject one estimator crash
 
 Use `--kill-estimator` to test recovery after an immediate exit. The workstation sends SIGKILL. Launch Manager must report an unexpected exit of the selected ready estimator with wait status 9. All Alive monitors must stay healthy until their respective processes exit.
@@ -108,8 +118,14 @@ These checks use log records and live process information. They cannot establish
 
 Wait for the final `PASS: Pi OS` line. The runner checks a fresh Linux boot ID, partition 1, a cleared trial flag and the unchanged selector. Partition 3 retains the last installed image. In `build/tryboot/<UTC timestamp>/`, look for `sha256`, `uart.log` and, on success, `result.txt`. Keep raw logs private because they can identify the board and network.
 
-For each fault the summary records the old and new estimator PIDs and epochs, raw frame sequences during fallback and viewer progress after recovery. Viewer crash trials show both viewer PIDs and, on the live profile, the Screen PID and post sequences. Camera trials also show both camera PIDs and epochs. Camera suspension records the last viewer frame before the clear and the first one after it. Estimator suspension and loop stalls record raw frames before expiry.
+For each fault the summary records the old and new estimator PIDs and epochs, raw frame sequences during fallback and viewer progress after recovery. Viewer trials show both viewer PIDs and, on the live profile, the Screen PID and post sequences. Viewer suspension also records the matched frames and poses before expiry. Camera trials show both camera PIDs and epochs. Camera suspension records the last viewer frame before the clear and the first one after it. Estimator suspension and loop stalls record raw frames before expiry.
 
 If the test fails, inspect the last UART records before retrying. The runner attempts shutdown after an observer failure. A lost UART or hung board can still require a physical reset. Confirm Pi OS with `--check` before another trial. [UART troubleshooting and recovery](../../deploy/qnx/rpi5/tryboot/README.md#if-a-trial-fails)
 
-[Startup results](../verification/pi5-bring-up.md#physical-lifecycle-observer) · [Camera crash results](../verification/pi5-bring-up.md#automated-camera-crash-on-the-trial-card) · [Camera suspension results](../verification/pi5-bring-up.md#automated-camera-suspension-on-the-trial-card) · [Viewer crash results](../verification/pi5-bring-up.md#automated-viewer-crash-on-the-trial-card) · [Estimator crash results](../verification/pi5-bring-up.md#automated-estimator-crash-on-the-trial-card) · [Estimator suspension results](../verification/pi5-bring-up.md#automated-estimator-suspension-on-the-trial-card) · [Loop-stall results](../verification/pi5-bring-up.md#automated-estimator-loop-stall-on-the-trial-card)
+See the [startup results](../verification/pi5-bring-up.md#physical-lifecycle-observer) and the board records for each fault.
+
+| Process | Crash | Suspension | Loop stall |
+| --- | --- | --- | --- |
+| Camera | [SIGKILL](../verification/pi5-bring-up.md#automated-camera-crash-on-the-trial-card) | [SIGSTOP](../verification/pi5-bring-up.md#automated-camera-suspension-on-the-trial-card) | — |
+| Viewer | [SIGKILL](../verification/pi5-bring-up.md#automated-viewer-crash-on-the-trial-card) | [SIGSTOP](../verification/pi5-bring-up.md#automated-viewer-suspension-on-the-trial-card) | — |
+| Estimator | [SIGKILL](../verification/pi5-bring-up.md#automated-estimator-crash-on-the-trial-card) | [SIGSTOP](../verification/pi5-bring-up.md#automated-estimator-suspension-on-the-trial-card) | [Before inference](../verification/pi5-bring-up.md#automated-estimator-loop-stall-on-the-trial-card) |

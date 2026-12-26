@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 
 from deploy.qnx.rpi5.tryboot import run
-from tests.lifecycle import CAMERA, ESTIMATOR, LifecycleScenario, ROLES
+from tests.lifecycle import CAMERA, ESTIMATOR, LifecycleScenario, ROLES, VIEWER
 from tests.qnx.guest_target import check_users
 from tests.qnx.pi5_recovery import verify_recovery
 
@@ -24,9 +24,10 @@ class PiTarget:
 
     def __init__(self, console, *, replaced=()):
         self.console = console
-        # Eleven startup records, START/READY per replacement and a new
-        # estimator subscription. Read one extra to catch unexpected restarts.
-        self.limit = 12 + 2 * len(replaced) + (ESTIMATOR in replaced)
+        # Each estimator subscribes to Camera, each viewer to Camera and Pose.
+        self.subscriptions = 3 + (ESTIMATOR in replaced) + 2 * (VIEWER in replaced)
+        # START/READY per instance, plus one extra record to catch unexpected restarts.
+        self.limit = 2 * (len(ROLES) + len(replaced)) + self.subscriptions + 1
 
     def read(self, path):
         if path != RUNTIME / "lifecycle.log":
@@ -59,8 +60,9 @@ def observe(console, boot, manager, *, fault=None, profile=None):
         evidence = verify_recovery(console, manager, initial, profile, role, cause)
         replaced = {role, ESTIMATOR}
         current = verify_deployment(console, manager, policy, identities, original, replaced).latest_pids()
-        if role == CAMERA:
-            result += f"\nCamera {cause} {original[CAMERA]} -> {current[CAMERA]}, estimator"
+        if role in (CAMERA, VIEWER):
+            name = "Camera" if role == CAMERA else "Viewer"
+            result += f"\n{name} {cause} {original[role]} -> {current[role]}, estimator"
         else:
             result += f"\nEstimator {cause}"
         result += f" {original[ESTIMATOR]} -> {current[ESTIMATOR]}, {evidence}"
@@ -92,7 +94,7 @@ def verify_deployment(console, manager, policy, identities, original=None, repla
         assert [p for _, p in scenario.starts[role]] == [p for _, p in scenario.ready[role]] == expected, role
         for (start, _), (ready, _) in zip(scenario.starts[role], scenario.ready[role]):
             assert start < ready, role
-    assert sum(" SUBSCRIBED " in line for line in scenario.lines) == (4 if original else 3), scenario.lines
+    assert sum(" SUBSCRIBED " in line for line in scenario.lines) == target.subscriptions, scenario.lines
     if original:
         scenario.assert_subscriptions(original)
     scenario.assert_subscriptions(pids)
@@ -151,6 +153,13 @@ def main():
         action="store_const",
         const=(CAMERA, "SIGSTOP"),
         help="authorize one SIGSTOP of the verified QNX camera provider and check video loss, Alive expiry and recovery",
+    )
+    faults.add_argument(
+        "--kill-viewer",
+        dest="fault",
+        action="store_const",
+        const=(VIEWER, "SIGKILL"),
+        help="authorize one SIGKILL of the verified QNX viewer and check viewer and estimator recovery",
     )
     args = parser.parse_args()
     observer = observe

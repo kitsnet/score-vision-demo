@@ -101,6 +101,28 @@ The original bridge on `03d9252` paired again at 23:00:10. Its Windows PID 26696
 
 These observations distinguish a Windows open or close stall from Pi OS login speed changes. Ending the WSL relay does not guarantee immediate release on Windows. The evidence does not establish which USB or serial component stalled, or prove that every access denial had the same cause.
 
+#### Closing COM5 during UART traffic
+
+On 26 December 2026 we reproduced the stall on the running maintenance OS without booting QNX. A temporary harness timed the [bridge](../../deploy/qnx/rpi5/tryboot/console.py) with a Windows stopwatch around `SerialPort.Dispose()`. It let the reader exit on its own beyond the runner's usual four-second close limit. Three idle open, pair and close cycles took 8–10 ms each in disposal.
+
+After pairing, an unprivileged SSH session wrote a start marker, 213 lines of 64 ASCII characters and an end marker to `/dev/ttyAMA10`, then waited for transmission to finish. The host closed COM5 about 100 ms after reading the first part of the burst. At 16:17:08 UTC, disposal took 30.006 seconds. Pi OS stayed at 115200 with no new BREAK, framing, parity or overrun errors.
+
+The next reader paired and read through the end marker. Despite another 350 ms of quiet, disposal took 60.013 seconds. A concurrent open received access denied. After that reader exited, a new open stalled for over two minutes until USB disconnection. The [Framework close path](https://github.com/microsoft/referencesource/blob/main/System/sys/system/IO/ports/SerialStream.cs#L790-L859) includes several operations. Timing disposal alone cannot identify the blocked operation or assign the fault to the driver or probe firmware.
+
+Reconnecting the probe produced two more BREAKs and changed the login console to 57600. The existing preflight restored 115200 and paired. From this fresh connection, we ran 24 more cycles with the same burst, varying the delay before draining from zero to 515 ms in 103 ms steps. The new reader polled every 100 ms until half a second passed without input. Every log contained the full payload, every process exited successfully and disposal took 2–9 ms (median 3 ms). This tests prevention. Waiting for quiet did not recover an already stalled connection.
+
+We then exercised the headless [Lifecycle observer](../quickstart/pi5-lifecycle.md) with the existing `59f99724…` MoveNet image. We verified the slot read-only before each one-shot boot. An initial harness run misread the SSH acknowledgement after requesting reboot. We reconnected over UART, verified the Launch Manager identity, stopped the services and confirmed the return to Pi OS separately. We excluded that run and corrected the temporary harness.
+
+| UTC start | Bytes read after the Linux banner exchange | More bytes read after SSH returned | Windows disposal |
+| --- | ---: | ---: | ---: |
+| 16:24:58 | 39,192 | 199 | 4 ms |
+| 16:26:23 | 42,133 | 199 | 4 ms |
+| 16:27:33 | 39,001 | 199 | 4 ms |
+
+All three runs kept one COM5 handle across both reboots. They verified FullVision, four healthy Alive monitors, three S-CORE LoLa shared-memory subscriptions, advancing IMX708 and MoveNet sequences, orderly service shutdown and a fresh Pi OS boot on partition 1 with the selector unchanged and `tryboot=0`. The bridge read the initial burst in 4.64–4.95 seconds including the quiet interval. Separate `--check` sessions after the second and third runs paired and closed successfully.
+
+The final run counted every raw byte, including standalone carriage returns, when checking for quiet. Six additional Pi OS burst tests with that refinement passed with disposal times of 2–8 ms. We made no Windows driver, power policy or probe firmware changes.
+
 ### Local return by button or timeout
 
 On 25 December 2026 the Pi 5 Model B Rev 1.1 ran the [diagnostic MoveNet image](../../deploy/qnx/rpi5/tryboot/README.md#local-return-by-button-or-timeout) headlessly with immutable policy `3487152093`, the ordinary BSP `wdtkick` and genuine S-CORE LoLa shared memory. The Pi OS device tree identified the [active-low power key](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b.dts#L2459-L2469) as BCM2712 GPIO20, key code 116, with 50 ms debounce. The [BSP register definitions](https://github.com/qnx/bsp_raspberrypi-bcm2712-rpi5/blob/573dda1a1ca387551e5413eeb84db5a4721e5ce3/src/hardware/startup/boards/bcm/bcm2712/rpi5/board.h#L69-L82) locate the controller at `0x107d508500`. The [reader](../../deploy/qnx/rpi5/trial_button.cpp) maps the direction and data registers read-only and requires stable idle, press and release.

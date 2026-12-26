@@ -6,6 +6,8 @@ This command replaces the QNX image on **partition 3 of a prepared scratch SD ca
 
 ## Before the first run
 
+Starting with a blank card? Follow the [Pi OS maintenance card guide](../../../../docs/quickstart/pi5-maintenance-card.md) through its first SSH and UART check.
+
 - Use a trusted checkout on WSL with Python 3.11 or newer, Bazel, OpenSSH and Windows PowerShell interop. Stage the [licensed AArch64 SDK and PCI archives](../README.md#bsp-and-sdk). Review the checkout before running it because the [installer](install.py) runs as root on the maintenance OS.
 - Use the [tested card layout and selector](../../../../docs/verification/pi5-bring-up.md#one-shot-qnx-boot-from-raspberry-pi-os). Pi OS must be running from `mmcblk0p2` (`rootfs`) with `mmcblk0p1` (`bootfs`) at `/boot/firmware`. The unmounted VFAT partition `mmcblk0p3` (`QNXTRIAL`) must contain exactly the [eight boot files](../README.md#firmware-boot-files) and `SHA256SUMS`. For initial provisioning, generate the manifest from that partition's root with `sha256sum COPYING.linux *.dtb config.txt ifs-rpi5.bin overlays/* > SHA256SUMS`. The command never partitions, formats, edits the selector or updates EEPROM.
 - Use the debug UART at 115200 baud with DTR and firmware boot logging already active. Close other serial terminals. Check the SD disk ID from a trusted Pi OS console with `lsblk -dnro PTUUID /dev/mmcblk0`. Keep that value as an independent check for subsequent deployments.
@@ -67,11 +69,14 @@ The timer helps when the host becomes unavailable while QNX is responsive. Early
 
 If pairing fails, the host has not uploaded the image or requested a reboot. Save the error and the UTC evidence directory. Retry with `--check` before attempting a deployment.
 
+Leave the probe connected after `Booting Linux`. The host reads through the [boot traffic](../../../../docs/verification/pi5-bring-up.md#closing-com5-during-uart-traffic), verifies the new Pi OS boot over SSH, then waits for half a second of quiet before closing the port. The `Closing UART` message confirms that the board returned. The final `PASS: Pi OS` line and `result.txt` confirm the whole trial, including serial cleanup. With `--check`, wait for the command to exit successfully after pairing.
+
 | Symptom | What to check |
 | --- | --- |
 | PowerShell startup timeout | Check that WSL can run `powershell.exe -NoProfile -Command '$PSVersionTable.PSVersion'`. The bridge has yet to request a port. |
 | Access denied during port open | Close other serial terminals. Windows grants exclusive serial access. The PID in the error identifies the bridge making the attempt. Another process may hold the port. |
-| Timeout opening, reading, writing or closing | Record the phase and Windows PID. Check `Get-Process -Id <PID>` in PowerShell before retrying. The Windows reader can outlive the WSL relay for a minute or more. Check that the probe appears under Ports in Device Manager. If the port stays unavailable, reconnect only the probe's USB cable, confirm the COM number and retry. |
+| UART still busy before close | Check the tail of `uart.log` for continuing output. Each wait for quiet allows 15 seconds of polling. Let the board settle before retrying. |
+| Timeout opening, reading, writing or closing | Record the phase and Windows PID. Check `Get-Process -Id <PID>` in PowerShell before retrying. The Windows reader can outlive the WSL relay for a minute or more. If a reader has exited and COM5 still stalls, reconnect only the probe's USB cable, confirm its port number and run `--check` from Pi OS. Device Manager can show a healthy port during a stall. |
 | Unexpected speed or missing challenge | From the pinned SSH session, check `stty -F /dev/ttyAMA10 -a` and `ps -t ttyAMA10 -o pid,comm`. Check the UART lead and the selected port. Leave any active serial session undisturbed. The raw bytes are in `uart.log`. |
 
 After a trial starts, inspect the last UART records before retrying. For standard profiles the host attempts orderly shutdown after a failed health check when it has identified the managed QNX shell. For the two local return profiles it leaves shutdown to the board. If the board hangs it needs a reset. After a reset, verify Linux with `--check`. If power was lost during a write, inspect the unmounted FAT partition and restore the complete trial file set before retrying. Replacing the image and manifest is not a power-loss-atomic transaction.

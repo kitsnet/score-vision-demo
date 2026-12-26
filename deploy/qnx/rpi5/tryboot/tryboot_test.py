@@ -8,7 +8,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock, mock_open, patch
+from unittest.mock import Mock, call, mock_open, patch
 
 from deploy.qnx.rpi5.tryboot import console, install, movenet, run
 
@@ -260,6 +260,7 @@ Booting Linux
             self.assertIn(f"Local {trigger} after {elapsed} ms", result)
             self.assertEqual(uart.shell.call_args.args, ("cat /var/score-vision/trial-return.ready",))
             self.assertEqual(len(uart.wait.call_args.args), 2)  # No host reboot command.
+            uart.wait_for_quiet.assert_called_once_with()
 
     def test_timeout_cannot_pass_as_press_or_vice_versa(self):
         with self.assertRaises(ValueError):
@@ -380,6 +381,28 @@ class PreflightTest(unittest.TestCase):
         self.board.pair.assert_called_once_with(self.connect.return_value.__enter__.return_value, "test-boot")
         self.board.require_hdmi.assert_called_once_with()
         self.board.deploy.assert_not_called()
+        self.board.wait_for_return.assert_not_called()
+        self.connect.return_value.__enter__.return_value.wait_for_quiet.assert_called_once_with()
+
+    def test_return_confirmed_before_close_but_close_failure_is_not_a_pass(self):
+        context = self.connect.return_value
+        uart = context.__enter__.return_value
+        self.board.wait_for_return.return_value = "fresh-boot"
+        events = Mock()
+        events.attach_mock(self.board.wait_for_return, "verify")
+        events.attach_mock(uart.wait_for_quiet, "drain")
+        events.attach_mock(context.__exit__, "close")
+        context.__exit__.side_effect = TimeoutError("timed out closing")
+        with (
+            patch.object(console, "trial", return_value="healthy"),
+            patch.object(run.sys, "stdout", io.StringIO()) as out,
+        ):
+            with self.assertRaisesRegex(TimeoutError, "timed out closing"):
+                self.invoke()
+        self.assertEqual(events.mock_calls, [call.verify("test-boot"), call.drain(), call.close(None, None, None)])
+        self.assertIn("fresh-boot", out.getvalue())
+        self.assertNotIn("PASS", out.getvalue())
+        self.assertFalse(list(Path("build/tryboot").glob("*/result.txt")))
 
     def test_closed_bridge_prevents_upload(self):
         self.connect.side_effect = RuntimeError("serial bridge closed")
@@ -409,6 +432,28 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(self.uart.exchange(), "\ufffd\0B")
         self.assertEqual(self.uart.exchange(), "")
         self.assertEqual(self.log.getvalue(), b"\xff\0B")
+
+    def test_quiet_interval_restarts_on_data_and_only_reads(self):
+        now = 0
+
+        def advance(seconds):
+            nonlocal now
+            now += seconds
+
+        # A lone carriage return counts as traffic even though exchange() strips it.
+        self.read.side_effect = [b"QQ==\n", b"\n", b"\n", b"DQ==\n"] + [b"\n"] * 6
+        with patch.object(console.time, "sleep", advance), patch.object(console.time, "monotonic", lambda: now):
+            self.uart.wait_for_quiet()
+        self.assertGreaterEqual(now - 0.4, 0.5)
+        self.assertEqual(self.log.getvalue(), b"A\r")
+        self.assertEqual(self.uart.process.stdin.write.call_args_list, [call(b"\n")] * self.read.call_count)
+
+    def test_continuous_uart_output_cannot_block_close_indefinitely(self):
+        self.read.return_value = b"QQ==\n"
+        with patch.object(console.time, "sleep"), patch.object(console.time, "monotonic", side_effect=range(30)):
+            with self.assertRaisesRegex(TimeoutError, "COM5.*still busy"):
+                self.uart.wait_for_quiet()
+        self.assertGreater(self.read.call_count, 1)
 
     def test_denied_open_names_port_phase_and_windows_reader(self):
         self.read.side_effect = [b"1234\n", b"!UnauthorizedAccessException\r\n"]
@@ -489,6 +534,7 @@ class ConsoleTest(unittest.TestCase):
                     console.trial(uart, 12345)
             self.assertIn("launch_manager.exit", uart.shell.call_args.args[0])
             uart.wait.assert_called_with("Booting Linux", 90, "shutdown -S reboot")
+            uart.wait_for_quiet.assert_called_once_with()
 
     def test_never_send_commands_to_unidentified_console(self):
         uart = Mock()

@@ -17,8 +17,9 @@ FAULTS = {
     "--stop-estimator": ("pose_estimator", "SIGSTOP"),
     "--stall-estimator": ("pose_estimator", "loop stall"),
     "--kill-camera": ("camera_provider", "SIGKILL"),
-    "--kill-viewer": ("pose_viewer", "SIGKILL"),
     "--stop-camera": ("camera_provider", "SIGSTOP"),
+    "--kill-viewer": ("pose_viewer", "SIGKILL"),
+    "--stop-viewer": ("pose_viewer", "SIGSTOP"),
 }
 STALL = "58:POSE DIAG log warn verbose 5 ESTIMATOR_STALL 802 10 104 123456\n"
 POLICY = "VISION_BOOT immutable security policy active (id=123)"
@@ -153,7 +154,9 @@ class ObserverTest(unittest.TestCase):
                 with patch("sys.argv", base + options + [option]), patch("sys.stderr"), self.assertRaises(SystemExit):
                     main()
             cli.assert_not_called()
-        abbreviated = [(arg,) for arg in ("--kill", "--kill-cam", "--kill-view", "--stop", "--stop-cam", "--stall")]
+        abbreviated = [
+            (arg,) for arg in ("--kill", "--kill-cam", "--kill-view", "--stop", "--stop-cam", "--stop-view", "--stall")
+        ]
         for options in [*abbreviated, *combinations(FAULTS, 2)]:
             with patch("sys.argv", [*base, *options]), patch("sys.stderr"), self.assertRaises(SystemExit):
                 main()
@@ -213,9 +216,9 @@ Alive Supervision ( pose_estimator ) switched to OK.
 """
         lines = history.splitlines()
         numbers = list(range(10, 10 * len(lines) + 1, 10))
-        if camera and fault == "SIGSTOP":
-            # Keep the camera fallback at line 90 for both camera faults.
-            numbers = [10, 20, 30, 40, 50, 60, 62, 64, 66, 68, 70, 75, 80, 90, 100, 110, 120]
+        if fallback_member and fault == "SIGSTOP":
+            # Keep fallback at line 90 for both camera and viewer faults.
+            numbers = [10, 20, 30, 40, 50, 60, 63, 66, 69, 70, 72, 75, 80, 90, 100, 110, 120]
         history = "".join(f"{n}:{line}\n" for n, line in zip(numbers, lines, strict=True))
         if fault == "loop stall":
             history = history.replace("60:Alive", STALL + "60:Alive")
@@ -265,7 +268,7 @@ Alive Supervision ( pose_estimator ) switched to OK.
                     f"153:POSE DIAG log debug verbose 4 POSE {epoch} 207 30\n"
                 )
             )
-            replies["grep -nE ' FRAME"] = (
+            replies["grep -nE ' FRAME [0-9]'"] = (
                 f"160:CAM DIAG log debug verbose 4 FRAME {epoch} 211 0\n"
                 f"161:CAM DIAG log debug verbose 4 FRAME {epoch} 212 0\n"
             )
@@ -298,7 +301,7 @@ Alive Supervision ( pose_estimator ) switched to OK.
                     f"{n + 1}:CAM DIAG log info verbose 4 IMX708_LAYOUT y_stride uv_stride uv_offset 1536 1536 1327104\n"
                 )
 
-            exit_line = 70 if fault == "SIGSTOP" else 60
+            exit_line = 72 if fault == "SIGSTOP" else 60
             replies["grep -nE ' IMX708"] = capture(40) + f"{exit_line}:" + crash + capture(85)
 
         if fault != "SIGKILL":
@@ -312,6 +315,16 @@ Alive Supervision ( pose_estimator ) switched to OK.
             )
             replies["tail -n +59 /var/score-vision/lifecycle.log | grep -nE ' (RAW|OVERLAY) [0-9]' | head -n 1"] = (
                 "34:VIEW DIAG log debug verbose 4 RAW 11 1 0\n"
+            )
+        elif role == "pose_viewer" and fault == "SIGSTOP":
+            replies[
+                "tail -n +60 /var/score-vision/lifecycle.log | grep -nE ' (RAW|OVERLAY|SCREEN_POST_NS) |terminated while ready' | head -n 1"
+            ] = "13:" + crash
+            replies["head -n 69 /var/score-vision/lifecycle.log | grep -n ' POSE [0-9]' | tail -n 2"] = (
+                "64:POSE DIAG log debug verbose 4 POSE 10 105 20\n68:POSE DIAG log debug verbose 4 POSE 10 108 20\n"
+            )
+            replies["grep -nE ' FRAME 10 (105|108) 0( |$)' /var/score-vision/lifecycle.log | head -n 3"] = (
+                "61:CAM DIAG log debug verbose 4 FRAME 10 105 0\n67:CAM DIAG log debug verbose 4 FRAME 10 108 0\n"
             )
         elif fault != "SIGKILL":
             replies["tail -n +60 "] = (
@@ -389,6 +402,45 @@ Alive Supervision ( pose_estimator ) switched to OK.
             else:
                 self.assertIn("viewer 206 to 207 (overlay)", result)
 
+    def test_viewer_suspension_preserves_producer_progress_until_expiry(self):
+        for profile in ("synthetic", "movenet-headless"):
+            result = self.recovery(profile, role="pose_viewer", fault="SIGSTOP")
+            self.assertIn("Viewer SIGSTOP 803 -> 806, estimator 802 -> 805", result)
+            self.assertIn("viewer output paused, matched frames and poses 105 to 108 before Alive expiry", result)
+            self.assertIn("camera epoch 10, estimator epoch 20 -> 30", result)
+            if profile == "movenet-headless":
+                self.assertIn("window reopened on Screen PID 708", result)
+                self.assertIn("raw, zero people", result)
+            else:
+                self.assertIn("viewer 206 to 207 (overlay)", result)
+
+    def test_viewer_suspension_requires_output_gap_and_matching_producers(self):
+        for old, new in (
+            ("pose_viewer ) next cycle", "camera_provider ) next cycle"),
+            ("pid: 803 alive", "pid: 806 alive"),
+            ("4 / 3", "3 / 3"),
+            ("13:Component", "missing"),
+            ("13:Component", "12:Component"),
+            ("13:Component: pose_viewer pid: 803 terminated while ready", "13:unrelated"),
+            ("13:Component", "5:VIEW DIAG log debug verbose 4 RAW 10 105 0"),
+            ("13:Component", "7:VIEW DIAG log debug verbose 4 OVERLAY 10 105 20"),
+            ("13:Component", "8:VIEW DIAG log debug verbose 7 SCREEN_POST_NS 10 105 0 1050 1051 0"),
+            ("64:POSE", "60:POSE"),
+            ("68:POSE", "69:POSE"),
+            ("POSE 10 105 20", "POSE 11 105 20"),
+            ("POSE 10 105 20", "POSE 10 105 30"),
+            ("POSE 10 108 20", "POSE 10 105 20"),
+            ("61:CAM", "60:CAM"),
+            ("67:CAM", "69:CAM"),
+            ("67:CAM", "missing"),
+            ("FRAME 10 108 0", "FRAME 10 107 0"),
+            ("FRAME 10 105 0", "FRAME 11 105 0"),
+        ):
+            with self.subTest(old=old, new=new), self.assertRaises(AssertionError):
+                self.recovery(
+                    "movenet-headless", role="pose_viewer", fault="SIGSTOP", change=lambda text: text.replace(old, new)
+                )
+
     def test_viewer_requires_replacement_subscriptions_and_original_camera(self):
         for old, new in (
             ("pose_viewer pid: 803", "camera_provider pid: 801"),
@@ -408,11 +460,15 @@ Alive Supervision ( pose_estimator ) switched to OK.
                 self.recovery(role="pose_viewer", change=lambda text: text.replace(old, new))
 
     def test_no_live_viewer_fault_without_initial_screen_progress(self):
-        with self.assertRaises(AssertionError):
-            self.recovery(
-                "movenet-headless", role="pose_viewer", change=lambda text: text.replace("103 0 1030", "102 0 1030")
-            )
-        self.assertFalse(any(injects_fault(call.args[0]) for call in self.uart.shell.call_args_list))
+        for fault in ("SIGKILL", "SIGSTOP"):
+            with self.subTest(fault=fault), self.assertRaises(AssertionError):
+                self.recovery(
+                    "movenet-headless",
+                    role="pose_viewer",
+                    fault=fault,
+                    change=lambda text: text.replace("103 0 1030", "102 0 1030"),
+                )
+            self.assertFalse(any(injects_fault(call.args[0]) for call in self.uart.shell.call_args_list))
 
     def test_viewer_requires_screen_window_and_fresh_posts(self):
         for old, new in (
@@ -479,7 +535,7 @@ Alive Supervision ( pose_estimator ) switched to OK.
             (marker, marker * 2),
             ("5:VIEW", "5:CAM"),
             ("5:VIEW", "1:VIEW"),
-            ("5:VIEW", "12:VIEW"),
+            ("5:VIEW", "15:VIEW"),
             ("58:VIEW", "61:VIEW"),
             ("OVERLAY 10 103 20", "OVERLAY 10 103 30"),
             ("34:VIEW", "12:VIEW"),
@@ -539,7 +595,7 @@ Alive Supervision ( pose_estimator ) switched to OK.
     def test_invalid_fault_target_never_injects(self):
         for role, fault in (
             ("camera_provider", "SIGCONT"),
-            ("pose_viewer", "SIGSTOP"),
+            ("pose_viewer", "SIGCONT"),
             ("pose_viewer", "loop stall"),
             ("vision_state_manager", "SIGKILL"),
             ("camera_provider", "loop stall"),

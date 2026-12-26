@@ -187,6 +187,36 @@ def verify_camera_outage(console, log, baseline, expired, recovery, first_raw):
     return f"viewer CAMERA_OFFLINE after frame {old.sequence} before Alive expiry, resumed on frame {new.sequence}, "
 
 
+def verify_viewer_outage(console, log, before, interval, recovery, first_raw):
+    """Check that the producers keep working while the viewer is suspended."""
+    first, expired = interval
+    # The known exit must be the first match. An empty reply cannot prove
+    # that both the render loop and any Screen worker stopped logging.
+    boundary = numbered(
+        console.shell(
+            f"tail -n +{first} {log} | grep -nE ' (RAW|OVERLAY|SCREEN_POST_NS) |terminated while ready' | head -n 1"
+        )
+    )
+    assert len(boundary) == 1 and first + boundary[0][0] - 1 == recovery.exit, boundary
+    assert "terminated while ready (unexpected)" in boundary[0][1], boundary
+
+    # Take the last two poses before expiry and look up their exact source
+    # frames. Both publications must fall inside the missed Alive windows.
+    poses = frames(console.shell(f"head -n {expired} {log} | grep -n ' POSE [0-9]' | tail -n 2"))
+    assert len(poses) == 2 and first < poses[0][0] < poses[1][0] < expired, poses
+    camera = before.camera_epoch
+    assert all(
+        event == "POSE" and f.camera_epoch == camera and f.estimator_epoch == before.estimator_epoch
+        for _, event, f in poses
+    ), poses
+    a, b = (f.sequence for _, _, f in poses)
+    assert before.sequence < a < b < first_raw.sequence, poses
+    video = frames(console.shell(f"grep -nE ' FRAME {camera} ({a}|{b}) 0( |$)' {log} | head -n 3"))
+    assert len(video) == 2 and first < video[0][0] < video[1][0] < expired, video
+    assert [(event, f) for _, event, f in video] == [("FRAME", FrameRecord(camera, seq, 0)) for seq in (a, b)], video
+    return f"viewer output paused, matched frames and poses {a} to {b} before Alive expiry, "
+
+
 def verify_camera_samples(console, log, raw, views, inference, recovery):
     """Trace the viewer and inference samples back to their producers."""
     camera = raw[0].camera_epoch
@@ -298,7 +328,7 @@ def verify_recovery(console, manager, initial, profile, role, fault):
     if fault not in {
         CAMERA: ("SIGKILL", "SIGSTOP"),
         ESTIMATOR: ("SIGKILL", "SIGSTOP", "loop stall"),
-        VIEWER: ("SIGKILL",),
+        VIEWER: ("SIGKILL", "SIGSTOP"),
     }.get(role, ()):
         raise ValueError("unsupported fault target")
     pids = initial.latest_pids()
@@ -396,6 +426,8 @@ def verify_recovery(console, manager, initial, profile, role, fault):
     if role in (CAMERA, VIEWER):
         if role == CAMERA and interval:
             evidence = verify_camera_outage(console, log, baseline[0], interval[1], recovery, raw[0])
+        if role == VIEWER and interval:
+            evidence = verify_viewer_outage(console, log, before, interval, recovery, raw[0])
         verify_camera_samples(console, log, raw, views, inference, recovery)
         published = [f for n, event, f in frames(latest("FRAME")) if event == "FRAME" and n > recovery.full]
         assert len(published) == 2 and all(

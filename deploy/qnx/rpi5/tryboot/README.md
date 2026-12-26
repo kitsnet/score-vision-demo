@@ -53,7 +53,7 @@ The command builds the selected target with QNX AArch64 and local diagnostic log
 
 A pass requires the trial partition and expected IFS size on UART, immutable policy activation, FullVision, all four Alive monitors OK and the workload evidence above. Launch Manager must exit with status zero. Multimedia shutdown then [stops Sensor, I²C4, I²C6, Screen and DRM](../README.md#multimedia-shutdown-and-reboot) in that order. Ambiguous service identities, a failed stop or a remaining device endpoint prevent the scripted reboot. Firmware must select partition 1 and pinned SSH must report a new Linux boot ID, the original selector and a cleared trial flag. Local evidence is under `build/tryboot/<UTC timestamp>/`. UART logs may contain board and network identifiers.
 
-For additional checks of manager and child identity, security types and LoLa subscriptions, use the [Pi 5 Lifecycle observer](../../../../docs/quickstart/pi5-lifecycle.md). On a synthetic or headless MoveNet trial you can explicitly authorize one camera, estimator or viewer crash, suspend either provider or stall the estimator loop.
+For additional checks of manager and child identity, security types and LoLa subscriptions, use the [Pi 5 Lifecycle observer](../../../../docs/quickstart/pi5-lifecycle.md). On a synthetic or headless MoveNet trial you can explicitly authorize a crash or suspension of the camera, estimator or viewer, or stall the estimator loop. Choose one fault per boot.
 
 ## Local return by button or timeout
 

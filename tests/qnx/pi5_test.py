@@ -20,6 +20,7 @@ FAULTS = {
     "--stop-camera": ("camera_provider", "SIGSTOP"),
     "--kill-viewer": ("pose_viewer", "SIGKILL"),
     "--stop-viewer": ("pose_viewer", "SIGSTOP"),
+    "--stop-state-manager": ("vision_state_manager", "SIGSTOP"),
 }
 STALL = "58:POSE DIAG log warn verbose 5 ESTIMATOR_STALL 802 10 104 123456\n"
 POLICY = "VISION_BOOT immutable security policy active (id=123)"
@@ -72,8 +73,10 @@ class ObserverTest(unittest.TestCase):
             self.assertTrue(command.endswith("/policy_exec"))
             output = self.policy
         elif command.startswith("grep -E ") and command.endswith(
-            tuple(f"/lifecycle.log | head -n {n}" for n in (12, 15, 17, 19))
+            tuple(f"/lifecycle.log | head -n {n}" for n in (12, 15, 17, 19, 22))
         ):
+            if command.endswith("head -n 22"):
+                self.assertIn("|terminated while ready|RUN_TARGET|RECOVERY_REQUEST", command)
             output = self.log
         elif command.startswith("pidin -p "):
             output = self.users[int(command.split()[2])]
@@ -155,7 +158,17 @@ class ObserverTest(unittest.TestCase):
                     main()
             cli.assert_not_called()
         abbreviated = [
-            (arg,) for arg in ("--kill", "--kill-cam", "--kill-view", "--stop", "--stop-cam", "--stop-view", "--stall")
+            (arg,)
+            for arg in (
+                "--kill",
+                "--kill-cam",
+                "--kill-view",
+                "--stop",
+                "--stop-cam",
+                "--stop-view",
+                "--stop-state",
+                "--stall",
+            )
         ]
         for options in [*abbreviated, *combinations(FAULTS, 2)]:
             with patch("sys.argv", [*base, *options]), patch("sys.stderr"), self.assertRaises(SystemExit):
@@ -191,6 +204,7 @@ class ObserverTest(unittest.TestCase):
             "camera_provider": (801, "camera"),
             "pose_estimator": (802, "estimator"),
             "pose_viewer": (803, "viewer"),
+            "vision_state_manager": (804, "state_manager"),
         }[role]
         fallback_member = role != "pose_estimator"
         if fault != "SIGKILL":
@@ -217,7 +231,7 @@ Alive Supervision ( pose_estimator ) switched to OK.
         lines = history.splitlines()
         numbers = list(range(10, 10 * len(lines) + 1, 10))
         if fallback_member and fault == "SIGSTOP":
-            # Keep fallback at line 90 for both camera and viewer faults.
+            # Keep fallback at line 90 for all suspended fallback members.
             numbers = [10, 20, 30, 40, 50, 60, 63, 66, 69, 70, 72, 75, 80, 90, 100, 110, 120]
         history = "".join(f"{n}:{line}\n" for n, line in zip(numbers, lines, strict=True))
         if fault == "loop stall":
@@ -326,6 +340,26 @@ Alive Supervision ( pose_estimator ) switched to OK.
             replies["grep -nE ' FRAME 10 (105|108) 0( |$)' /var/score-vision/lifecycle.log | head -n 3"] = (
                 "61:CAM DIAG log debug verbose 4 FRAME 10 105 0\n67:CAM DIAG log debug verbose 4 FRAME 10 108 0\n"
             )
+        elif role == "vision_state_manager":
+            prefix = "head -n 69 /var/score-vision/lifecycle.log | grep -nE"
+            pattern = "(RAW|OVERLAY)" if live else "OVERLAY"
+            replies[f"{prefix} ' {pattern} [0-9]' | tail -n 2"] = (
+                f"65:VIEW DIAG log debug verbose 4 {view} 10 105 {0 if live else 20}\n"
+                f"68:VIEW DIAG log debug verbose 4 {view} 10 108 {0 if live else 20}\n"
+            )
+            a = 104 if live else 105
+            poses = (
+                f"64:POSE DIAG log debug verbose 4 POSE 10 {a} 20\n67:POSE DIAG log debug verbose 4 POSE 10 108 20\n"
+            )
+            if live:
+                replies[f"{prefix} ' POSE [0-9]' | tail -n 2"] = poses
+            ids = "104|105|108" if live else "105|108"
+            pattern = f" (FRAME 10 ({ids}) 0|POSE 10 ({a}|108) 20)( |$)"
+            replies[f"grep -nE '{pattern}' /var/score-vision/lifecycle.log | head -n {6 if live else 5}"] = (
+                ("61:CAM DIAG log debug verbose 4 FRAME 10 104 0\n" if live else "")
+                + "62:CAM DIAG log debug verbose 4 FRAME 10 105 0\n66:CAM DIAG log debug verbose 4 FRAME 10 108 0\n"
+                + poses
+            )
         elif fault != "SIGKILL":
             replies["tail -n +60 "] = (
                 "2:VIEW DIAG log debug verbose 4 RAW 10 105 0\n3:VIEW DIAG log debug verbose 4 RAW 10 106 0\n"
@@ -340,22 +374,28 @@ Alive Supervision ( pose_estimator ) switched to OK.
             self.users[new] = self.users[old].replace(f"{old} ", f"{new} ")
             self.tree = self.tree.replace(f"{old} ", f"{new} ")
             records = [line for line in self.log.splitlines(True) if str(old) in line]
-            self.log += change("".join(records).replace(str(old), str(new)))
+            return "".join(records).replace(str(old), str(new))
 
         def shell(command):
             if injects_fault(command):
                 self.assertIn(f"pidin -p {pid}", command)
                 self.assertIn(f"{pid} +702 +vision_{kind}_t", command)
+                replacement = ""
                 if fallback_member:
                     self.assertTrue(command.endswith(f"/{role} *$' && kill -{fault[3:]} {pid}"))
-                    replace_child(pid, 806)
+                    replacement = replace_child(pid, 806)
                 elif fault == "loop stall":
                     self.assertIn("/pose_estimator *$' && (m=/var/score-vision/.fault-stall-estimator.802.20;", command)
                     self.assertIn('set -C && : >"$m" && ', command)
                     self.assertIn('rm "$m" && test ! -e "$m"', command)
                 else:
                     self.assertTrue(command.endswith(f"/pose_estimator *$' && kill -{fault[3:]} 802"))
-                replace_child(802, 805)
+                estimator = replace_child(802, 805)
+                if role == "vision_state_manager":
+                    initial, activated, request, full = [line + "\n" for line in lines if line.startswith("VSM ")]
+                    self.log += change(initial + crash + replacement + activated + request + estimator + full)
+                else:
+                    self.log += change(replacement + estimator)
                 self.tree = change(self.tree)
                 return ""
             if "grep rpi5_screen_t" in command:
@@ -388,6 +428,77 @@ Alive Supervision ( pose_estimator ) switched to OK.
     def test_crash_and_empty_scene(self):
         self.assertIn("802 -> 805", self.recovery())
         self.assertIn("raw, zero people", self.recovery("movenet-headless"))
+
+    def test_state_manager_suspension_preserves_vision_until_expiry(self):
+        for profile in ("synthetic", "movenet-headless"):
+            result = self.recovery(profile, role="vision_state_manager", fault="SIGSTOP")
+            self.assertIn("State Manager SIGSTOP 804 -> 806, estimator 802 -> 805", result)
+            self.assertIn("viewer 105 to 108", result)
+            first = 104 if profile == "movenet-headless" else 105
+            self.assertIn(f"matched frames and poses {first} to 108 before Alive expiry", result)
+            self.assertIn("camera epoch 10, estimator epoch 20 -> 30", result)
+            self.assertIn("raw, zero people" if profile == "movenet-headless" else "(overlay)", result)
+
+    def test_state_manager_must_be_replaced_and_restore_fullvision(self):
+        for old, new in (
+            ("vision_state_manager ) next cycle", "camera_provider ) next cycle"),
+            ("pid: 804 alive", "pid: 806 alive"),
+            ("pid: 802 terminated after", "pid: 804 terminated after"),
+            ("80:Alive", "105:Alive"),
+            ("806 702", "804 702"),
+            ("806 702 vision_state_manager_t", "806 702 vision_estimator_t"),
+            ("803 702", "807 702"),
+            ("801 702", "808 702"),
+            ("READY vision_state_manager 806", "READY vision_state_manager 804"),
+            ("VSM DIAG log info verbose 2 RECOVERY_REQUEST", "POSE DIAG log info verbose 2 RECOVERY_REQUEST"),
+            ("VSM DIAG log info verbose 3 RUN_TARGET fallback", "VIEW DIAG log info verbose 3 RUN_TARGET fallback"),
+            ("RECOVERY_REQUEST FullVision 1", "RECOVERY_REQUEST FullVision 2"),
+            ("SUBSCRIBED Camera 805", "SUBSCRIBED Camera 802"),
+        ):
+            with self.subTest(old=old), self.assertRaises(AssertionError):
+                self.recovery(role="vision_state_manager", fault="SIGSTOP", change=lambda text: text.replace(old, new))
+
+    def test_state_manager_must_be_ready_before_fallback_and_request_before_estimator_restart(self):
+        for earlier, later in (
+            ("terminated while ready", "START vision_state_manager 806"),
+            ("READY vision_state_manager 806", "RUN_TARGET fallback_run_target"),
+            ("RECOVERY_REQUEST FullVision", "START pose_estimator 805"),
+        ):
+
+            def swap(text):
+                # Preserve the individual PID and transition histories, but
+                # break their relative order in the combined snapshot.
+                if "START vision_state_manager 806" not in text:
+                    return text
+                rows = text.splitlines(True)
+                a, b = (next(i for i, line in enumerate(rows) if marker in line) for marker in (earlier, later))
+                rows[a], rows[b] = rows[b], rows[a]
+                return "".join(rows)
+
+            with self.subTest(earlier=earlier), self.assertRaises(AssertionError):
+                self.recovery(role="vision_state_manager", fault="SIGSTOP", change=swap)
+
+    def test_state_manager_suspension_requires_progress_with_original_epochs(self):
+        for profile in ("synthetic", "movenet-headless"):
+            for old, new in (
+                ("65:VIEW", "60:VIEW"),
+                ("68:VIEW", "69:VIEW"),
+                ("62:CAM", "60:CAM"),
+                ("66:CAM", "missing"),
+                ("67:POSE", "69:POSE"),
+                ("POSE 10 108 20", "POSE 10 108 30"),
+                ("FRAME 10 105 0", "FRAME 11 105 0"),
+                ("RAW 10 108 0", "RAW 10 105 0")
+                if profile == "movenet-headless"
+                else ("OVERLAY 10 108 20", "RAW 10 108 0"),
+            ):
+                with self.subTest(profile=profile, old=old), self.assertRaises(AssertionError):
+                    self.recovery(
+                        profile,
+                        role="vision_state_manager",
+                        fault="SIGSTOP",
+                        change=lambda text: text.replace(old, new),
+                    )
 
     def test_viewer_crash_replaces_both_consumers(self):
         for profile in ("synthetic", "movenet-headless"):

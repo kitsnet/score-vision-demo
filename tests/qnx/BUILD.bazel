@@ -233,12 +233,15 @@ py_test(
     size = "small",
     srcs = [
         "pi5.py",
+        "pi5_crash.py",
         "pi5_test.py",
     ],
     data = ["//deploy/lifecycle:identities.json"],
     deps = [
         ":guest_target",
         "//deploy/qnx/rpi5:tryboot",
+        "//tests:diagnostics",
+        "//tests:frames",
         "//tests:lifecycle_scenario",
     ],
 )

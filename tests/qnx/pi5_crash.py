@@ -1,0 +1,134 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""One operator-authorized estimator crash in a verified Pi 5 deployment."""
+
+import re
+import time
+
+from deploy.qnx.rpi5.summarize_movenet import parse_records
+from tests.lifecycle import ESTIMATOR, ROLES
+from tests.support.diagnostics import diagnostic
+from tests.support.frames import frame_records
+
+
+def numbered(output):
+    # grep -n line numbers let us compare independently bounded UART samples.
+    return [(int(n), line) for n, line in re.findall(r"^([0-9]+):(.+)$", output, re.M)]
+
+
+def frames(output):
+    return [(n, event, frame) for n, line in numbered(output) for event, frame in frame_records(*diagnostic(line))]
+
+
+def transitions(output, pid):
+    rows = numbered(output)
+    assert len(rows) < 20, "truncated recovery log"
+    log = "\n".join(line for _, line in rows)
+    assert re.findall(r"RUN_TARGET (\w+) (\w+)", log) == [
+        ("FullVision", "initial"),
+        ("fallback_run_target", "recovery"),
+        ("FullVision", "request"),
+    ], log
+    assert re.findall(r"RECOVERY_REQUEST (\w+) (\d+)", log) == [("FullVision", "1")], log
+    assert re.findall(
+        r"Component: (\w+) pid: (\d+) terminated while ready \(unexpected\), wait status: (\d+)", log
+    ) == [(ESTIMATOR, str(pid), "9")], log
+    assert "alive supervision failed" not in log, log
+    for role in ROLES:
+        states = re.findall(rf"Alive Supervision \( {role} \) switched to (\w+)", log)
+        assert states == (["OK", "OK"] if role == ESTIMATOR else ["OK"]), (role, states)
+
+    def position(marker):
+        return next(n for n, line in rows if marker in line)
+
+    fallback = position("RUN_TARGET fallback_run_target recovery")
+    request = position("RECOVERY_REQUEST FullVision")
+    full = position("RUN_TARGET FullVision request")
+    exit_line = position("terminated while ready (unexpected)")
+    assert position("RUN_TARGET FullVision initial") < exit_line < fallback < request < full, log
+    alive = [n for n, line in rows if f"Alive Supervision ( {ESTIMATOR} ) switched to OK" in line]
+    assert len(alive) == 2 and alive[0] < exit_line and request < alive[1], log
+    return fallback, request, full
+
+
+def check_stream(before, raw, after, views, inference):
+    assert len(raw) == len(after) == len(views) == 2, (raw, after, views)
+    epoch = after[0].estimator_epoch
+    assert epoch > 0 and epoch != before.estimator_epoch, "stale estimator epoch"
+    assert all(f.camera_epoch == before.camera_epoch for f in [*raw, *after, *views]), "camera epoch changed"
+    assert all(f.estimator_epoch == 0 for f in raw), raw
+    assert before.sequence < raw[0].sequence < raw[1].sequence < after[0].sequence < after[1].sequence, (raw, after)
+    assert all(f.estimator_epoch == epoch for f in after), after
+    assert raw[1].sequence < views[0].sequence < views[1].sequence, views
+    assert all(f.estimator_epoch in (0, epoch) for f in views), views
+    if inference is None:
+        assert all(f.estimator_epoch == epoch for f in views), "synthetic overlays did not resume"
+    else:
+        assert len(inference) == 2, inference
+        for estimator, camera, seq, people, capture, start, _, _, _, published in inference:
+            assert (estimator, camera) == (epoch, before.camera_epoch) and people >= 0, inference
+            assert seq > raw[1].sequence and 0 < capture <= start < published, inference
+        assert inference[0][2] < inference[1][2], inference
+        assert any(f.estimator_epoch == epoch for f in views) or all(row[3] == 0 for row in inference), views
+    return (
+        f"fallback raw {raw[0].sequence} to {raw[1].sequence}, FullVision, camera epoch {before.camera_epoch}, "
+        f"estimator epoch {before.estimator_epoch} -> {epoch}, poses {after[0].sequence} to {after[1].sequence}, "
+        f"viewer {views[0].sequence} to {views[1].sequence} "
+        + ("(overlay)" if any(f.estimator_epoch for f in views) else "(raw, zero people)")
+    )
+
+
+def crash_estimator(console, manager, initial, profile):
+    pid = initial.latest_pids()[ESTIMATOR]
+    kind = initial.identities[ESTIMATOR]["security_type"]
+    log = initial.log
+    baseline = frames(console.shell(f"grep -n ' POSE [0-9]' {log} | tail -n 1"))
+    assert len(baseline) == 1 and baseline[0][1] == "POSE", baseline
+    before = baseline[0][2]
+    assert before.camera_epoch and before.estimator_epoch, before
+
+    # Revalidate the exact child in the same shell command as the only signal.
+    # Never retry a signal after an ambiguous UART response.
+    if not __debug__ or pid <= 1 or manager <= 1 or profile not in ("synthetic", "movenet-headless"):
+        raise ValueError("invalid estimator crash target")
+    print(f"Sending one SIGKILL to verified estimator {pid}", flush=True)
+    console.shell(
+        f"pidin -p {pid} -F '%a %e %48_ %n' | grep -Eq '^[ ]*{pid} +{manager} +{kind} +"
+        f"/?opt/score-vision/lifecycle/bin/pose_estimator *$' && kill -KILL {pid}"
+    )
+
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        time.sleep(1)
+        if numbered(console.shell(f"grep -n 'RUN_TARGET FullVision request' {log} | head -n 1")):
+            break
+    else:
+        raise TimeoutError("no autonomous return to FullVision")
+    time.sleep(3)  # Allow the replacement to enter Alive supervision and publish.
+    console.shell(f"! kill -0 {pid} 2>/dev/null")
+    history = console.shell(
+        "grep -nE 'RUN_TARGET|RECOVERY_REQUEST|terminated while ready|Alive Supervision|alive supervision failed' "
+        f"{log} | head -n 20"
+    )
+    fallback, request, full = transitions(history, pid)
+    # Restrict RAW to the fallback interval even when the scene was already empty.
+    outage = console.shell(f"tail -n +{fallback} {log} | grep -n ' RAW ' | head -n 2")
+    raw = [f for n, event, f in frames(outage) if event == "RAW" and 1 < n <= request - fallback]
+
+    def latest(pattern):
+        return console.shell(f"grep -nE ' {pattern} [0-9]' {log} | tail -n 2")
+
+    after = [f for n, event, f in frames(latest("POSE")) if event == "POSE" and n > full]
+    views = []
+    for n, event, frame in frames(latest("(RAW|OVERLAY)")):
+        if n > full:
+            assert (event == "RAW" and frame.estimator_epoch == 0) or (
+                event == "OVERLAY" and frame.estimator_epoch > 0
+            ), frame
+            views.append(frame)
+    inference = None
+    if profile == "movenet-headless":
+        lines = [line for n, line in numbered(latest("MOVENET_FRAME_NS")) if n > full]
+        inference = parse_records(lines)["MOVENET_FRAME_NS"]
+    return check_stream(before, raw, after, views, inference)

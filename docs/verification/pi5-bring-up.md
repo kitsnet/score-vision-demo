@@ -125,6 +125,23 @@ Both boots activated immutable policy `3487152093` before Launch Manager and the
 
 Launch Manager exited with status zero on both trials. The live trial also stopped Sensor, I²C4, I²C6, Screen and DRM. Both returned to new Pi OS boots on partition 1 with `tryboot=0` and an unchanged selector. A final SSH and UART challenge passed at 115200. Replaying both serial captures also passed after extending the process parser to count rows with a dash in the security type column. These runs did not inject faults, probe effective authorization or verify HDMI scanout.
 
+### Automated estimator crash on the trial card
+
+On 26 December 2026 the [estimator crash trials](../quickstart/pi5-lifecycle.md#inject-one-estimator-crash) reused the two audited images in the preceding table. The workstation checked the saved SHA-256 digests in place of rebuilding during each trial. The installer checked the trial slot. Both workloads used immutable policy `3487152093` and genuine S-CORE LoLa shared memory. The separate AArch64 build and image audit for this change passed. Its multimedia output had a different digest and was not the image used for these trials.
+
+At 10:41:37 UTC the synthetic test observed recovery and a clean manager exit, but Windows timed out closing COM5 after the Linux banner. The runner withheld the final pass. An independent pinned SSH preflight verified a fresh Pi OS boot with the trial flag clear and selector unchanged. A subsequent pairing matched but timed out on close, followed by a timeout opening COM5. The observer at `33d021d` passed a replay of the captured exchanges.
+
+After reconnecting the Debug Probe USB cable, the following trials ran at `33d021d`. Each sent one SIGKILL to the verified estimator. Raw frame numbers are from the interval between fallback activation and the State Manager's single FullVision request.
+
+| Start (UTC) | Workload | Estimator PID | Raw frames in fallback | New pose sequences | Viewer after recovery |
+| --- | --- | --- | --- | --- | --- |
+| 10:48:19 | Synthetic | 303122 → 704530 | 694 → 695 | 886 → 889 | Overlays 889 → 891 |
+| 10:49:38 | Headless IMX708 and CPU MoveNet | 303123 → 1032211 | 645 → 646 | 853 → 855 | Raw 863 → 864, zero people |
+
+In both trials Launch Manager reported an unexpected ready-process exit with wait status 9. The replacement reached Alive OK under its configured credentials and security type. The estimator epoch changed. The camera epoch, surviving PIDs and viewer subscription counts stayed unchanged. The live run confirmed successful MoveNet publications at sequences 862 and 865 with zero people. Visible HDMI output, pixel contents and detection of a stalled estimator were outside these trials.
+
+Both runs passed through orderly shutdown and a fresh Pi OS boot on partition 1 with the selector unchanged and `tryboot=0`. The live trial stopped Sensor, I²C4, I²C6, Screen and DRM, leaving the original MoveNet IFS on partition 3.
+
 ### DRM watchdog isolation experiment
 
 On the same board, a separate diagnostic policy omitted only the `rpi5_drm_init_t` mapping of `0x107d200000–0x107d200fff`. On two boots, a read-only 10 ms sampler saw no reload above the BSP's 167,500 ticks over 20 seconds each. DRM reported a failed physical mapping, registered `card0` with both HDMI connectors and never created `card1`. The second boot continued the normal startup sequence past the missing device check. The Screen allocator tried to open `/dev/dri/card1` and aborted with status 134. Both tests stopped the remaining DRM initialization process after a zero manager exit and returned to Pi OS. The reviewed policy retains the mapping. This experiment rules out simply removing that permission with the pinned graphics stack.

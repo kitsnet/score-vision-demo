@@ -143,7 +143,13 @@ class Board:
         raise TimeoutError("Unable to confirm Pi OS return: " + last_error)
 
 
-def main(*, observer=None):
+def card_id(value):
+    if not re.fullmatch("[0-9a-f]{8}", value):
+        raise argparse.ArgumentTypeError("expected eight lowercase hex digits")
+    return value
+
+
+def argument_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--profile",
@@ -154,7 +160,7 @@ def main(*, observer=None):
             "movenet-button and movenet-timeout test board-initiated reboot after a short press or 120 seconds."
         ),
     )
-    parser.add_argument("--card", required=True, help="expected eight-digit MBR ID in lower-case hex")
+    parser.add_argument("--card", required=True, type=card_id, help="expected eight-digit MBR ID in lower-case hex")
     parser.add_argument("--port", required=True, help="Windows debug probe port, e.g. COM5")
     parser.add_argument(
         "--ssh-config",
@@ -172,9 +178,12 @@ def main(*, observer=None):
         help="check the board, UART and any HDMI requirement, restoring an idle Pi OS console to 115200 if needed. "
         "Skips building, writing the slot and rebooting",
     )
-    args = parser.parse_args()
-    if not re.fullmatch("[0-9a-f]{8}", args.card):
-        parser.error("invalid --card")
+    return parser
+
+
+def main(*, observer=None, args=None):
+    if args is None:
+        args = argument_parser().parse_args()
     os.umask(0o077)
     board = Board(args)
     if not args.check:
@@ -199,9 +208,9 @@ def main(*, observer=None):
     print(f"PASS: Pi OS {returned}, partition 1, tryboot=0, selector unchanged")
 
 
-def cli(*, observer=None):
+def cli(*, observer=None, args=None):
     try:
-        main(observer=observer)
+        main(observer=observer, args=args)
     except (AssertionError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         sys.exit(f"Trial failed: {error}")
 

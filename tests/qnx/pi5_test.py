@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from deploy.qnx.rpi5.tryboot import console
-from tests.qnx.pi5 import BIN, observe
+from tests.qnx.pi5 import BIN, main, observe
 
 POLICY = "VISION_BOOT immutable security policy active (id=123)"
 BOOT = f"""TRYBOOT_A_B_MODE
@@ -23,6 +23,9 @@ VISION_BOOT starting serial shell
 
 class ObserverTest(unittest.TestCase):
     def setUp(self):
+        self.reset_board()
+
+    def reset_board(self):
         self.policy = POLICY
         self.log = ""
         self.users = {}
@@ -53,7 +56,9 @@ class ObserverTest(unittest.TestCase):
             self.assertIn("test ! -e /var/score-vision/launch_manager.exit", command)
             self.assertTrue(command.endswith("/policy_exec"))
             output = self.policy
-        elif command.startswith("grep -E ") and command.endswith("/lifecycle.log | head -n 12"):
+        elif command.startswith("grep -E ") and command.endswith(
+            ("/lifecycle.log | head -n 12", "/lifecycle.log | head -n 15")
+        ):
             output = self.log
         elif command.startswith("pidin -p "):
             output = self.users[int(command.split()[2])]
@@ -112,6 +117,128 @@ class ObserverTest(unittest.TestCase):
         self.log = original + original.splitlines(keepends=True)[0]
         with self.assertRaises(AssertionError):
             observe(self.uart, BOOT, 702)
+
+    @patch("tests.qnx.pi5.run.cli")
+    def test_explicit_crash_option(self, cli):
+        base = ["pi5", "--card", "aabbccdd", "--port", "COM5"]
+        with patch("sys.argv", base):
+            main()
+        self.assertIs(cli.call_args.kwargs["observer"], observe)
+        for profile in ("synthetic", "movenet-headless"):
+            with patch("sys.argv", base + ["--profile", profile, "--kill-estimator"]):
+                main()
+            self.assertEqual(cli.call_args.kwargs["observer"].keywords, {"crash_profile": profile})
+        cli.reset_mock()
+        for options in (
+            ["--check"],
+            ["--profile", "movenet-button"],
+            ["--profile", "movenet-timeout"],
+            ["--profile", "movenet"],
+        ):
+            with (
+                patch("sys.argv", base + options + ["--kill-estimator"]),
+                patch("sys.stderr"),
+                self.assertRaises(SystemExit),
+            ):
+                main()
+        with patch("sys.argv", base + ["--kill"]), patch("sys.stderr"), self.assertRaises(SystemExit):
+            main()
+        cli.assert_not_called()
+
+    def test_failed_identity_check_prevents_crash(self):
+        self.tree = self.tree.replace("802 702", "802 703")
+        with self.assertRaises(AssertionError):
+            observe(self.uart, BOOT, 702, crash_profile="synthetic")
+        self.assertFalse(any("kill -KILL" in call.args[0] for call in self.uart.shell.call_args_list))
+
+    def test_ambiguous_signal_is_never_retried(self):
+        def shell(command):
+            if command.startswith("grep -n ' POSE"):
+                return "55:POSE DIAG log debug verbose 4 POSE 10 101 20\n"
+            if "kill -KILL" in command:
+                raise TimeoutError("lost reply")
+            return self.shell(command)
+
+        self.uart.shell.side_effect = shell
+        with self.assertRaisesRegex(TimeoutError, "lost reply"):
+            observe(self.uart, BOOT, 702, crash_profile="synthetic")
+        self.assertEqual(sum("kill -KILL" in call.args[0] for call in self.uart.shell.call_args_list), 1)
+
+    def recovery(self, profile="synthetic", *, change=lambda text: text):
+        self.reset_board()
+        history = (
+            self.health
+            + """Component: pose_estimator pid: 802 terminated while ready (unexpected), wait status: 9
+VSM DIAG log info verbose 3 RUN_TARGET fallback_run_target recovery
+VSM DIAG log info verbose 2 RECOVERY_REQUEST FullVision 1
+VSM DIAG log info verbose 3 RUN_TARGET FullVision request
+Alive Supervision ( pose_estimator ) switched to OK.
+"""
+        )
+        history = "".join(f"{n * 10}:{line}\n" for n, line in enumerate(history.splitlines(), 1))
+        live = profile == "movenet-headless"
+        view = "RAW" if live else "OVERLAY"
+        replies = {
+            "grep -n ' POSE": "55:POSE DIAG log debug verbose 4 POSE 10 101 20\n",
+            "grep -n 'RUN_TARGET": "90:RUN_TARGET FullVision request\n",
+            "! kill -0 802": "",
+            "grep -nE 'RUN_TARGET": history,
+            "tail -n +70": "2:VIEW DIAG log debug verbose 4 RAW 10 110 0\n3:VIEW DIAG log debug verbose 4 RAW 10 111 0\n",
+            "grep -nE ' POSE": "104:POSE DIAG log debug verbose 4 POSE 10 200 30\n105:POSE DIAG log debug verbose 4 POSE 10 201 30\n",
+            "grep -nE ' (RAW|OVERLAY)": "".join(
+                f"{n}:VIEW DIAG log debug verbose 4 {view} 10 {n + 100} {0 if live else 30}\n" for n in (106, 107)
+            ),
+            "grep -nE ' MOVENET": "".join(
+                f"{n}:POSE INFR log debug verbose 11 MOVENET_FRAME_NS 30 10 {n + 100} 0 11 12 1 1 1 25\n"
+                for n in (108, 109)
+            ),
+        }
+
+        def shell(command):
+            if "kill -KILL" in command:
+                self.assertIn("pidin -p 802", command)
+                self.assertIn("802 +702 +vision_estimator_t", command)
+                self.assertTrue(command.endswith("/pose_estimator *$' && kill -KILL 802"))
+                self.users[805] = self.users[802].replace("802 ", "805 ")
+                self.tree = change(self.tree.replace("802 ", "805 "))
+                self.log += change(
+                    "".join(line.replace("802", "805") for line in self.log.splitlines(True) if "802" in line)
+                )
+                return ""
+            for prefix, reply in replies.items():
+                if command.startswith(prefix):
+                    return change(reply)
+            return self.shell(command)
+
+        self.uart.shell.side_effect = shell
+        with patch("tests.qnx.pi5_crash.time.sleep"):
+            result = observe(self.uart, BOOT, 702, crash_profile=profile)
+        self.assertEqual(sum("kill -KILL" in call.args[0] for call in self.uart.shell.call_args_list), 1)
+        return result
+
+    def test_crash_and_empty_scene(self):
+        self.assertIn("802 -> 805", self.recovery())
+        self.assertIn("raw, zero people", self.recovery("movenet-headless"))
+
+    def test_reject_incomplete_or_incorrect_recovery(self):
+        for old, new in (
+            ("pid: 802", "pid: 806"),
+            ("wait status: 9", "wait status: 15"),
+            ("switched to OK", "switched to EXPIRED"),
+            ("RECOVERY_REQUEST FullVision 1", "RECOVERY_REQUEST FullVision 2"),
+            ("2:VIEW", "15:VIEW"),
+            ("RAW 10 111", "RAW 10 110"),
+            ("POSE 10 201", "POSE 11 201"),
+            (" 30\n", " 20\n"),
+            ("OVERLAY 10 206 30", "RAW 10 206 0"),
+            ("805 702", "805 777"),
+            ("803 702", "806 702"),
+            ("SUBSCRIBED Camera 805", "SUBSCRIBED Pose 803"),
+        ):
+            with self.subTest(old=old), self.assertRaises(AssertionError):
+                self.recovery(change=lambda text: text.replace(old, new))
+        with self.assertRaises(AssertionError):
+            self.recovery("movenet-headless", change=lambda text: text.replace(" 0 11 12 ", " 1 11 12 "))
 
     @patch.object(console.time, "sleep")
     def test_observer_result_and_failure_preserve_trial_teardown(self, _sleep):

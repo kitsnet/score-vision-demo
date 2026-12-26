@@ -26,9 +26,9 @@ The runner checks FullVision, all four Alive monitors and workload progress. The
 
 ## Choose one fault per boot
 
-Each fault requires explicit permission and a fresh trial. Both commands repeat the startup checks and recheck the estimator's identity immediately before sending one signal. If the reply is lost, the harness fails without retrying the signal. It never requests FullVision or starts a replacement.
+Each fault requires explicit permission and a fresh trial. The harness repeats the startup checks and rechecks the estimator's identity immediately before injecting the fault. If the reply is lost, the harness fails without retrying the injection. It never requests FullVision or starts a replacement.
 
-The examples use a synthetic camera and dummy poses. To test a physical Camera Module 3 and CPU MoveNet without a display, replace `--profile synthetic` with `--profile movenet-headless`. Neither fault is available with `--check`, the display profile or the button and timeout profiles.
+The examples use a synthetic camera and dummy poses. To test a physical Camera Module 3 and CPU MoveNet without a display, replace `--profile synthetic` with `--profile movenet-headless`. Fault injection is unavailable with `--check`, the display profile or the button and timeout profiles.
 
 ### Inject one estimator crash
 
@@ -48,7 +48,17 @@ python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --pr
 
 The viewer must report advancing raw video between the first failed reporting window and expiry. Only the estimator may miss Alive reports. On the fourth empty window, Launch Manager must report `EXPIRED`, log a forced stop for that PID and report its exit with wait status 9. The workstation never resumes or kills the suspended estimator.
 
-### What both recovery tests check
+### Stall the estimator loop
+
+Use `--stall-estimator` to check whether Alive Supervision detects blocked work while the process remains scheduled. This test sends no stop signal. The workstation creates a temporary marker for the current PID and estimator epoch in the QNX RAM filesystem. The next fresh frame triggers a wait just before inference. The board removes the marker after two seconds. Removing it does not unblock the loop.
+
+```sh
+python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --profile synthetic --stall-estimator
+```
+
+Look for `stalled before inference on frame` in the summary. The estimator must log `ESTIMATOR_STALL` for that frame before the first missed Alive window. Its last pose must precede the stall. The same video, expiry and forced termination checks as for SIGSTOP apply. This exercises the estimator's development hook before the model call. It cannot diagnose a hang inside a particular model or driver.
+
+### What all recovery tests check
 
 | Stage | Required evidence |
 | --- | --- |
@@ -60,6 +70,6 @@ These checks use log records and live process information. They cannot establish
 
 ## Read the result
 
-Wait for the final `PASS: Pi OS` line. The runner checks a fresh Linux boot ID, partition 1, a cleared trial flag and the unchanged selector. Partition 3 retains the last installed image. In `build/tryboot/<UTC timestamp>/`, look for `sha256`, `uart.log` and, on success, `result.txt`. For either fault the summary records the old and new estimator PIDs and epochs, raw frame sequences during fallback and viewer progress after recovery. A suspension trial also records raw frames before expiry. Keep raw logs private because they can identify the board and network.
+Wait for the final `PASS: Pi OS` line. The runner checks a fresh Linux boot ID, partition 1, a cleared trial flag and the unchanged selector. Partition 3 retains the last installed image. In `build/tryboot/<UTC timestamp>/`, look for `sha256`, `uart.log` and, on success, `result.txt`. For each fault the summary records the old and new estimator PIDs and epochs, raw frame sequences during fallback and viewer progress after recovery. Suspension and loop-stall trials also record raw frames before expiry. Keep raw logs private because they can identify the board and network.
 
 If the test fails, inspect the last UART records before retrying. The runner attempts shutdown after an observer failure. A lost UART or hung board can still require a physical reset. Confirm Pi OS with `--check` before another trial. [UART troubleshooting and recovery](../../deploy/qnx/rpi5/tryboot/README.md#if-a-trial-fails) · [Startup results](../verification/pi5-bring-up.md#physical-lifecycle-observer) · [Crash results](../verification/pi5-bring-up.md#automated-estimator-crash-on-the-trial-card) · [Suspension results](../verification/pi5-bring-up.md#automated-estimator-suspension-on-the-trial-card)

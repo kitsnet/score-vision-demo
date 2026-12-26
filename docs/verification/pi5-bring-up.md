@@ -176,6 +176,22 @@ The original estimator PID was 303121 on each independent boot. Both replacement
 
 Both trials completed orderly shutdown and returned to fresh Pi OS boots on partition 1 with `tryboot=0` and an unchanged selector. The live trial stopped Sensor, I²C4, I²C6, Screen and DRM, leaving the original MoveNet IFS on partition 3.
 
+### Automated camera crash on the trial card
+
+On 26 December 2026 the Pi 5 Model B Rev 1.1 ran the [camera crash test](../quickstart/pi5-lifecycle.md#inject-one-camera-crash) with QNX SDP 8.0.5, [BSP 0.3.0](../../deploy/qnx/rpi5/README.md), diagnostic logging, immutable policy `3487152093` and genuine S-CORE LoLa shared memory. The workstation checked the [two saved IFS digests](#physical-lifecycle-observer) in place of rebuilding. The installer verified each write to partition 3. The observer at `19ab590` also passed replay of all three captures. The Sensor PID check was added after the synthetic run and applies only to the live profile.
+
+Each boot received one SIGKILL directed at the verified camera provider. Launch Manager reported its unexpected exit with wait status 9 and the expected stop of the original estimator. Neither process failed Alive Supervision. The replacement camera supplied raw video in fallback. The State Manager requested FullVision once. Both replacements reached Alive OK with new PIDs and epochs. Launch Manager, the State Manager and viewer kept their PIDs. The viewer reported only its original Camera and Pose subscriptions.
+
+| Start (UTC) | Workload | Camera PID | Estimator PID | Raw frames in fallback | New poses | Viewer after recovery |
+| --- | --- | --- | --- | --- | --- | --- |
+| 14:26:23 | Synthetic | 303121 → 675857 | 303124 → 708628 | 2 → 3 | 211 → 213 | Overlays 215 → 218 |
+| 14:28:12 | Headless IMX708 and CPU MoveNet | 303122 → 1028114 | 303123 → 1060883 | 1 → 2 | 212 → 215 | Raw 223 → 224 |
+| 14:31:05 | Headless repeat | 303123 → 1028113 | 303121 → 1060883 | 1 → 2 | 212 → 215 | Raw 223 → 224 |
+
+On both live boots, `usr/bin/sensor` retained PID 630813 and type `rpi5_sensor_t` through the crash. The new camera process reopened unit 2 at 1536 × 864 and 30 frames/s. The NV12 strides were both 1536 bytes and the UV offset was 1327104 bytes before and after each crash. MoveNet published zero-person results for frames 225 and 227 on the first run and 222 and 224 on the repeat. These runs show that capture resumed after one abrupt client exit per boot. They did not measure resource leakage across repeated crashes or verify HDMI output.
+
+All three boots completed orderly QNX shutdown. Both live boots stopped Sensor, I²C4, I²C6, Screen and DRM. The first live run reached the Linux banner but the Windows bridge [timed out closing COM5](#debug-probe-reconnects-and-com5). The runner failed that trial. A separate pinned SSH check confirmed a fresh Pi OS boot. A pairing check also timed out on close. After reconnecting only the Debug Probe USB cable, the repeat passed end to end. Both successful runs verified fresh Pi OS boots on partition 1 with `tryboot=0` and an unchanged selector. Partition 3 retained the original MoveNet IFS.
+
 ### DRM watchdog isolation experiment
 
 On the same board, a separate diagnostic policy omitted only the `rpi5_drm_init_t` mapping of `0x107d200000–0x107d200fff`. On two boots, a read-only 10 ms sampler saw no reload above the BSP's 167,500 ticks over 20 seconds each. DRM reported a failed physical mapping, registered `card0` with both HDMI connectors and never created `card1`. The second boot continued the normal startup sequence past the missing device check. The Screen allocator tried to open `/dev/dri/card1` and aborted with status 134. Both tests stopped the remaining DRM initialization process after a zero manager exit and returned to Pi OS. The reviewed policy retains the mapping. This experiment rules out simply removing that permission with the pinned graphics stack.

@@ -142,6 +142,21 @@ In both trials Launch Manager reported an unexpected ready-process exit with wai
 
 Both runs passed through orderly shutdown and a fresh Pi OS boot on partition 1 with the selector unchanged and `tryboot=0`. The live trial stopped Sensor, I²C4, I²C6, Screen and DRM, leaving the original MoveNet IFS on partition 3.
 
+### Automated estimator suspension on the trial card
+
+On 26 December 2026 the Pi 5 Model B Rev 1.1 ran two [Alive Supervision trials](../quickstart/pi5-lifecycle.md#test-alive-supervision) with the observer at `981e08f`. Both reused the [audited images and SHA-256 digests](#physical-lifecycle-observer) from the startup trials, with QNX SDP 8.0.5, [BSP 0.3.0](../../deploy/qnx/rpi5/README.md), diagnostic logging, immutable policy `3487152093` and genuine S-CORE LoLa shared memory. The workstation verified each saved digest in place of rebuilding. The installer verified partition 3 after writing.
+
+Each trial sent one SIGSTOP to the verified estimator and confirmed the PID still existed. Launch Manager logged zero indications at 26, 28, 30 and 32 seconds on the QNX clock. The fourth window exceeded the tolerance of three. Only the estimator expired. Launch Manager logged the forced stop of that PID and its exit with wait status 9. The State Manager requested FullVision once.
+
+| Start (UTC) | Workload | Estimator PID | Raw frames before expiry | Raw frames in fallback | New poses | Viewer after recovery |
+| --- | --- | --- | --- | --- | --- | --- |
+| 11:36:20 | Synthetic | 303123 → 819219 | 772 → 773 | 949 → 950 | 1149 → 1152 | Overlays 1154 → 1156 |
+| 11:37:49 | Headless IMX708 and CPU MoveNet | 303123 → 1146899 | 725 → 726 | 905 → 906 | 1128 → 1130 | Raw 1138 → 1139 |
+
+The first pair of raw frames falls between the first missed window and expiry. The second falls between fallback activation and the recovery request. The camera epoch, surviving PIDs and viewer subscription counts stayed unchanged. Each replacement reached Alive OK under its configured identity and published poses under a new epoch. MoveNet reported zero people at sequences 1137 and 1139. These headless checks cover log and process evidence. HDMI output, pixel contents and a stall inside a running inference loop remain separate checks.
+
+Both trials passed orderly shutdown and returned to fresh Pi OS boots on partition 1 with `tryboot=0` and the selector unchanged. The live trial stopped Sensor, I²C4, I²C6, Screen and DRM and left the original MoveNet IFS on partition 3.
+
 ### DRM watchdog isolation experiment
 
 On the same board, a separate diagnostic policy omitted only the `rpi5_drm_init_t` mapping of `0x107d200000–0x107d200fff`. On two boots, a read-only 10 ms sampler saw no reload above the BSP's 167,500 ticks over 20 seconds each. DRM reported a failed physical mapping, registered `card0` with both HDMI connectors and never created `card1`. The second boot continued the normal startup sequence past the missing device check. The Screen allocator tried to open `/dev/dri/card1` and aborted with status 134. Both tests stopped the remaining DRM initialization process after a zero manager exit and returned to Pi OS. The reviewed policy retains the mapping. This experiment rules out simply removing that permission with the pinned graphics stack.

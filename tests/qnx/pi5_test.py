@@ -238,13 +238,31 @@ Alive Supervision ( pose_estimator ) switched to OK.
                 f"{n}:VIEW DIAG log debug verbose 4 {view} {epoch} {n + 50} {0 if live else 30}\n" for n in (156, 157)
             ),
             "grep -nE ' MOVENET": "".join(
-                f"{n}:POSE INFR log debug verbose 11 MOVENET_FRAME_NS 30 {epoch} {n + 50} 0 11 12 1 1 1 25\n"
+                f"{n}:POSE INFR log debug verbose 11 MOVENET_FRAME_NS 30 {epoch} {n + 49} 0 11 12 1 1 1 25\n"
                 for n in (158, 159)
             ),
         }
 
         if camera:
             replies["! kill -0 801"] = ""
+            # Live video and inference overlap on frame 207 only.
+            video_ids = "1|2|206|207|208" if live else "1|2|206|207"
+            pose_ids = "207|208" if live else "206|207"
+            pattern = f" (FRAME 11 ({video_ids}) 0|POSE 11 ({pose_ids}) 30)( |$)"
+            replies[f"grep -nE '{pattern}' /var/score-vision/lifecycle.log | head -n {8 if live else 7}"] = (
+                "88:CAM DIAG log debug verbose 4 FRAME 11 1 0\n"
+                "91:CAM DIAG log debug verbose 4 FRAME 11 2 0\n"
+                "140:CAM DIAG log debug verbose 4 FRAME 11 206 0\n"
+                "141:CAM DIAG log debug verbose 4 FRAME 11 207 0\n"
+                + (
+                    "142:CAM DIAG log debug verbose 4 FRAME 11 208 0\n"
+                    "156:POSE DIAG log debug verbose 4 POSE 11 207 30\n"
+                    "157:POSE DIAG log debug verbose 4 POSE 11 208 30\n"
+                    if live
+                    else "152:POSE DIAG log debug verbose 4 POSE 11 206 30\n"
+                    "153:POSE DIAG log debug verbose 4 POSE 11 207 30\n"
+                )
+            )
             replies["grep -nE ' FRAME"] = (
                 "160:CAM DIAG log debug verbose 4 FRAME 11 211 0\n161:CAM DIAG log debug verbose 4 FRAME 11 212 0\n"
             )
@@ -321,8 +339,26 @@ Alive Supervision ( pose_estimator ) switched to OK.
         self.assertIn("Camera SIGKILL 801 -> 806, estimator 802 -> 805", self.recovery(camera=True))
         result = self.recovery("movenet-headless", camera=True)
         self.assertIn("IMX708 reopened", result)
+        self.assertIn("matched video and pose publications", result)
         self.assertIn("camera epoch 10 -> 11", result)
         self.assertIn("raw, zero people", result)
+
+    def test_camera_recovery_requires_matching_publications(self):
+        for profile in ("synthetic", "movenet-headless"):
+            for old, new in (
+                ("88:CAM", "59:CAM"),
+                ("91:CAM", "101:CAM"),
+                ("140:CAM", "109:CAM"),
+                ("FRAME 11 206 ", "FRAME 11 207 "),
+                ("FRAME 11 207 ", "DROP 11 207 "),
+                ("FRAME 11 2 ", "FRAME 10 2 "),
+                ("141:CAM", "141:VIEW"),
+                ("POSE 11 207 30", "POSE 11 207 20"),
+                ("141:CAM", "141:CAM DIAG log debug verbose 4 FRAME 11 207 0\n142:CAM"),
+                ("POSE 11 208" if profile == "movenet-headless" else "POSE 11 206", "POSE 11 205"),
+            ):
+                with self.subTest(profile=profile, old=old), self.assertRaises(AssertionError):
+                    self.recovery(profile, camera=True, change=lambda text: text.replace(old, new))
 
     def test_camera_crash_rejects_missing_or_stale_recovery(self):
         for old, new in (

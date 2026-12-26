@@ -21,13 +21,13 @@ def frames(output):
     return [(n, event, frame) for n, line in numbered(output) for event, frame in frame_records(*diagnostic(line))]
 
 
-def supervision_interval(rows, pid, baseline, exit_line):
+def supervision_interval(rows, target, pid, baseline, exit_line):
     """Match the four empty reporting windows of the deployed Alive configuration."""
     cycles = []
     for n, line in rows:
         if "Alive Supervision" in line and "switched to OK" not in line:
             match = re.search(
-                rf"Alive Supervision \( {ESTIMATOR} \) (switched to FAILED|next cycle FAILED|switched to EXPIRED)"
+                rf"Alive Supervision \( {target} \) (switched to FAILED|next cycle FAILED|switched to EXPIRED)"
                 r"\s*, due to 0 reported alive indication\(s\) \(expected >= 1 \). Failed supervision cycles: (\d+) / 3\b",
                 line,
             )
@@ -40,7 +40,7 @@ def supervision_interval(rows, pid, baseline, exit_line):
         ("switched to EXPIRED", 4),
     ], cycles
     stops = [(n, SUPERVISION_KILL.findall(line)) for n, line in rows if "alive supervision failed" in line]
-    assert len(stops) == 1 and stops[0][1] == [(ESTIMATOR, str(pid))], stops
+    assert len(stops) == 1 and stops[0][1] == [(target, str(pid))], stops
     first, expired = cycles[0][0], cycles[-1][0]
     assert baseline < first < expired < stops[0][0] < exit_line, (cycles, stops, exit_line)
     return first, expired
@@ -69,7 +69,7 @@ def transitions(output, pids, target, fault, baseline):
         states = re.findall(rf"Alive Supervision \( {role} \) switched to (\w+)", log)
         expected = ["OK"]
         if role in (target, ESTIMATOR):
-            if fault != "SIGKILL":
+            if role == target and fault != "SIGKILL":
                 expected.extend(["FAILED", "EXPIRED"])
             expected.append("OK")
         assert states == expected, (role, states)
@@ -91,7 +91,7 @@ def transitions(output, pids, target, fault, baseline):
         assert camera_ok[0] < baseline and exit_line < camera_ok[1] < request, log
     interval = None
     if fault != "SIGKILL":
-        interval = supervision_interval(rows, pid, baseline, exit_line)
+        interval = supervision_interval(rows, target, pid, baseline, exit_line)
     else:
         assert "alive supervision failed" not in log and "next cycle FAILED" not in log, log
     stalls = [(n, line) for n, line in rows if " ESTIMATOR_STALL " in line]
@@ -151,6 +151,31 @@ def check_stream(before, raw, after, views, inference, *, camera_restarted):
     )
 
 
+def verify_camera_outage(console, log, baseline, expired, exit_line, request, first_raw):
+    """Bracket the viewer's clear with actual output from the two camera epochs."""
+    start, _, before = baseline
+    # Ignore any startup clear. The viewer can time out before the first
+    # empty Alive window. grep -n after tail numbers lines from one.
+    markers = numbered(console.shell(f"tail -n +{start} {log} | grep -nE ' CAMERA_OFFLINE( |$)' | head -n 2"))
+    assert len(markers) == 1 and diagnostic(markers[0][1]) == ("VIEW", "CAMERA_OFFLINE"), markers
+    offline = start + markers[0][0] - 1
+    assert start < offline < expired, (start, offline, expired)
+
+    last = frames(console.shell(f"grep -nE ' (RAW|OVERLAY) {before.camera_epoch} ' {log} | tail -n 1"))
+    assert len(last) == 1, last
+    n, event, old = last[0]
+    assert start < n < offline and old.camera_epoch == before.camera_epoch and old.sequence > 0, last
+    assert (event, old.estimator_epoch) in (("RAW", 0), ("OVERLAY", before.estimator_epoch)), last
+
+    resumed = frames(console.shell(f"tail -n +{offline} {log} | grep -nE ' (RAW|OVERLAY) [0-9]' | head -n 1"))
+    assert len(resumed) == 1, resumed
+    offset, event, new = resumed[0]
+    assert exit_line < offline + offset - 1 < request and event == "RAW", resumed
+    assert new.camera_epoch == first_raw.camera_epoch and new.estimator_epoch == 0, resumed
+    assert 0 < new.sequence <= first_raw.sequence, resumed
+    return f"viewer CAMERA_OFFLINE after frame {old.sequence} before Alive expiry, resumed on frame {new.sequence}, "
+
+
 def verify_camera_samples(console, log, raw, views, inference, exit_line, request, full):
     """Trace the viewer and inference samples back to the replacement producers."""
     camera = raw[0].camera_epoch
@@ -200,7 +225,7 @@ def verify_imx708(console, log, sensor, baseline, request):
 
 
 def verify_recovery(console, manager, initial, profile, role, fault):
-    if role not in (CAMERA, ESTIMATOR) or (role == CAMERA and fault != "SIGKILL"):
+    if role not in (CAMERA, ESTIMATOR) or (role == CAMERA and fault not in ("SIGKILL", "SIGSTOP")):
         raise ValueError("unsupported fault target")
     pids = initial.latest_pids()
     pid = pids[role]
@@ -258,7 +283,7 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         return [f for n, event, f in frames(outage) if event == "RAW" and 1 < n <= end - start]
 
     evidence = ""
-    if interval:
+    if interval and role == ESTIMATOR:
         last_sequence = before.sequence
         if stalls:
             last_sequence = verify_stall(console, log, pid, baseline[0], stalls[0], interval[0])
@@ -270,7 +295,7 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         assert last_sequence < stalled[0].sequence < stalled[1].sequence, stalled
         evidence += f"raw {stalled[0].sequence} to {stalled[1].sequence} before Alive expiry, "
     raw = raw_between(fallback, request)
-    if interval:
+    if interval and role == ESTIMATOR:
         assert raw and stalled[1].sequence < raw[0].sequence, raw
 
     def latest(pattern):
@@ -290,6 +315,8 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         inference = parse_records(lines)["MOVENET_FRAME_NS"]
     summary = check_stream(before, raw, after, views, inference, camera_restarted=role == CAMERA)
     if role == CAMERA:
+        if interval:
+            evidence = verify_camera_outage(console, log, baseline[0], interval[1], exit_line, request, raw[0])
         verify_camera_samples(console, log, raw, views, inference, exit_line, request, full)
         published = [f for n, event, f in frames(latest("FRAME")) if event == "FRAME" and n > full]
         assert len(published) == 2 and all(

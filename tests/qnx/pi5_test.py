@@ -3,6 +3,7 @@
 
 """Replay bounded UART responses without needing a board or QNX SDK."""
 
+from itertools import combinations
 import json
 from pathlib import Path
 import unittest
@@ -16,6 +17,7 @@ FAULTS = {
     "--stop-estimator": ("pose_estimator", "SIGSTOP"),
     "--stall-estimator": ("pose_estimator", "loop stall"),
     "--kill-camera": ("camera_provider", "SIGKILL"),
+    "--stop-camera": ("camera_provider", "SIGSTOP"),
 }
 STALL = "58:POSE DIAG log warn verbose 5 ESTIMATOR_STALL 802 10 104 123456\n"
 POLICY = "VISION_BOOT immutable security policy active (id=123)"
@@ -150,19 +152,9 @@ class ObserverTest(unittest.TestCase):
                 with patch("sys.argv", base + options + [option]), patch("sys.stderr"), self.assertRaises(SystemExit):
                     main()
             cli.assert_not_called()
-        for options in (
-            ["--kill"],
-            ["--kill-cam"],
-            ["--kill-camera", "--kill-estimator"],
-            ["--kill-camera", "--stop-estimator"],
-            ["--kill-camera", "--stall-estimator"],
-            ["--stop"],
-            ["--stall"],
-            ["--stop-estimator", "--kill-estimator"],
-            ["--stall-estimator", "--kill-estimator"],
-            ["--stall-estimator", "--stop-estimator"],
-        ):
-            with patch("sys.argv", base + options), patch("sys.stderr"), self.assertRaises(SystemExit):
+        abbreviated = [(arg,) for arg in ("--kill", "--kill-cam", "--stop", "--stop-cam", "--stall")]
+        for options in [*abbreviated, *combinations(FAULTS, 2)]:
+            with patch("sys.argv", [*base, *options]), patch("sys.stderr"), self.assertRaises(SystemExit):
                 main()
         cli.assert_not_called()
 
@@ -190,18 +182,16 @@ class ObserverTest(unittest.TestCase):
 
     def recovery(self, profile="synthetic", *, fault="SIGKILL", camera=False, change=lambda text: text):
         self.reset_board()
+        role, pid, kind = ("camera_provider", 801, "camera") if camera else ("pose_estimator", 802, "estimator")
         if fault != "SIGKILL":
             for cycle, state in enumerate(
                 ("switched to FAILED", "next cycle FAILED", "next cycle FAILED", "switched to EXPIRED"), 1
             ):
                 self.health += (
-                    f"Alive Supervision ( pose_estimator ) {state} , due to 0 reported alive indication(s) "
+                    f"Alive Supervision ( {role} ) {state} , due to 0 reported alive indication(s) "
                     f"(expected >= 1 ). Failed supervision cycles: {cycle} / 3\n"
                 )
-            self.health += (
-                "Component: pose_estimator pid: 802 alive supervision failed, stopping the resource forcefully\n"
-            )
-        role, pid, kind = ("camera_provider", 801, "camera") if camera else ("pose_estimator", 802, "estimator")
+            self.health += f"Component: {role} pid: {pid} alive supervision failed, stopping the resource forcefully\n"
         crash = f"Component: {role} pid: {pid} terminated while ready (unexpected), wait status: 9\n"
         history = self.health + crash
         if camera:
@@ -214,7 +204,12 @@ VSM DIAG log info verbose 2 RECOVERY_REQUEST FullVision 1
 VSM DIAG log info verbose 3 RUN_TARGET FullVision request
 Alive Supervision ( pose_estimator ) switched to OK.
 """
-        history = "".join(f"{n * 10}:{line}\n" for n, line in enumerate(history.splitlines(), 1))
+        lines = history.splitlines()
+        numbers = list(range(10, 10 * len(lines) + 1, 10))
+        if camera and fault == "SIGSTOP":
+            # Keep the camera fallback at line 90 for both camera faults.
+            numbers = [10, 20, 30, 40, 50, 60, 62, 64, 66, 68, 70, 75, 80, 90, 100, 110, 120]
+        history = "".join(f"{n}:{line}\n" for n, line in zip(numbers, lines, strict=True))
         if fault == "loop stall":
             history = history.replace("60:Alive", STALL + "60:Alive")
         live = profile == "movenet-headless"
@@ -234,7 +229,7 @@ Alive Supervision ( pose_estimator ) switched to OK.
                 f"154:POSE DIAG log debug verbose 4 POSE {epoch} 200 30\n"
                 f"155:POSE DIAG log debug verbose 4 POSE {epoch} 201 30\n"
             ),
-            "grep -nE ' (RAW|OVERLAY)": "".join(
+            "grep -nE ' (RAW|OVERLAY) [0-9]'": "".join(
                 f"{n}:VIEW DIAG log debug verbose 4 {view} {epoch} {n + 50} {0 if live else 30}\n" for n in (156, 157)
             ),
             "grep -nE ' MOVENET": "".join(
@@ -273,10 +268,22 @@ Alive Supervision ( pose_estimator ) switched to OK.
                     f"{n + 1}:CAM DIAG log info verbose 4 IMX708_LAYOUT y_stride uv_stride uv_offset 1536 1536 1327104\n"
                 )
 
-            replies["grep -nE ' IMX708"] = capture(40) + "60:" + crash + capture(85)
+            exit_line = 70 if fault == "SIGSTOP" else 60
+            replies["grep -nE ' IMX708"] = capture(40) + f"{exit_line}:" + crash + capture(85)
 
         if fault != "SIGKILL":
-            replies["kill -0 802"] = ""
+            replies[f"kill -0 {pid}"] = ""
+        if camera and fault == "SIGSTOP":
+            replies["tail -n +55 /var/score-vision/lifecycle.log | grep -nE ' CAMERA_OFFLINE( |$)' | head -n 2"] = (
+                "5:VIEW DIAG log info verbose 1 CAMERA_OFFLINE\n"
+            )
+            replies["grep -nE ' (RAW|OVERLAY) 10 ' /var/score-vision/lifecycle.log | tail -n 1"] = (
+                f"58:VIEW DIAG log debug verbose 4 {view} 10 103 {0 if live else 20}\n"
+            )
+            replies["tail -n +59 /var/score-vision/lifecycle.log | grep -nE ' (RAW|OVERLAY) [0-9]' | head -n 1"] = (
+                "34:VIEW DIAG log debug verbose 4 RAW 11 1 0\n"
+            )
+        elif fault != "SIGKILL":
             replies["tail -n +60 "] = (
                 "2:VIEW DIAG log debug verbose 4 RAW 10 105 0\n3:VIEW DIAG log debug verbose 4 RAW 10 106 0\n"
             )
@@ -297,7 +304,7 @@ Alive Supervision ( pose_estimator ) switched to OK.
                 self.assertIn(f"pidin -p {pid}", command)
                 self.assertIn(f"{pid} +702 +vision_{kind}_t", command)
                 if camera:
-                    self.assertTrue(command.endswith("/camera_provider *$' && kill -KILL 801"))
+                    self.assertTrue(command.endswith(f"/camera_provider *$' && kill -{fault[3:]} 801"))
                     replace_child(801, 806)
                 elif fault == "loop stall":
                     self.assertIn("/pose_estimator *$' && (m=/var/score-vision/.fault-stall-estimator.802.20;", command)
@@ -327,7 +334,8 @@ Alive Supervision ( pose_estimator ) switched to OK.
         expected = {"SIGSTOP": ["STOP 802", "0 802"], "SIGKILL": ["KILL 802"], "loop stall": ["0 802"]}[fault]
         self.assertEqual(sum(injects_fault(call.args[0]) for call in self.uart.shell.call_args_list), 1)
         if camera:
-            expected = ["KILL 801", "0 801 2>/dev/null"]
+            expected = ["STOP 801", "0 801"] if fault == "SIGSTOP" else ["KILL 801"]
+            expected.append("0 801 2>/dev/null")
         self.assertEqual(signals, [*expected, "0 802 2>/dev/null"])
         return result
 
@@ -342,6 +350,38 @@ Alive Supervision ( pose_estimator ) switched to OK.
         self.assertIn("matched video and pose publications", result)
         self.assertIn("camera epoch 10 -> 11", result)
         self.assertIn("raw, zero people", result)
+
+    def test_camera_suspension_and_empty_scene(self):
+        for profile in ("synthetic", "movenet-headless"):
+            result = self.recovery(profile, camera=True, fault="SIGSTOP")
+            self.assertIn("Camera SIGSTOP 801 -> 806, estimator 802 -> 805", result)
+            self.assertIn("CAMERA_OFFLINE after frame 103 before Alive expiry, resumed on frame 1", result)
+            self.assertIn("matched video and pose publications", result)
+            if profile == "movenet-headless":
+                self.assertIn("IMX708 reopened", result)
+                self.assertIn("raw, zero people", result)
+
+    def test_camera_suspension_requires_viewer_outage_and_camera_expiry(self):
+        marker = "5:VIEW DIAG log info verbose 1 CAMERA_OFFLINE\n"
+        for old, new in (
+            (marker, ""),
+            (marker, marker * 2),
+            ("5:VIEW", "5:CAM"),
+            ("5:VIEW", "1:VIEW"),
+            ("5:VIEW", "12:VIEW"),
+            ("58:VIEW", "61:VIEW"),
+            ("OVERLAY 10 103 20", "OVERLAY 10 103 30"),
+            ("34:VIEW", "12:VIEW"),
+            ("34:VIEW", "42:VIEW"),
+            ("34:VIEW", "missing"),
+            ("34:VIEW DIAG log debug verbose 4 RAW 11", "34:VIEW DIAG log debug verbose 4 RAW 10"),
+            ("camera_provider ) next cycle", "pose_estimator ) next cycle"),
+            ("pid: 801 alive", "pid: 806 alive"),
+            ("4 / 3", "3 / 3"),
+            ("stopped (expected)", "stopped (unexpected)"),
+        ):
+            with self.subTest(old=old, new=new), self.assertRaises(AssertionError):
+                self.recovery(camera=True, fault="SIGSTOP", change=lambda text: text.replace(old, new))
 
     def test_camera_recovery_requires_matching_publications(self):
         for profile in ("synthetic", "movenet-headless"):
@@ -387,7 +427,7 @@ Alive Supervision ( pose_estimator ) switched to OK.
 
     def test_invalid_fault_target_never_injects(self):
         for role, fault in (
-            ("camera_provider", "SIGSTOP"),
+            ("camera_provider", "SIGCONT"),
             ("pose_viewer", "SIGKILL"),
             ("camera_provider", "loop stall"),
         ):

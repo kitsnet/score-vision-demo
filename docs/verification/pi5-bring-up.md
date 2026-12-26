@@ -268,6 +268,25 @@ The final observer at `d1ac4a5` passed replay of the synthetic trial and the hea
 
 All three runs passed orderly shutdown and COM5 close. Both live runs stopped Sensor, I²C4, I²C6, Screen and DRM. Pinned SSH confirmed a fresh Pi OS boot on partition 1 with `tryboot=0` and the selector unchanged after each trial.
 
+### Automated viewer suspension on the trial card
+
+On 26 December 2026 the Pi 5 Model B Rev 1.1 ran the [viewer suspension test](../quickstart/pi5-lifecycle.md#suspend-the-viewer) with the observer at `00da948`. Both trials used QNX SDP 8.0.5, BSP 0.3.0, immutable policy `3487152093`, diagnostic logging and genuine S-CORE LoLa shared memory. The workstation checked the [saved IFS digests](#physical-lifecycle-observer) before upload and the installer verified each write to partition 3.
+
+The workstation sent one SIGSTOP per boot and confirmed that the viewer PID still existed. Only the viewer missed Alive reports. Launch Manager recorded empty windows at 26, 28, 30 and 32 seconds on the QNX clock. On the fourth it reported `EXPIRED`, forced the viewer to exit with wait status 9 and stopped the original estimator as expected.
+
+From the first failed window to the viewer exit, the log contained no `RAW`, `OVERLAY` or `SCREEN_POST_NS` records. The last two poses before expiry matched frames from the original camera within that interval.
+
+| Start (UTC) | Workload | Matched frames before expiry | Viewer PID | Estimator PID | Fallback raw frames | Recovered viewer |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20:03:51 | Synthetic | 943 → 946 | 307219 → 790546 | 307218 → 839699 | 951 → 952 | Overlays 1170 → 1172 |
+| 20:05:29 | Headless IMX708 and CPU MoveNet | 899 → 901 | 303124 → 1183763 | 303123 → 1216532 | 907 → 908 | Raw 1131 → 1132 |
+
+Both replacement viewers subscribed to Camera and Pose. The camera, Launch Manager and State Manager kept their PIDs. The camera epoch stayed the same. The State Manager requested FullVision once, and the new estimator published under a fresh epoch. Both replacements reached Alive OK.
+
+On the headless boot the new viewer opened a window on the original Screen server, PID 491546. Both windows used 768 × 432 buffers on a 1024 × 600 surface. Screen posts matched camera and viewer records for frames 641 and 642 before suspension, 906 and 907 in fallback, and 1187 and 1188 after FullVision returned. MoveNet reported zero people on frames 1130 and 1133. The headless trial did not check visible HDMI output during the pause or after recovery.
+
+Both trials passed orderly shutdown and COM5 close. The live trial also stopped Sensor, I²C4, I²C6, Screen and DRM. Pinned SSH confirmed a fresh Pi OS boot on partition 1 with `tryboot=0` and the selector unchanged after each trial.
+
 ### DRM watchdog isolation experiment
 
 On the same board, a separate diagnostic policy omitted only the `rpi5_drm_init_t` mapping of `0x107d200000–0x107d200fff`. On two boots, a read-only 10 ms sampler saw no reload above the BSP's 167,500 ticks over 20 seconds each. DRM reported a failed physical mapping, registered `card0` with both HDMI connectors and never created `card1`. The second boot continued the normal startup sequence past the missing device check. The Screen allocator tried to open `/dev/dri/card1` and aborted with status 134. Both tests stopped the remaining DRM initialization process after a zero manager exit and returned to Pi OS. The reviewed policy retains the mapping. This experiment rules out simply removing that permission with the pinned graphics stack.

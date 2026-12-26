@@ -42,6 +42,8 @@ python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --pr
 
 Look for `Camera SIGKILL` and two PID changes. Launch Manager must report wait status 9 for the camera and an expected stop of the original estimator. The replacement camera must reach Alive OK and supply raw video before the State Manager requests FullVision. Frame numbers can start over. The camera epoch must change. The headless trial also requires the same Sensor PID, a fresh IMX708 startup and the original capture mode and NV12 layout.
 
+The message `matched video and pose publications` means the replacement camera published the sampled viewer frames during fallback and after recovery. In synthetic mode, each sampled overlay must also match a pose for that exact frame. In live mode, the viewer can draw a recent pose on newer video. The observer checks each sampled MoveNet result against its own source frame and pose publication, even when nobody is in view.
+
 ### Inject one estimator crash
 
 Use `--kill-estimator` to test recovery after an immediate exit. The workstation sends SIGKILL. Launch Manager must report an unexpected exit of the selected ready estimator with wait status 9. All Alive monitors must stay healthy until their respective processes exit.

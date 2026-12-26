@@ -9,7 +9,7 @@ import time
 from deploy.qnx.rpi5.summarize_movenet import parse_records
 from tests.lifecycle import CAMERA, ESTIMATOR, ROLES, SUPERVISION_KILL
 from tests.support.diagnostics import diagnostic
-from tests.support.frames import frame_records
+from tests.support.frames import FrameRecord, frame_records
 
 
 def numbered(output):
@@ -96,7 +96,7 @@ def transitions(output, pids, target, fault, baseline):
         assert "alive supervision failed" not in log and "next cycle FAILED" not in log, log
     stalls = [(n, line) for n, line in rows if " ESTIMATOR_STALL " in line]
     assert len(stalls) == (1 if fault == "loop stall" else 0), stalls
-    return interval, fallback, request, full, stalls
+    return interval, exit_line, fallback, request, full, stalls
 
 
 def verify_stall(console, log, pid, baseline, stall, first_failure):
@@ -149,6 +149,29 @@ def check_stream(before, raw, after, views, inference, *, camera_restarted):
         f"viewer {views[0].sequence} to {views[1].sequence} "
         + ("(overlay)" if any(f.estimator_epoch for f in views) else "(raw, zero people)")
     )
+
+
+def verify_camera_samples(console, log, raw, views, inference, exit_line, request, full):
+    """Trace the viewer and inference samples back to the replacement producers."""
+    camera = raw[0].camera_epoch
+    # Exact mode overlays the source frame. Live mode can show an older pose
+    # on newer video, and can render raw video for an empty scene.
+    poses = views if inference is None else [FrameRecord(row[1], row[2], row[0]) for row in inference]
+    sequences = {f.sequence for f in [*raw, *views, *poses]}
+    expected = {("FRAME", FrameRecord(camera, seq, 0)) for seq in sequences}
+    expected.update(("POSE", pose) for pose in poses)
+    video_ids = "|".join(map(str, sorted(sequences)))
+    pose_ids = "|".join(str(pose.sequence) for pose in poses)
+    pattern = f" (FRAME {camera} ({video_ids}) 0|POSE {camera} ({pose_ids}) {poses[0].estimator_epoch})( |$)"
+    output = console.shell(f"grep -nE '{pattern}' {log} | head -n {len(expected) + 1}")
+    records = frames(output)
+    assert len(records) == len(expected) and {(event, f) for _, event, f in records} == expected, (expected, records)
+    for n, event, frame in records:
+        if frame in raw:
+            # The replacement can publish before the fallback notification.
+            assert exit_line < n < request, (n, frame)
+        else:
+            assert n > full, (n, event, frame)
 
 
 def sensor_pid(console):
@@ -227,7 +250,7 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         "grep -nE 'RUN_TARGET|RECOVERY_REQUEST|terminated while ready|terminated after being stopped|Alive Supervision|alive supervision failed| ESTIMATOR_STALL ' "
         f"{log} | head -n 20"
     )
-    interval, fallback, request, full, stalls = transitions(history, pids, role, fault, baseline[0][0])
+    interval, exit_line, fallback, request, full, stalls = transitions(history, pids, role, fault, baseline[0][0])
 
     def raw_between(start, end):
         # grep numbers relative to the first line returned by tail.
@@ -267,6 +290,7 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         inference = parse_records(lines)["MOVENET_FRAME_NS"]
     summary = check_stream(before, raw, after, views, inference, camera_restarted=role == CAMERA)
     if role == CAMERA:
+        verify_camera_samples(console, log, raw, views, inference, exit_line, request, full)
         published = [f for n, event, f in frames(latest("FRAME")) if event == "FRAME" and n > full]
         assert len(published) == 2 and all(
             f.camera_epoch == raw[0].camera_epoch and f.estimator_epoch == 0 for f in published
@@ -275,5 +299,5 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         if sensor is not None:
             verify_imx708(console, log, sensor, baseline[0][0], request)
             evidence += f"IMX708 reopened on Sensor PID {sensor}, "
-        evidence += f"frames {published[0].sequence} to {published[1].sequence}, "
+        evidence += f"matched video and pose publications, frames {published[0].sequence} to {published[1].sequence}, "
     return evidence + summary

@@ -26,9 +26,11 @@ python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --pr
 
 The runner checks FullVision, all four Alive monitors and workload progress. The observer then matches the immutable policy and Launch Manager from boot to the running system. Each role must start and report ready once, with the expected parent, executable, credentials and QNX security type. The estimator must report one Camera subscription and the viewer one each to Camera and Pose. This is a startup snapshot. It does not test which operations the policy denies.
 
-## Choose one fault per boot
+<a id="choose-one-fault-per-boot"></a>
 
-Each fault requires explicit permission and a fresh trial. The harness repeats the startup checks and rechecks the selected process's identity immediately before injecting the fault. If the reply is lost, the harness fails without retrying the injection. It never requests FullVision or starts a replacement.
+## Choose one scenario per boot
+
+Each scenario requires explicit permission and a fresh trial. Only the [recovery budget test](#exhaust-the-recovery-budget) injects more than one fault. The harness repeats the startup checks and rechecks the selected process's identity immediately before each injection. If the reply is lost, the harness fails without retrying the injection. It never requests FullVision or starts a replacement.
 
 The examples use a synthetic camera and dummy poses. To test a physical Camera Module 3 and CPU MoveNet without a display, replace `--profile synthetic` with `--profile movenet-headless`. Fault injection is unavailable with `--check`, the display profile or the button and timeout profiles.
 
@@ -116,12 +118,26 @@ Look for `State Manager SIGSTOP` and two new PIDs, one for the State Manager and
 
 Launch Manager must terminate the suspended process, stop the estimator and start a State Manager in fallback. The replacement must report ready, observe fallback and log `RECOVERY_REQUEST FullVision 1` before the new estimator starts. The original viewer keeps its subscriptions and the camera keeps its epoch. This trial checks one request. It does not exercise the [four-request limit](../health-supervision.md#recovery-scope-and-fault-injection).
 
-### What all recovery tests check
+### Exhaust the recovery budget
+
+Use `--exhaust-recovery-budget` to test what happens when the estimator keeps crashing. **This authorizes five estimator SIGKILLs on one boot.** To try just one crash, use [`--kill-estimator`](#inject-one-estimator-crash).
+
+```sh
+python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --profile synthetic --exhaust-recovery-budget
+```
+
+1. Look for `Verified recovery 1/4` through `Verified recovery 4/4`. Each crash must lead to raw video in fallback, one numbered FullVision request and a working estimator with a new PID and epoch. The observer stops the sequence if any check fails.
+2. After the fifth crash, look for `RECOVERY_EXHAUSTED after 4 requests`. The State Manager should leave inference off. The observer samples raw video, waits the configured three-second recovery delay plus one second and checks that video still advances. A fifth request, another estimator or fresh inference fails the test.
+3. Wait for the normal return to Pi OS. The camera, viewer and State Manager must keep their PIDs throughout the scenario. The [request limit](../health-supervision.md#recovery-scope-and-fault-injection) applies to one State Manager process, so five separate boots would each exercise only its first request.
+
+<a id="what-all-recovery-tests-check"></a>
+
+### What the observer checks after each recovery
 
 | Stage | Required evidence |
 | --- | --- |
 | Fallback | The viewer reports advancing raw frames before the State Manager requests FullVision. Only a camera fault changes the camera epoch. |
-| Recovery | The State Manager requests FullVision once. A new estimator PID reports ready, subscribes to Camera and reaches Alive OK. Launch Manager keeps its PID. Only the State Manager suspension test replaces the State Manager. Each viewer PID subscribes once to Camera and once to Pose. |
+| Recovery | The State Manager requests FullVision once per recovery. A new estimator PID reports ready, subscribes to Camera and reaches Alive OK. Launch Manager keeps its PID. Only the State Manager suspension test replaces the State Manager. Each viewer PID subscribes once to Camera and once to Pose. |
 | Output | Pose publications resume under a new estimator epoch. Synthetic overlays resume. Headless MoveNet must publish fresh inference results, and raw video is valid for an empty scene. |
 
 These checks use log records and live process information. They cannot establish pixel correctness or visible HDMI output.
@@ -130,7 +146,7 @@ These checks use log records and live process information. They cannot establish
 
 Wait for the final `PASS: Pi OS` line. The runner checks a fresh Linux boot ID, partition 1, a cleared trial flag and the unchanged selector. Partition 3 retains the last installed image. In `build/tryboot/<UTC timestamp>/`, look for `sha256`, `uart.log` and, on success, `result.txt`. Keep raw logs private because they can identify the board and network.
 
-For each fault the summary records the old and new estimator PIDs and epochs, raw frame sequences during fallback and viewer progress after recovery. Viewer trials show both viewer PIDs and, on the live profile, the Screen PID and post sequences. Viewer suspension also records the matched frames and poses before expiry. Camera trials show both camera PIDs and epochs. Camera suspension records the last viewer frame before the clear and the first one after it. Estimator suspension and loop stalls record raw frames before expiry.
+For each recovery the summary records the old and new estimator PIDs and epochs, raw frame sequences during fallback and viewer progress after recovery. The budget test also records the final exit and raw frame range after exhaustion. Viewer trials show both viewer PIDs and, on the live profile, the Screen PID and post sequences. Viewer suspension also records the matched frames and poses before expiry. Camera trials show both camera PIDs and epochs. Camera suspension records the last viewer frame before the clear and the first one after it. Estimator suspension and loop stalls record raw frames before expiry.
 
 If the test fails, inspect the last UART records before retrying. The runner attempts shutdown after an observer failure. A lost UART or hung board can still require a physical reset. Confirm Pi OS with `--check` before another trial. [UART troubleshooting and recovery](../../deploy/qnx/rpi5/tryboot/README.md#if-a-trial-fails)
 
@@ -140,5 +156,5 @@ See the [startup results](../verification/pi5-bring-up.md#physical-lifecycle-obs
 | --- | --- | --- | --- |
 | Camera | [SIGKILL](../verification/pi5-bring-up.md#automated-camera-crash-on-the-trial-card) | [SIGSTOP](../verification/pi5-bring-up.md#automated-camera-suspension-on-the-trial-card) | — |
 | Viewer | [SIGKILL](../verification/pi5-bring-up.md#automated-viewer-crash-on-the-trial-card) | [SIGSTOP](../verification/pi5-bring-up.md#automated-viewer-suspension-on-the-trial-card) | — |
-| Estimator | [SIGKILL](../verification/pi5-bring-up.md#automated-estimator-crash-on-the-trial-card) | [SIGSTOP](../verification/pi5-bring-up.md#automated-estimator-suspension-on-the-trial-card) | [Before inference](../verification/pi5-bring-up.md#automated-estimator-loop-stall-on-the-trial-card) |
+| Estimator | [Single SIGKILL](../verification/pi5-bring-up.md#automated-estimator-crash-on-the-trial-card) · [Five crashes](../verification/pi5-bring-up.md#estimator-recovery-budget-on-the-trial-card) | [SIGSTOP](../verification/pi5-bring-up.md#automated-estimator-suspension-on-the-trial-card) | [Before inference](../verification/pi5-bring-up.md#automated-estimator-loop-stall-on-the-trial-card) |
 | Vision State Manager | — | [SIGSTOP](../verification/pi5-bring-up.md#automated-state-manager-suspension-on-the-trial-card) | — |

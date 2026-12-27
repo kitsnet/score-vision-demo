@@ -300,9 +300,37 @@ The workstation sent one SIGSTOP to the verified Vision State Manager and checke
 
 On both boots Launch Manager forced the expired State Manager to exit with wait status 9 and logged an expected stop of the estimator. The new State Manager reported ready, observed `fallback_run_target recovery` and logged `RECOVERY_REQUEST FullVision 1` about three seconds later. The new estimator started after that request, subscribed to Camera and published under a fresh epoch. Both replacements reached Alive OK. Launch Manager, camera and viewer kept their PIDs. The camera epoch and the viewer's two subscriptions stayed unchanged.
 
-MoveNet reported zero people on frames 1150 and 1152 after recovery. The headless test did not verify HDMI output. Each boot exercised one recovery request, leaving budget exhaustion untested on the card.
+MoveNet reported zero people on frames 1150 and 1152 after recovery. The headless test did not verify HDMI output. Each boot exercised one recovery request. [Repeated estimator crashes](#estimator-recovery-budget-on-the-trial-card) tested exhaustion separately.
 
 Both trials passed orderly shutdown and COM5 close. The live trial also stopped Sensor, I²C4, I²C6, Screen and DRM. Pinned SSH confirmed a fresh Pi OS boot on partition 1 with `tryboot=0` and the selector unchanged after each trial.
+
+### Estimator recovery budget on the trial card
+
+On 27 December 2026 the Pi 5 Model B Rev 1.1 ran the [five-crash scenario](../quickstart/pi5-lifecycle.md#exhaust-the-recovery-budget) with QNX SDP 8.0.5, BSP 0.3.0, immutable policy `3487152093`, diagnostic logging and genuine S-CORE LoLa shared memory. The workstation checked the [two saved IFS digests](#physical-lifecycle-observer) before upload. The installer verified each write to partition 3.
+
+An initial synthetic run at 10:30:10 UTC recovered four times and reported raw frames 1808 to 1931 after the fifth exit. The observer then gained a third sample to catch a viewer that stops partway through the wait. The following two runs used that observer at `4b21e4b`. The headless IMX708 and CPU MoveNet run began at 10:32:40 UTC and the synthetic repeat at 10:34:52 UTC.
+
+On the two final boots the workstation sent SIGKILL to five successive verified estimators, starting with PID 303123 on each boot. Launch Manager recorded an unexpected exit with wait status 9 each time. No Alive monitor failed. Within each boot the State Manager kept PID 303122 and made exactly four FullVision requests. Each replacement reported ready, reached Alive OK, subscribed once to Camera and published under a new epoch.
+
+| Request | Synthetic estimator PID | Matched overlay frames | Live estimator PID | Matched MoveNet frames |
+| --- | --- | --- | --- | --- |
+| 1 | 720915 | 931 → 933 | 1048595 | 908 → 911 |
+| 2 | 987155 | 1200 → 1203 | 1331219 | 1193 → 1195 |
+| 3 | 1253395 | 1470 → 1472 | 1613843 | 1476 → 1479 |
+| 4 | 1519635 | 1743 → 1745 | 1896467 | 1758 → 1761 |
+
+The viewer advanced on raw video during each fallback. After each recovery the sampled synthetic overlays matched the camera and pose publications. Each sampled MoveNet result also matched its own frame and pose. All eight results reported zero people, so the live viewer continued showing raw video.
+
+After the fifth exit, the State Manager logged `RECOVERY_EXHAUSTED`. The observer waited four seconds between the first and second pairs of raw frames, then another half second before sampling the third pair. All six frames matched camera publications after exhaustion on each boot.
+
+| Workload | First pair | After the recovery delay | Final pair |
+| --- | --- | --- | --- |
+| Headless IMX708 and CPU MoveNet | 1823 → 1824 | 1948 → 1949 | 1968 → 1969 |
+| Synthetic | 1804 → 1805 | 1926 → 1927 | 1946 → 1947 |
+
+Neither run showed a fifth request, a sixth estimator start or further pose or inference output during observation. The final process tree showed the original camera, viewer and State Manager under the original Launch Manager. The viewer retained both subscriptions and the camera epoch stayed unchanged. The test did not check visible HDMI output or long-term resource usage.
+
+All three trials completed orderly shutdown, returned to fresh Pi OS boots on partition 1 with `tryboot=0` and the selector unchanged, and closed COM5 cleanly. The live trial also stopped Sensor, I²C4, I²C6, Screen and DRM.
 
 ### DRM watchdog isolation experiment
 

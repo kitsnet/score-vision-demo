@@ -73,6 +73,13 @@ def check_bootstrap_signature(file):
     raise ValueError(f"{file}: missing bootstrap signature before the ELF entry point")
 
 
+def check_authorization_probe(image, required):
+    path = "/opt/score-vision/tests/authorization_probe"
+    probes = {entry for entry in image.entries if posixpath.basename(entry) == "authorization_probe"}
+    if probes != ({path} if required else set()) or (required and path not in image.elf_files & image.executables):
+        raise ValueError(f"Unexpected authorization probe configuration: {sorted(probes)}")
+
+
 def check_policy(image, policy, collection_policy=None, collection_config=None):
     """Check both policy paths, including the baseline passed to secpolgenerate."""
     if (collection_policy is None) != (collection_config is None):

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from deploy.qnx.rpi5.audit.image_audit import (
     PackedImage,
+    check_authorization_probe,
     check_bootstrap_signature,
     check_hailo,
     check_multimedia,
@@ -39,6 +40,9 @@ def audit(args, work):
 
     collection = args.collection_policy is not None
     check_policy(image, args.policy, args.collection_policy, args.collection_config)
+    check_authorization_probe(image, args.authorization)
+    if args.authorization:
+        report.append("Test-only authorization probe verified")
     report.append(f"Packed secpol.bin verified against {args.policy.name}")
     if collection:
         report.append(
@@ -73,6 +77,7 @@ def main():
     parser.add_argument("--hailo", choices=("none", "probe", "live"), required=True)
     parser.add_argument("--movenet", action="store_true")
     parser.add_argument("--trial-return", action="store_true")
+    parser.add_argument("--authorization", action="store_true")
     args = parser.parse_args()
     try:
         with tempfile.TemporaryDirectory() as work_directory:

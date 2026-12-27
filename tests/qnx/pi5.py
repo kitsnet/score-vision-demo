@@ -11,6 +11,7 @@ import re
 from deploy.qnx.rpi5.tryboot import run
 from tests.lifecycle import CAMERA, ESTIMATOR, LifecycleScenario, ROLES, STATE_MANAGER, VIEWER
 from tests.qnx.guest_target import check_users
+from tests.qnx.pi5_authorization import PiAuthorization
 from tests.qnx.pi5_budget import verify_budget
 from tests.qnx.pi5_recovery import verify_recovery
 from tests.support.diagnostics import diagnostic
@@ -47,7 +48,7 @@ class PiTarget:
         check_users(pid, identity, self.console.shell(f"pidin -p {pid} users"))
 
 
-def observe(console, boot, manager, *, fault=None, profile=None):
+def observe(console, boot, manager, *, fault=None, profile=None, authorization=False):
     """Run after the trial has verified the IFS size, FullVision, Alive and data progress."""
     markers = re.findall(
         r"VISION_BOOT (?:immutable security policy active .*|launch_manager pid=\d+|starting serial shell)", boot
@@ -63,6 +64,12 @@ def observe(console, boot, manager, *, fault=None, profile=None):
     inspect = partial(verify_deployment, console, manager, policy, identities)
     initial = inspect()
     result = f"Policy {policy}, Launch Manager {manager}, four verified child identities, three LoLa subscriptions"
+    if authorization:
+        if profile != "synthetic" or fault not in (None, (ESTIMATOR, "SIGKILL")):
+            raise ValueError("invalid authorization trial")
+        probes = PiAuthorization(console, identities)
+        result += "\n" + probes.verify(initial, manager)
+        initial = inspect(previous=initial)
     if fault == (ESTIMATOR, "recovery budget"):
         return result + "\n" + verify_budget(console, manager, initial, profile, inspect)
     if fault is not None:
@@ -70,13 +77,17 @@ def observe(console, boot, manager, *, fault=None, profile=None):
         original = initial.latest_pids()
         evidence = verify_recovery(console, manager, initial, profile, role, cause)
         replaced = {role, ESTIMATOR}
-        current = inspect(previous=initial, replaced=replaced).latest_pids()
+        recovered = inspect(previous=initial, replaced=replaced)
+        current = recovered.latest_pids()
         if role != ESTIMATOR:
             name = {CAMERA: "Camera", VIEWER: "Viewer", STATE_MANAGER: "State Manager"}[role]
             result += f"\n{name} {cause} {original[role]} -> {current[role]}, estimator"
         else:
             result += f"\nEstimator {cause}"
         result += f" {original[ESTIMATOR]} -> {current[ESTIMATOR]}, {evidence}"
+        if authorization:
+            result += "\n" + probes.verify(recovered, manager, after_recovery=True)
+            inspect(previous=recovered)
     return result
 
 
@@ -165,6 +176,11 @@ def main():
     parser = run.argument_parser()
     parser.description = __doc__
     parser.allow_abbrev = False
+    parser.add_argument(
+        "--authorization",
+        action="store_true",
+        help="run test-only authorization probes on synthetic QNX, optionally around --kill-estimator",
+    )
     faults = parser.add_mutually_exclusive_group()
     faults.add_argument(
         "--kill-estimator",
@@ -231,7 +247,11 @@ def main():
     )
     args = parser.parse_args()
     observer = observe
-    if args.fault:
+    if args.authorization:
+        if args.check or args.profile != "synthetic" or args.fault not in (None, (ESTIMATOR, "SIGKILL")):
+            parser.error("--authorization requires a synthetic trial without --check and allows only --kill-estimator")
+        observer = partial(observe, fault=args.fault, profile=args.profile, authorization=True)
+    elif args.fault:
         if args.check or args.profile not in ("synthetic", "movenet-headless"):
             parser.error("faults require a synthetic or movenet-headless trial without --check")
         observer = partial(observe, fault=args.fault, profile=args.profile)

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from deploy.qnx.rpi5.audit.image_audit import PackedImage, check_hailo, check_policy
+from deploy.qnx.rpi5.audit.image_audit import PackedImage, check_authorization_probe, check_hailo, check_policy
 
 POLICY = "/proc/boot/secpol.bin"
 BASELINE = "/proc/boot/secpol-collection.bin"
@@ -56,6 +56,16 @@ class ImageAuditTest(unittest.TestCase):
         for path, target in (links or {}).items():
             entries[path] = ["", "", "777", "0", "0", "", "", target, "digest"]
         return PackedImage(self.root, entries)
+
+    def test_only_the_authorization_image_contains_the_probe(self):
+        path = "/opt/score-vision/tests/authorization_probe"
+        check_authorization_probe(self.image({}), False)
+        check_authorization_probe(self.image({path: ELF}), True)
+        with self.assertRaises(ValueError):
+            check_authorization_probe(self.image({path: ELF}), False)
+        for image in (self.image({}), self.image({path: b"#!sh"}), self.image({}, {path: "/bin/sh"})):
+            with self.assertRaises(ValueError):
+                check_authorization_probe(image, True)
 
     def test_enforced_policy_must_match_compiler_output(self):
         check_policy(self.image({POLICY: b"reviewed"}), self.policy)

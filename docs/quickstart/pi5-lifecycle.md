@@ -1,8 +1,8 @@
 # Check Lifecycle recovery on a Raspberry Pi 5
 
-Use these attended tests to check startup identities and recovery on the board. You can crash the camera, estimator or viewer, suspend any of the four managed applications, or stall the estimator loop. Start with the read-only [startup checks](#observe-startup).
+Use these attended tests to check startup identities, effective authorization and recovery on the board. You can crash the camera, estimator or viewer, suspend any of the four managed applications, or stall the estimator loop. Start with the read-only [startup checks](#observe-startup).
 
-The observer runs on your workstation. It reads the QNX boot record, process table and selected log lines over the Debug Probe. The Pi needs no QNX SSH service or test agent. Launch Manager and the Vision State Manager own recovery.
+The observer runs on your workstation. It reads the QNX boot record, process table and selected log lines over the Debug Probe. The Pi needs no QNX SSH service. Only the authorization trial includes a test executable, which the workstation invokes over UART. Launch Manager and the Vision State Manager own recovery.
 
 ## Prepare the board
 
@@ -26,11 +26,28 @@ python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --pr
 
 The runner checks FullVision, all four Alive monitors and workload progress. The observer then matches the immutable policy and Launch Manager from boot to the running system. Each role must start and report ready once, with the expected parent, executable, credentials and QNX security type. The estimator must report one Camera subscription and the viewer one each to Camera and Pose. This is a startup snapshot. It does not test which operations the policy denies.
 
+## Check effective authorization
+
+Use a scratch card and the synthetic profile. This opt-in test builds `//deploy/qnx/rpi5:authorization_image` with the usual immutable policy and an AArch64 [probe](../../tests/qnx/authorization_probe.cpp). The probe runs as the role under test. It attempts operations that should be denied, including requests to change the Run Target. A faulty permission could disrupt the workload. No extra network service is needed.
+
+```sh
+python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --profile synthetic --authorization
+```
+
+Look for `Authorization boot` and advancing overlay numbers. The [board record](../verification/pi5-bring-up.md#effective-authorization-on-the-trial-card) shows the results with one estimator crash. The [authorization checks](../security.md#integration-assumptions-and-enforcement) include the following.
+
+- The development type can register a test path and connect to a test channel. With the same Unix IDs the camera type must fail both checks and cannot switch to the development type. Camera and DataRouter cannot register one another's endpoints.
+- The viewer can create a file in its output directory. Other roles must respect the tested file and signal restrictions. The signal permission checks use signal zero.
+- Unauthorized consumers can discover Camera, Pose and Status but cannot open the shared memory. The viewer must receive Status. On separate Camera and Pose service IDs the viewer must receive a sample from the expected owner and reject a foreign owner.
+- The diagnostic control identity reads FullVision before and after the camera identity tries RawVision, FullVision and Off. Each camera attempt must fail when connecting to Control.
+
+To repeat the policy, consumer and Control checks after one verified estimator crash and automatic recovery, add `--kill-estimator` to the same command. Expect `Authorization after-recovery` and a fresh estimator PID. No other fault option can be combined with `--authorization`. The usual [return checks](#read-the-result) still apply. The test image remains on partition 3 until you run another trial. Use the ordinary [startup command](#observe-startup) to replace it.
+
 <a id="choose-one-fault-per-boot"></a>
 
 ## Choose one scenario per boot
 
-Each scenario requires explicit permission and a fresh trial. Only the [recovery budget test](#exhaust-the-recovery-budget) injects more than one fault. The harness repeats the startup checks and rechecks the selected process's identity immediately before each injection. If the reply is lost, the harness fails without retrying the injection. It never requests FullVision or starts a replacement.
+Each scenario requires explicit permission and a fresh trial. Only the [recovery budget test](#exhaust-the-recovery-budget) injects more than one fault. The harness repeats the startup checks and rechecks the selected process's identity immediately before each injection. If the reply is lost, the harness fails without retrying the injection. Only the State Manager requests recovery. The observer never launches a replacement.
 
 The examples use a synthetic camera and dummy poses. To test a physical Camera Module 3 and CPU MoveNet without a display, replace `--profile synthetic` with `--profile movenet-headless`. Fault injection is unavailable with `--check`, the display profile or the button and timeout profiles.
 

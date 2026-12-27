@@ -332,6 +332,28 @@ Neither run showed a fifth request, a sixth estimator start or further pose or i
 
 All three trials completed orderly shutdown, returned to fresh Pi OS boots on partition 1 with `tryboot=0` and the selector unchanged, and closed COM5 cleanly. The live trial also stopped Sensor, I²C4, I²C6, Screen and DRM.
 
+### Effective authorization on the trial card
+
+On 27 December 2026 at 22:44:43 UTC the physical Pi 5 ran the [authorization trial](../quickstart/pi5-lifecycle.md#check-effective-authorization) with `--profile synthetic --authorization --kill-estimator` at `cdde636`. The test used QNX SDP 8.0.5, diagnostic logging, genuine S-CORE LoLa shared memory and immutable policy `3487152093`. The AArch64 test IFS had SHA-256 `1f9c98f830a7d1c49bd799495e712413641f625484a136e9d42c9ddc93beaa32`. The workstation reused the audited Bazel output after checking its digest. The installer verified the image on partition 3. All QNX operations used the debug UART.
+
+| Phase | Allowed | Expected denials | Overlay sequence |
+| --- | ---: | ---: | --- |
+| FullVision before the fault | 9 | 60 | 668 to 1393 |
+| FullVision after estimator recovery | 5 | 9 | 1686 to 1963 |
+
+The counts cover 83 foreground probe invocations. Each reported the expected non-root UID, GID, zero supplementary groups and security type. The two channel servers and four isolated providers ran separately. Each exited cleanly after the observer checked its PID, type and executable.
+
+- With the same UID and GID, the development type registered a test path and connected to a live development channel. The camera type failed both operations and could not transition to the development type. These checks passed in both phases.
+- The State Manager, camera and estimator respectively discovered Camera, Pose and Status but failed to open the corresponding shared memory. The viewer received Status. The control role read FullVision before and after the camera's three rejected Control connections. Rejection occurred before the RawVision, FullVision or Off method call. These results repeated after recovery.
+- Before the crash, camera and DataRouter could not register each other's test endpoints. Unix checks covered file creation, write access, deletion and signal zero. The viewer could create its test file and check its own process. None of the six tested roles could signal Launch Manager.
+- On isolated IDs 50004 and 50005 the viewer received Camera and Pose from the expected owners. With the two provider identities swapped, both offers succeeded and discovery still worked. The viewer rejected the shared-memory owner in each case. This checks provider validation at the proxy. The binding still permits the foreign offer.
+
+Launch Manager PID 270351 retained the camera, viewer and State Manager. Estimator PID 303123 exited with wait status 9. The viewer reported raw frames 1454 and 1455 during fallback. Replacement PID 4337683 published under a new epoch on the same camera stream and overlays advanced from 1643 to 1645 before the second probe phase. Launch Manager exited with status zero and the board returned to Pi OS on partition 1 with the selector unchanged and `tryboot=0`. COM5 closed cleanly.
+
+At 22:46:44 UTC a second trial restored the [ordinary synthetic image](#physical-lifecycle-observer) to partition 3. Its digest matched the previous build. The audit confirmed that it contained no authorization probe. The same policy was active, all four roles passed the identity and Alive checks, overlays advanced from 179 to 616 and the board returned to Pi OS with a clean UART close.
+
+The authorization result covers the synthetic test image. QNX SSH, multimedia-specific permissions, successful operator-initiated transitions and remote diagnostics remain outside the measured scope.
+
 ### DRM watchdog isolation experiment
 
 On the same board, a separate diagnostic policy omitted only the `rpi5_drm_init_t` mapping of `0x107d200000–0x107d200fff`. On two boots, a read-only 10 ms sampler saw no reload above the BSP's 167,500 ticks over 20 seconds each. DRM reported a failed physical mapping, registered `card0` with both HDMI connectors and never created `card1`. The second boot continued the normal startup sequence past the missing device check. The Screen allocator tried to open `/dev/dri/card1` and aborted with status 134. Both tests stopped the remaining DRM initialization process after a zero manager exit and returned to Pi OS. The reviewed policy retains the mapping. This experiment rules out simply removing that permission with the pinned graphics stack.

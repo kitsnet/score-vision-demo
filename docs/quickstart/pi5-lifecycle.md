@@ -1,6 +1,6 @@
 # Check Lifecycle recovery on a Raspberry Pi 5
 
-Use this attended test to check startup identities and recovery on the board. An estimator fault should leave video running. After a camera fault, the existing viewer should resume receiving video from the replacement camera. After a viewer fault, the replacement viewer should receive the original camera stream.
+Use these attended tests to check startup identities and recovery on the board. You can crash the camera, estimator or viewer, suspend any of the four managed applications, or stall the estimator loop. Start with the read-only [startup checks](#observe-startup).
 
 The observer runs on your workstation. It reads the QNX boot record, process table and selected log lines over the Debug Probe. The Pi needs no QNX SSH service or test agent. Launch Manager and the Vision State Manager own recovery.
 
@@ -104,12 +104,24 @@ python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --pr
 
 Look for `stalled before inference on frame` in the summary. The estimator must log `ESTIMATOR_STALL` for that frame before the first missed Alive window. Its last pose must precede the stall. The same video, expiry and forced termination checks as for SIGSTOP apply. This exercises the estimator's development hook before the model call. It cannot diagnose a hang inside a particular model or driver.
 
+### Suspend the Vision State Manager
+
+Use `--stop-state-manager` to suspend the application that normally requests recovery. Launch Manager stays running and supervises it. **Leave the State Manager suspended.** Allow about 8–10 seconds for [Alive expiry](../health-supervision.md#configuration-and-latency), plus recovery and shutdown time.
+
+```sh
+python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --profile synthetic --stop-state-manager
+```
+
+Look for `State Manager SIGSTOP` and two new PIDs, one for the State Manager and one for the estimator. While the State Manager misses four reporting windows, the original camera, estimator and viewer must still make progress. The summary shows the viewer frames and matched frame and pose sequences sampled before expiry.
+
+Launch Manager must terminate the suspended process, stop the estimator and start a State Manager in fallback. The replacement must report ready, observe fallback and log `RECOVERY_REQUEST FullVision 1` before the new estimator starts. The original viewer keeps its subscriptions and the camera keeps its epoch. This trial checks one request. It does not exercise the [four-request limit](../health-supervision.md#recovery-scope-and-fault-injection).
+
 ### What all recovery tests check
 
 | Stage | Required evidence |
 | --- | --- |
-| Fallback | The viewer reports advancing raw frames before the State Manager requests FullVision. They come from the replacement camera after a camera fault and the original camera after an estimator or viewer fault. |
-| Recovery | The State Manager requests FullVision once. A new estimator PID reports ready, subscribes to Camera and reaches Alive OK. Launch Manager and the State Manager keep their PIDs. Each viewer PID subscribes once to Camera and once to Pose. |
+| Fallback | The viewer reports advancing raw frames before the State Manager requests FullVision. Only a camera fault changes the camera epoch. |
+| Recovery | The State Manager requests FullVision once. A new estimator PID reports ready, subscribes to Camera and reaches Alive OK. Launch Manager keeps its PID. Only the State Manager suspension test replaces the State Manager. Each viewer PID subscribes once to Camera and once to Pose. |
 | Output | Pose publications resume under a new estimator epoch. Synthetic overlays resume. Headless MoveNet must publish fresh inference results, and raw video is valid for an empty scene. |
 
 These checks use log records and live process information. They cannot establish pixel correctness or visible HDMI output.
@@ -129,3 +141,4 @@ See the [startup results](../verification/pi5-bring-up.md#physical-lifecycle-obs
 | Camera | [SIGKILL](../verification/pi5-bring-up.md#automated-camera-crash-on-the-trial-card) | [SIGSTOP](../verification/pi5-bring-up.md#automated-camera-suspension-on-the-trial-card) | — |
 | Viewer | [SIGKILL](../verification/pi5-bring-up.md#automated-viewer-crash-on-the-trial-card) | [SIGSTOP](../verification/pi5-bring-up.md#automated-viewer-suspension-on-the-trial-card) | — |
 | Estimator | [SIGKILL](../verification/pi5-bring-up.md#automated-estimator-crash-on-the-trial-card) | [SIGSTOP](../verification/pi5-bring-up.md#automated-estimator-suspension-on-the-trial-card) | [Before inference](../verification/pi5-bring-up.md#automated-estimator-loop-stall-on-the-trial-card) |
+| Vision State Manager | — | [SIGSTOP](../verification/pi5-bring-up.md#automated-state-manager-suspension-on-the-trial-card) | — |

@@ -9,9 +9,10 @@ from pathlib import Path
 import re
 
 from deploy.qnx.rpi5.tryboot import run
-from tests.lifecycle import CAMERA, ESTIMATOR, LifecycleScenario, ROLES, VIEWER
+from tests.lifecycle import CAMERA, ESTIMATOR, LifecycleScenario, ROLES, STATE_MANAGER, VIEWER
 from tests.qnx.guest_target import check_users
 from tests.qnx.pi5_recovery import verify_recovery
+from tests.support.diagnostics import diagnostic
 
 RUNTIME = Path("/var/score-vision")
 BIN = "/opt/score-vision/lifecycle/bin"
@@ -28,11 +29,17 @@ class PiTarget:
         self.subscriptions = 3 + (ESTIMATOR in replaced) + 2 * (VIEWER in replaced)
         # START/READY per instance, plus one extra record to catch unexpected restarts.
         self.limit = 2 * (len(ROLES) + len(replaced)) + self.subscriptions + 1
+        self.pattern = " (START|READY|SUBSCRIBED) "
+        if STATE_MANAGER in replaced:
+            # Keep the exit, three activation callbacks and one request in
+            # the same ordered snapshot as the two State Manager instances.
+            self.pattern += "|terminated while ready|RUN_TARGET|RECOVERY_REQUEST"
+            self.limit += 5
 
     def read(self, path):
         if path != RUNTIME / "lifecycle.log":
             raise ValueError(f"unexpected board log: {path}")
-        text = self.console.shell(f"grep -E ' (START|READY|SUBSCRIBED) ' {path} | head -n {self.limit}")
+        text = self.console.shell(f"grep -E '{self.pattern}' {path} | head -n {self.limit}")
         return text.encode()
 
     def verify_credentials(self, pid, identity):
@@ -60,13 +67,40 @@ def observe(console, boot, manager, *, fault=None, profile=None):
         evidence = verify_recovery(console, manager, initial, profile, role, cause)
         replaced = {role, ESTIMATOR}
         current = verify_deployment(console, manager, policy, identities, original, replaced).latest_pids()
-        if role in (CAMERA, VIEWER):
-            name = "Camera" if role == CAMERA else "Viewer"
+        if role != ESTIMATOR:
+            name = {CAMERA: "Camera", VIEWER: "Viewer", STATE_MANAGER: "State Manager"}[role]
             result += f"\n{name} {cause} {original[role]} -> {current[role]}, estimator"
         else:
             result += f"\nEstimator {cause}"
         result += f" {original[ESTIMATOR]} -> {current[ESTIMATOR]}, {evidence}"
     return result
+
+
+def verify_state_manager_restart(scenario):
+    """Attribute the fallback and first request to the replacement State Manager."""
+    events = [
+        (i, diagnostic(line))
+        for i, line in enumerate(scenario.lines)
+        if " RUN_TARGET " in line or " RECOVERY_REQUEST " in line
+    ]
+    assert [event for _, event in events] == [
+        ("VSM", "RUN_TARGET FullVision initial"),
+        ("VSM", "RUN_TARGET fallback_run_target recovery"),
+        ("VSM", "RECOVERY_REQUEST FullVision 1"),
+        ("VSM", "RUN_TARGET FullVision request"),
+    ], events
+    initial, fallback, request, full = (i for i, _ in events)
+    (ready, pid), (replacement_ready, _) = scenario.ready[STATE_MANAGER]
+    exits = [
+        i
+        for i, line in enumerate(scenario.lines)
+        if f"Component: {STATE_MANAGER} pid: {pid} terminated while ready (unexpected)" in line
+    ]
+    assert len(exits) == 1, exits
+    assert ready < initial < exits[0] < scenario.starts[STATE_MANAGER][1][0] < replacement_ready < fallback, (
+        scenario.lines
+    )
+    assert fallback < request < scenario.starts[ESTIMATOR][1][0] < full, scenario.lines
 
 
 def verify_deployment(console, manager, policy, identities, original=None, replaced=()):
@@ -94,6 +128,8 @@ def verify_deployment(console, manager, policy, identities, original=None, repla
         assert [p for _, p in scenario.starts[role]] == [p for _, p in scenario.ready[role]] == expected, role
         for (start, _), (ready, _) in zip(scenario.starts[role], scenario.ready[role]):
             assert start < ready, role
+    if STATE_MANAGER in replaced:
+        verify_state_manager_restart(scenario)
     assert sum(" SUBSCRIBED " in line for line in scenario.lines) == target.subscriptions, scenario.lines
     if original:
         scenario.assert_subscriptions(original)
@@ -167,6 +203,13 @@ def main():
         action="store_const",
         const=(VIEWER, "SIGSTOP"),
         help="authorize one SIGSTOP of the verified QNX viewer and check producer progress, Alive expiry and recovery",
+    )
+    faults.add_argument(
+        "--stop-state-manager",
+        dest="fault",
+        action="store_const",
+        const=(STATE_MANAGER, "SIGSTOP"),
+        help="authorize one SIGSTOP of the Vision State Manager and check Alive expiry and autonomous recovery",
     )
     args = parser.parse_args()
     observer = observe

@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from deploy.qnx.rpi5.summarize_movenet import parse_records
 from deploy.qnx.rpi5.tryboot.movenet import SERVICES
-from tests.lifecycle import CAMERA, ESTIMATOR, ROLES, SUPERVISION_KILL, VIEWER
+from tests.lifecycle import CAMERA, ESTIMATOR, ROLES, STATE_MANAGER, SUPERVISION_KILL, VIEWER
 from tests.support.diagnostics import diagnostic
 from tests.support.frames import FrameRecord, frame_records
 
@@ -71,7 +71,7 @@ def transitions(output, pids, target, fault, baseline):
     assert re.findall(
         r"Component: (\w+) pid: (\d+) terminated while ready \(unexpected\), wait status: (\d+)", log
     ) == [(target, str(pid), "9")], log
-    expected_stops = [(ESTIMATOR, str(pids[ESTIMATOR]))] if target in (CAMERA, VIEWER) else []
+    expected_stops = [(ESTIMATOR, str(pids[ESTIMATOR]))] if target != ESTIMATOR else []
     assert (
         re.findall(r"Component: (\w+) pid: (\d+) terminated after being stopped \(expected\)", log) == expected_stops
     ), log
@@ -95,7 +95,7 @@ def transitions(output, pids, target, fault, baseline):
     assert position("RUN_TARGET FullVision initial") < exit_line < fallback < request < full, log
     alive = [n for n, line in rows if f"Alive Supervision ( {ESTIMATOR} ) switched to OK" in line]
     assert len(alive) == 2 and alive[0] < baseline < exit_line and request < alive[1], log
-    if target in (CAMERA, VIEWER):
+    if target != ESTIMATOR:
         stopped = position("terminated after being stopped (expected)")
         target_ok = [n for n, line in rows if f"Alive Supervision ( {target} ) switched to OK" in line]
         assert exit_line < stopped < fallback, log
@@ -217,13 +217,10 @@ def verify_viewer_outage(console, log, before, interval, recovery, first_raw):
     return f"viewer output paused, matched frames and poses {a} to {b} before Alive expiry, "
 
 
-def verify_camera_samples(console, log, raw, views, inference, recovery):
-    """Trace the viewer and inference samples back to their producers."""
-    camera = raw[0].camera_epoch
-    # Exact mode overlays the source frame. Live mode can show an older pose
-    # on newer video, and can render raw video for an empty scene.
-    poses = views if inference is None else [FrameRecord(row[1], row[2], row[0]) for row in inference]
-    sequences = {f.sequence for f in [*raw, *views, *poses]}
+def matched_publications(console, log, video, poses):
+    """Look up each distinct source frame and pose, including overlapping samples."""
+    camera = video[0].camera_epoch
+    sequences = {f.sequence for f in [*video, *poses]}
     expected = {("FRAME", FrameRecord(camera, seq, 0)) for seq in sequences}
     expected.update(("POSE", pose) for pose in poses)
     video_ids = "|".join(map(str, sorted(sequences)))
@@ -232,7 +229,43 @@ def verify_camera_samples(console, log, raw, views, inference, recovery):
     output = console.shell(f"grep -nE '{pattern}' {log} | head -n {len(expected) + 1}")
     records = frames(output)
     assert len(records) == len(expected) and {(event, f) for _, event, f in records} == expected, (expected, records)
-    for n, event, frame in records:
+    return records
+
+
+def verify_pipeline_progress(console, log, before, interval, first_raw, *, live):
+    """All three vision processes must make progress while the State Manager is stopped."""
+    first, expired = interval
+
+    def samples(pattern, allowed):
+        rows = frames(console.shell(f"head -n {expired} {log} | grep -nE ' {pattern} [0-9]' | tail -n 2"))
+        assert len(rows) == 2 and first < rows[0][0] < rows[1][0] < expired, rows
+        assert all(
+            f.camera_epoch == before.camera_epoch and (event, f.estimator_epoch) in allowed for _, event, f in rows
+        ), rows
+        pair = [f for _, _, f in rows]
+        assert before.sequence < pair[0].sequence < pair[1].sequence < first_raw.sequence, pair
+        return pair
+
+    overlays = {("OVERLAY", before.estimator_epoch)}
+    if live:
+        views = samples("(RAW|OVERLAY)", overlays | {("RAW", 0)})
+        poses = samples("POSE", {("POSE", before.estimator_epoch)})
+    else:
+        views = poses = samples("OVERLAY", overlays)
+    for n, event, frame in matched_publications(console, log, views, poses):
+        assert first < n < expired, (n, event, frame)
+    return (
+        f"viewer {views[0].sequence} to {views[1].sequence}, "
+        f"matched frames and poses {poses[0].sequence} to {poses[1].sequence} before Alive expiry, "
+    )
+
+
+def verify_camera_samples(console, log, raw, views, inference, recovery):
+    """Trace the viewer and inference samples back to their producers."""
+    # Exact mode overlays the source frame. Live mode can show an older pose
+    # on newer video, and can render raw video for an empty scene.
+    poses = views if inference is None else [FrameRecord(row[1], row[2], row[0]) for row in inference]
+    for n, event, frame in matched_publications(console, log, [*raw, *views], poses):
         if frame in raw:
             # The camera can publish before the fallback notification.
             assert recovery.exit < n < recovery.request, (n, frame)
@@ -329,6 +362,7 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         CAMERA: ("SIGKILL", "SIGSTOP"),
         ESTIMATOR: ("SIGKILL", "SIGSTOP", "loop stall"),
         VIEWER: ("SIGKILL", "SIGSTOP"),
+        STATE_MANAGER: ("SIGSTOP",),
     }.get(role, ()):
         raise ValueError("unsupported fault target")
     pids = initial.latest_pids()
@@ -378,7 +412,7 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         raise TimeoutError("no autonomous return to FullVision")
     time.sleep(3)  # Allow the replacement to enter Alive supervision and publish.
     console.shell(f"! kill -0 {pid} 2>/dev/null")
-    if role in (CAMERA, VIEWER):
+    if role != ESTIMATOR:
         console.shell(f"! kill -0 {pids[ESTIMATOR]} 2>/dev/null")
     history = console.shell(
         "grep -nE 'RUN_TARGET|RECOVERY_REQUEST|terminated while ready|terminated after being stopped|Alive Supervision|alive supervision failed| ESTIMATOR_STALL ' "
@@ -423,11 +457,13 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         lines = [line for n, line in numbered(latest("MOVENET_FRAME_NS")) if n > recovery.full]
         inference = parse_records(lines)["MOVENET_FRAME_NS"]
     summary = check_stream(before, raw, after, views, inference, camera_restarted=role == CAMERA)
-    if role in (CAMERA, VIEWER):
+    if role != ESTIMATOR:
         if role == CAMERA and interval:
             evidence = verify_camera_outage(console, log, baseline[0], interval[1], recovery, raw[0])
         if role == VIEWER and interval:
             evidence = verify_viewer_outage(console, log, before, interval, recovery, raw[0])
+        if role == STATE_MANAGER:
+            evidence = verify_pipeline_progress(console, log, before, interval, raw[0], live=inference is not None)
         verify_camera_samples(console, log, raw, views, inference, recovery)
         published = [f for n, event, f in frames(latest("FRAME")) if event == "FRAME" and n > recovery.full]
         assert len(published) == 2 and all(

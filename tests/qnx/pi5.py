@@ -11,6 +11,7 @@ import re
 from deploy.qnx.rpi5.tryboot import run
 from tests.lifecycle import CAMERA, ESTIMATOR, LifecycleScenario, ROLES, STATE_MANAGER, VIEWER
 from tests.qnx.guest_target import check_users
+from tests.qnx.pi5_budget import verify_budget
 from tests.qnx.pi5_recovery import verify_recovery
 from tests.support.diagnostics import diagnostic
 
@@ -26,7 +27,7 @@ class PiTarget:
     def __init__(self, console, *, replaced=()):
         self.console = console
         # Each estimator subscribes to Camera, each viewer to Camera and Pose.
-        self.subscriptions = 3 + (ESTIMATOR in replaced) + 2 * (VIEWER in replaced)
+        self.subscriptions = 3 + replaced.count(ESTIMATOR) + 2 * replaced.count(VIEWER)
         # START/READY per instance, plus one extra record to catch unexpected restarts.
         self.limit = 2 * (len(ROLES) + len(replaced)) + self.subscriptions + 1
         self.pattern = " (START|READY|SUBSCRIBED) "
@@ -59,14 +60,17 @@ def observe(console, boot, manager, *, fault=None, profile=None):
     assert active, markers
     policy = active[1]
     identities = json.loads(Path("deploy/lifecycle/identities.json").read_text())
-    initial = verify_deployment(console, manager, policy, identities)
+    inspect = partial(verify_deployment, console, manager, policy, identities)
+    initial = inspect()
     result = f"Policy {policy}, Launch Manager {manager}, four verified child identities, three LoLa subscriptions"
+    if fault == (ESTIMATOR, "recovery budget"):
+        return result + "\n" + verify_budget(console, manager, initial, profile, inspect)
     if fault is not None:
         role, cause = fault
         original = initial.latest_pids()
         evidence = verify_recovery(console, manager, initial, profile, role, cause)
         replaced = {role, ESTIMATOR}
-        current = verify_deployment(console, manager, policy, identities, original, replaced).latest_pids()
+        current = inspect(previous=initial, replaced=replaced).latest_pids()
         if role != ESTIMATOR:
             name = {CAMERA: "Camera", VIEWER: "Viewer", STATE_MANAGER: "State Manager"}[role]
             result += f"\n{name} {cause} {original[role]} -> {current[role]}, estimator"
@@ -103,14 +107,18 @@ def verify_state_manager_restart(scenario):
     assert fallback < request < scenario.starts[ESTIMATOR][1][0] < full, scenario.lines
 
 
-def verify_deployment(console, manager, policy, identities, original=None, replaced=()):
+def verify_deployment(console, manager, policy, identities, *, previous=None, replaced=(), exhausted=False):
     status = console.shell(
         f'test "$(cat {RUNTIME}/launch_manager.pid)" = {manager} && '
         f"test ! -e {RUNTIME}/launch_manager.exit && {BIN}/policy_exec"
     )
     assert re.findall(POLICY, status) == [policy], f"expected boot policy {policy}: {status}"
 
-    target = PiTarget(console, replaced=replaced)
+    # Each snapshot includes all starts since boot. Only the specified roles
+    # may gain one new instance since the last verified snapshot.
+    prior = {} if previous is None else {role: [pid for _, pid in events] for role, events in previous.starts.items()}
+    earlier = [role for role, history in prior.items() for _ in history[1:]]
+    target = PiTarget(console, replaced=(*earlier, *replaced))
     scenario = LifecycleScenario(target, RUNTIME, "QNX 8 Pi 5 autonomous LoLa with secpol", identities)
     scenario.update()
     pids = scenario.latest_pids()
@@ -118,23 +126,25 @@ def verify_deployment(console, manager, policy, identities, original=None, repla
     assert len({manager, *pids.values()}) == 5, pids
     assert min(manager, *pids.values()) > 1, pids
     for role, pid in pids.items():
-        expected = [pid]
-        if original is not None:
-            if role in replaced:
-                assert pid not in original.values(), f"{role} did not get a fresh PID"
-                expected.insert(0, original[role])
-            else:
-                assert original[role] == pid, f"{role} restarted"
+        expected = prior.get(role, [])
+        if previous is None or role in replaced:
+            assert all(pid not in history for history in prior.values()), f"{role} did not get a fresh PID"
+            expected = [*expected, pid]
         assert [p for _, p in scenario.starts[role]] == [p for _, p in scenario.ready[role]] == expected, role
-        for (start, _), (ready, _) in zip(scenario.starts[role], scenario.ready[role]):
+        for (start, instance), (ready, _) in zip(scenario.starts[role], scenario.ready[role]):
             assert start < ready, role
+            scenario.assert_subscriptions({role: instance})
     if STATE_MANAGER in replaced:
         verify_state_manager_restart(scenario)
     assert sum(" SUBSCRIBED " in line for line in scenario.lines) == target.subscriptions, scenario.lines
-    if original:
-        scenario.assert_subscriptions(original)
-    scenario.assert_subscriptions(pids)
-    scenario.verify_credentials()
+    if exhausted:
+        # The last estimator's READY is still in the log. It must be absent
+        # from the live tree, and only the three survivors can answer pidin.
+        del pids[ESTIMATOR]
+        for role, pid in pids.items():
+            target.verify_credentials(pid, identities[role])
+    else:
+        scenario.verify_credentials()
 
     # Cross-check the logged identities against one live process tree.
     output = console.shell("pidin -F '%a %e %48_ %n' | grep '/lifecycle/bin/' | head -n 12")
@@ -142,9 +152,10 @@ def verify_deployment(console, manager, policy, identities, original=None, repla
     assert len(rows) < 12, "possibly truncated process tree"
     managers = [(pid, kind) for pid, _, kind, name in rows if name == "launch_manager"]
     assert managers == [(str(manager), "vision_launch_manager_t")], output
-    for role, pid in pids.items():
+    for role in ROLES:
         children = [(child, parent, kind) for child, parent, kind, name in rows if name == role]
-        assert children == [(str(pid), str(manager), identities[role]["security_type"])], (role, output)
+        expected = [(str(pids[role]), str(manager), identities[role]["security_type"])] if role in pids else []
+        assert children == expected, (role, output)
     return scenario
 
 
@@ -161,6 +172,13 @@ def main():
         action="store_const",
         const=(ESTIMATOR, "SIGKILL"),
         help="authorize one SIGKILL of the verified QNX estimator and check autonomous recovery",
+    )
+    faults.add_argument(
+        "--exhaust-recovery-budget",
+        dest="fault",
+        action="store_const",
+        const=(ESTIMATOR, "recovery budget"),
+        help="authorize five estimator SIGKILLs on one boot and check four recoveries followed by sustained raw video",
     )
     faults.add_argument(
         "--stop-estimator",

@@ -233,10 +233,14 @@ py_test(
     size = "small",
     srcs = [
         "pi5.py",
+        "pi5_budget.py",
         "pi5_recovery.py",
         "pi5_test.py",
     ],
-    data = ["//deploy/lifecycle:identities.json"],
+    data = [
+        "//deploy/lifecycle:identities.json",
+        "//deploy/lifecycle:launch_manager_config.json",
+    ],
     deps = [
         ":guest_target",
         "//deploy/qnx/rpi5:tryboot",

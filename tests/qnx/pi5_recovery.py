@@ -1,7 +1,7 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Check recovery from one operator-authorized fault on a Pi 5."""
+"""Inject verified faults and check vision recovery on a Pi 5."""
 
 import re
 import time
@@ -225,7 +225,10 @@ def matched_publications(console, log, video, poses):
     expected.update(("POSE", pose) for pose in poses)
     video_ids = "|".join(map(str, sorted(sequences)))
     pose_ids = "|".join(str(pose.sequence) for pose in poses)
-    pattern = f" (FRAME {camera} ({video_ids}) 0|POSE {camera} ({pose_ids}) {poses[0].estimator_epoch})( |$)"
+    sources = f"FRAME {camera} ({video_ids}) 0"
+    if poses:
+        sources += f"|POSE {camera} ({pose_ids}) {poses[0].estimator_epoch}"
+    pattern = f" ({sources})( |$)"
     output = console.shell(f"grep -nE '{pattern}' {log} | head -n {len(expected) + 1}")
     records = frames(output)
     assert len(records) == len(expected) and {(event, f) for _, event, f in records} == expected, (expected, records)
@@ -357,31 +360,18 @@ def verify_screen(console, log, screen, baseline, recovery, after):
     )
 
 
-def verify_recovery(console, manager, initial, profile, role, fault):
-    if fault not in {
-        CAMERA: ("SIGKILL", "SIGSTOP"),
-        ESTIMATOR: ("SIGKILL", "SIGSTOP", "loop stall"),
-        VIEWER: ("SIGKILL", "SIGSTOP"),
-        STATE_MANAGER: ("SIGSTOP",),
-    }.get(role, ()):
-        raise ValueError("unsupported fault target")
-    pids = initial.latest_pids()
-    pid = pids[role]
-    kind = initial.identities[role]["security_type"]
-    log = initial.log
-    sensor = service_pid(console, "rpi5_sensor_t") if role == CAMERA and profile == "movenet-headless" else None
+def pose_baseline(console, log):
     baseline = frames(console.shell(f"grep -n ' POSE [0-9]' {log} | tail -n 1"))
     assert len(baseline) == 1 and baseline[0][1] == "POSE", baseline
     before = baseline[0][2]
     assert before.camera_epoch and before.estimator_epoch, before
-    screen = None
-    if role == VIEWER and profile == "movenet-headless":
-        # A headless startup alone does not require a working Screen window.
-        screen = (
-            service_pid(console, "rpi5_screen_t"),
-            screen_posts(console, log, baseline[0][0], before.camera_epoch, before.estimator_epoch),
-        )
+    return baseline[0]
 
+
+def inject_fault(console, manager, initial, profile, role, fault, before):
+    pids = initial.latest_pids()
+    pid = pids[role]
+    kind = initial.identities[role]["security_type"]
     # Revalidate the exact child in the same shell command as the fault.
     # Never retry an injection after an ambiguous UART response.
     if not __debug__ or pid <= 1 or manager <= 1 or profile not in ("synthetic", "movenet-headless"):
@@ -392,7 +382,8 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         marker = initial.directory / f".fault-stall-estimator.{pid}.{before.estimator_epoch}"
         inject = f'(m={marker}; set -C && : >"$m" && {{ sleep 2; rm "$m" && test ! -e "$m"; }})'
     else:
-        inject = f"kill -{fault[3:]} {pid}"
+        signal = {"SIGKILL": "KILL", "SIGSTOP": "STOP"}[fault]
+        inject = f"kill -{signal} {pid}"
     print(f"Injecting one {fault} into verified {role} {pid}", flush=True)
     console.shell(
         f"pidin -p {pid} -F '%a %e %48_ %n' | grep -Eq '^[ ]*{pid} +{manager} +{kind} +"
@@ -403,6 +394,56 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         # Probe existence without resuming or terminating the process.
         console.shell(f"kill -0 {pid}")
 
+
+def raw_between(console, log, start, end):
+    # grep numbers relative to the first line returned by tail.
+    outage = console.shell(f"tail -n +{start} {log} | grep -n ' RAW ' | head -n 2")
+    return [f for n, event, f in frames(outage) if event == "RAW" and 1 < n <= end - start]
+
+
+def latest(console, log, pattern):
+    return console.shell(f"grep -nE ' {pattern} [0-9]' {log} | tail -n 2")
+
+
+def recovered_samples(console, log, profile, recovery):
+    after = [f for n, event, f in frames(latest(console, log, "POSE")) if event == "POSE" and n > recovery.full]
+    views = []
+    for n, event, frame in frames(latest(console, log, "(RAW|OVERLAY)")):
+        if n > recovery.full:
+            assert (event == "RAW" and frame.estimator_epoch == 0) or (
+                event == "OVERLAY" and frame.estimator_epoch > 0
+            ), frame
+            views.append(frame)
+    inference = None
+    if profile == "movenet-headless":
+        lines = [line for n, line in numbered(latest(console, log, "MOVENET_FRAME_NS")) if n > recovery.full]
+        inference = parse_records(lines)["MOVENET_FRAME_NS"]
+    return after, views, inference
+
+
+def verify_recovery(console, manager, initial, profile, role, fault):
+    if fault not in {
+        CAMERA: ("SIGKILL", "SIGSTOP"),
+        ESTIMATOR: ("SIGKILL", "SIGSTOP", "loop stall"),
+        VIEWER: ("SIGKILL", "SIGSTOP"),
+        STATE_MANAGER: ("SIGSTOP",),
+    }.get(role, ()):
+        raise ValueError("unsupported fault target")
+    pids = initial.latest_pids()
+    pid = pids[role]
+    log = initial.log
+    sensor = service_pid(console, "rpi5_sensor_t") if role == CAMERA and profile == "movenet-headless" else None
+    baseline = pose_baseline(console, log)
+    before = baseline[2]
+    screen = None
+    if role == VIEWER and profile == "movenet-headless":
+        # A headless startup alone does not require a working Screen window.
+        screen = (
+            service_pid(console, "rpi5_screen_t"),
+            screen_posts(console, log, baseline[0], before.camera_epoch, before.estimator_epoch),
+        )
+
+    inject_fault(console, manager, initial, profile, role, fault, before)
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         time.sleep(1)
@@ -418,62 +459,45 @@ def verify_recovery(console, manager, initial, profile, role, fault):
         "grep -nE 'RUN_TARGET|RECOVERY_REQUEST|terminated while ready|terminated after being stopped|Alive Supervision|alive supervision failed| ESTIMATOR_STALL ' "
         f"{log} | head -n 20"
     )
-    interval, recovery, stalls = transitions(history, pids, role, fault, baseline[0][0])
-
-    def raw_between(start, end):
-        # grep numbers relative to the first line returned by tail.
-        outage = console.shell(f"tail -n +{start} {log} | grep -n ' RAW ' | head -n 2")
-        return [f for n, event, f in frames(outage) if event == "RAW" and 1 < n <= end - start]
+    interval, recovery, stalls = transitions(history, pids, role, fault, baseline[0])
 
     evidence = ""
     if interval and role == ESTIMATOR:
         last_sequence = before.sequence
         if stalls:
-            last_sequence = verify_stall(console, log, pid, baseline[0], stalls[0], interval[0])
+            last_sequence = verify_stall(console, log, pid, baseline, stalls[0], interval[0])
             evidence = f"stalled before inference on frame {last_sequence}, "
-        stalled = raw_between(*interval)
+        stalled = raw_between(console, log, *interval)
         assert len(stalled) == 2 and all(
             f.camera_epoch == before.camera_epoch and f.estimator_epoch == 0 for f in stalled
         ), stalled
         assert last_sequence < stalled[0].sequence < stalled[1].sequence, stalled
         evidence += f"raw {stalled[0].sequence} to {stalled[1].sequence} before Alive expiry, "
-    raw = raw_between(recovery.fallback, recovery.request)
+    raw = raw_between(console, log, recovery.fallback, recovery.request)
     if interval and role == ESTIMATOR:
         assert raw and stalled[1].sequence < raw[0].sequence, raw
 
-    def latest(pattern):
-        return console.shell(f"grep -nE ' {pattern} [0-9]' {log} | tail -n 2")
-
-    after = [f for n, event, f in frames(latest("POSE")) if event == "POSE" and n > recovery.full]
-    views = []
-    for n, event, frame in frames(latest("(RAW|OVERLAY)")):
-        if n > recovery.full:
-            assert (event == "RAW" and frame.estimator_epoch == 0) or (
-                event == "OVERLAY" and frame.estimator_epoch > 0
-            ), frame
-            views.append(frame)
-    inference = None
-    if profile == "movenet-headless":
-        lines = [line for n, line in numbered(latest("MOVENET_FRAME_NS")) if n > recovery.full]
-        inference = parse_records(lines)["MOVENET_FRAME_NS"]
+    after, views, inference = recovered_samples(console, log, profile, recovery)
     summary = check_stream(before, raw, after, views, inference, camera_restarted=role == CAMERA)
     if role != ESTIMATOR:
         if role == CAMERA and interval:
-            evidence = verify_camera_outage(console, log, baseline[0], interval[1], recovery, raw[0])
+            evidence = verify_camera_outage(console, log, baseline, interval[1], recovery, raw[0])
         if role == VIEWER and interval:
             evidence = verify_viewer_outage(console, log, before, interval, recovery, raw[0])
         if role == STATE_MANAGER:
             evidence = verify_pipeline_progress(console, log, before, interval, raw[0], live=inference is not None)
         verify_camera_samples(console, log, raw, views, inference, recovery)
-        published = [f for n, event, f in frames(latest("FRAME")) if event == "FRAME" and n > recovery.full]
+        published = [
+            f for n, event, f in frames(latest(console, log, "FRAME")) if event == "FRAME" and n > recovery.full
+        ]
         assert len(published) == 2 and all(
             f.camera_epoch == raw[0].camera_epoch and f.estimator_epoch == 0 for f in published
         ), published
         assert raw[1].sequence < published[0].sequence < published[1].sequence, published
         if sensor is not None:
-            verify_imx708(console, log, sensor, baseline[0][0], recovery.request)
+            verify_imx708(console, log, sensor, baseline[0], recovery.request)
             evidence += f"IMX708 reopened on Sensor PID {sensor}, "
         if screen is not None:
-            evidence += verify_screen(console, log, screen, baseline[0], recovery, after[0])
+            evidence += verify_screen(console, log, screen, baseline, recovery, after[0])
         evidence += f"matched video and pose publications, frames {published[0].sequence} to {published[1].sequence}, "
     return evidence + summary

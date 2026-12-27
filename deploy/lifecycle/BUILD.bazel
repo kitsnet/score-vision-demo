@@ -383,6 +383,11 @@ py_test(
 )
 
 exports_files(
+    ["launch_manager_config.json"],
+    visibility = ["//tests/qnx:__pkg__"],
+)
+
+exports_files(
     ["log-channels.json"],
     visibility = [
         "//deploy/qnx:__pkg__",

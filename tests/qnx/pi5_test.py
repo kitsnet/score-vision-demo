@@ -6,6 +6,7 @@
 from itertools import combinations
 import json
 from pathlib import Path
+import re
 import unittest
 from unittest.mock import Mock, patch
 
@@ -14,6 +15,7 @@ from tests.qnx.pi5 import BIN, main, observe
 
 FAULTS = {
     "--kill-estimator": ("pose_estimator", "SIGKILL"),
+    "--exhaust-recovery-budget": ("pose_estimator", "recovery budget"),
     "--stop-estimator": ("pose_estimator", "SIGSTOP"),
     "--stall-estimator": ("pose_estimator", "loop stall"),
     "--kill-camera": ("camera_provider", "SIGKILL"),
@@ -163,6 +165,7 @@ class ObserverTest(unittest.TestCase):
                 "--kill",
                 "--kill-cam",
                 "--kill-view",
+                "--exhaust",
                 "--stop",
                 "--stop-cam",
                 "--stop-view",
@@ -184,6 +187,9 @@ class ObserverTest(unittest.TestCase):
 
     def test_ambiguous_injection_is_never_retried(self):
         def shell(command):
+            if command.startswith("grep -nE 'RUN_TARGET|"):
+                startup = ["POSE DIAG log info verbose 3 START pose_estimator 802", *self.health.splitlines()]
+                return "".join(f"{n}:{line}\n" for n, line in enumerate(startup, 1))
             if command.startswith("grep -n ' POSE"):
                 return "55:POSE DIAG log debug verbose 4 POSE 10 101 20\n"
             if injects_fault(command):
@@ -196,6 +202,174 @@ class ObserverTest(unittest.TestCase):
             with self.assertRaisesRegex(TimeoutError, "lost reply"):
                 observe(self.uart, BOOT, 702, fault=fault, profile="synthetic")
             self.assertEqual(sum(injects_fault(call.args[0]) for call in self.uart.shell.call_args_list), 1)
+
+    def budget(self, profile="synthetic", *, change=lambda step, text: text, lost=None):
+        """Replay a growing log so every query can also find records from earlier recoveries."""
+        self.reset_board()
+        log = (self.log + self.health).splitlines()
+        estimator = [line for line in log if " 802" in line]
+        pids = [802, 805, 806, 807, 808]
+        self.killed = []
+        live = profile == "movenet-headless"
+
+        def video(sequence, epoch=0):
+            log.append(f"CAM DIAG log debug verbose 4 FRAME 10 {sequence} 0")
+            if epoch:
+                log.append(f"POSE DIAG log debug verbose 4 POSE 10 {sequence} {epoch}")
+                if live:
+                    log.append(
+                        f"POSE INFR log debug verbose 11 MOVENET_FRAME_NS {epoch} 10 {sequence} 0 11 12 1 1 1 25"
+                    )
+            if live or not epoch:
+                log.append(f"VIEW DIAG log debug verbose 4 RAW 10 {sequence} 0")
+            else:
+                log.append(f"VIEW DIAG log debug verbose 4 OVERLAY 10 {sequence} {epoch}")
+
+        video(101, 20)
+
+        def crash(command):
+            pid = pids[len(self.killed)]
+            self.assertIn(f"pidin -p {pid} ", command)
+            self.assertIn(f"{pid} +702 +vision_estimator_t +", command)
+            self.assertTrue(command.endswith(f"/pose_estimator *$' && kill -KILL {pid}"))
+            self.killed.append(pid)
+            step = len(self.killed)
+            if step == lost:
+                raise TimeoutError("lost reply")
+            log.append(f"Component: pose_estimator pid: {pid} terminated while ready (unexpected), wait status: 9")
+            log.append("VSM DIAG log info verbose 3 RUN_TARGET fallback_run_target recovery")
+            if step == 5:
+                self.tree = "".join(line for line in self.tree.splitlines(True) if "pose_estimator" not in line)
+                log.append("VSM DIAG log warn verbose 1 RECOVERY_EXHAUSTED")
+            video(step * 100 + 10)
+            video(step * 100 + 11)
+            if step < 5:
+                new = pids[step]
+                self.users[new] = self.users[802].replace("802 ", f"{new} ")
+                self.tree = self.tree.replace(f" {pid} ", f" {new} ")
+                log.append(f"VSM DIAG log info verbose 2 RECOVERY_REQUEST FullVision {step}")
+                log.extend(line.replace("802", str(new)) for line in estimator)
+                log.append("VSM DIAG log info verbose 3 RUN_TARGET FullVision request")
+                log.append("Alive Supervision ( pose_estimator ) switched to OK.")
+                video(step * 100 + 80, 20 + step)
+                video(step * 100 + 81, 20 + step)
+
+        def sleep(seconds):
+            if seconds == 4:
+                self.assertEqual(len(self.killed), 5)
+                video(630)
+                video(631)
+            if seconds == 0.5:
+                video(645)
+                video(646)
+
+        def shell(command):
+            if injects_fault(command):
+                crash(command)
+                return ""
+            if command.startswith("! kill -0 "):
+                self.assertEqual(command, f"! kill -0 {self.killed[-1]} 2>/dev/null")
+                return ""
+            step = len(self.killed)
+            if command.startswith(("grep ", "tail ")):
+                # Model the observer's bounded grep queries without running a shell.
+                match = re.fullmatch(
+                    r"(?:tail -n \+(\d+) /var/score-vision/lifecycle.log \| )?"
+                    r"grep (-nE|-n|-E) '([^']+)'(?: /var/score-vision/lifecycle.log)? \| (head|tail) -n (\d+)",
+                    command,
+                )
+                self.assertIsNotNone(match, command)
+                start, flags, pattern, select, count = match.groups()
+                lines = change(step, "\n".join(log)).splitlines()[int(start or 1) - 1 :]
+                rows = [
+                    f"{n}:{line}" if "n" in flags else line
+                    for n, line in enumerate(lines, 1)
+                    if re.search(pattern, line)
+                ]
+                rows = rows[: int(count)] if select == "head" else rows[-int(count) :]
+                return "\n".join(rows) + "\n"
+            return change(step, self.shell(command))
+
+        self.uart.shell.side_effect = shell
+        with (
+            patch("tests.qnx.pi5_budget.time.sleep", side_effect=sleep),
+            patch("tests.qnx.pi5_budget.time.monotonic", side_effect=range(0, 1000, 10)),
+        ):
+            return observe(self.uart, BOOT, 702, fault=FAULTS["--exhaust-recovery-budget"], profile=profile)
+
+    def test_budget_recovers_four_times_then_keeps_raw_video(self):
+        for profile in ("synthetic", "movenet-headless"):
+            result = self.budget(profile)
+            self.assertEqual(self.killed, [802, 805, 806, 807, 808])
+            self.assertEqual(result.count("Request "), 4)
+            self.assertEqual(result.count("(raw, zero people)" if profile == "movenet-headless" else "(overlay)"), 4)
+            self.assertIn(
+                "RECOVERY_EXHAUSTED after 4 requests, raw 510 to 511, after 4s raw 630 to 646, no estimator", result
+            )
+
+    def test_budget_lost_reply_stops_further_injections(self):
+        with self.assertRaisesRegex(TimeoutError, "lost reply"):
+            self.budget(lost=3)
+        self.assertEqual(self.killed, [802, 805, 806])
+
+    def test_budget_stops_at_first_unverified_recovery(self):
+        for step, old, new in (
+            (1, "pid: 802 terminated", "pid: 803 terminated"),
+            (1, "wait status: 9", "wait status: 15"),
+            (2, "806 702", "806 777"),
+            (2, " 806", " 802"),
+            (2, " 804 702", " 809 702"),
+            (2, "READY pose_estimator 806", "READY pose_estimator 805"),
+            (2, "SUBSCRIBED Camera 806", "SUBSCRIBED Camera 805"),
+            (2, "RECOVERY_REQUEST FullVision 2", "RECOVERY_REQUEST FullVision 1"),
+            (2, "RECOVERY_REQUEST FullVision 1", "RECOVERY_REQUEST FullVision 3"),
+            (2, "POSE 10 281 22", "POSE 10 281 20"),
+            (2, " 22", " 20"),
+            (2, "FRAME 10 211", "FRAME 11 211"),
+            (2, "RAW 10 210", "RAW 10 211"),
+            (3, "OVERLAY 10 381", "OVERLAY 10 380"),
+            (3, "pose_estimator ) switched to OK", "pose_estimator ) switched to FAILED"),
+            (4, "RUN_TARGET FullVision request", "RECOVERY_EXHAUSTED"),
+        ):
+            with self.subTest(step=step, old=old):
+                with self.assertRaises(AssertionError):
+                    self.budget(change=lambda n, text: text.replace(old, new) if n == step else text)
+                self.assertEqual(len(self.killed), step)
+
+    def test_budget_requires_stable_exhaustion_and_no_extra_attempt(self):
+        marker = "VSM DIAG log warn verbose 1 RECOVERY_EXHAUSTED"
+        for old, new in (
+            (marker, "VSM DIAG log info verbose 3 RUN_TARGET FullVision request"),
+            (marker, marker.replace("VSM", "POSE")),
+            (marker, marker + "\nVSM DIAG log info verbose 2 RECOVERY_REQUEST FullVision 5"),
+            (marker, marker + "\nPOSE DIAG log info verbose 3 START pose_estimator 809"),
+            ("RAW 10 630 0", "OVERLAY 10 630 24"),
+            ("RAW 10 631 0", "RAW 10 511 0"),
+            ("RAW 10 64", "missing"),
+            ("FRAME 10 630", "FRAME 11 630"),
+            ("RAW 10 631 0", "RAW 10 631 0\nPOSE DIAG log debug verbose 4 POSE 10 631 25"),
+            (" 803 702", " 809 702"),
+            (" 801 702", " 810 702"),
+            (" 804 702", " 811 702"),
+            (
+                " 702 2 vision_launch_manager_t",
+                f" 809 702 vision_estimator_t {BIN}/pose_estimator\n 702 2 vision_launch_manager_t",
+            ),
+        ):
+            with self.subTest(old=old, new=new), self.assertRaises(AssertionError):
+                self.budget("movenet-headless", change=lambda n, text: text.replace(old, new) if n == 5 else text)
+
+    def test_previous_fullvision_cannot_satisfy_next_wait(self):
+        def drop_second(step, text):
+            if step == 2:
+                prefix, marker, rest = text.rpartition("RUN_TARGET FullVision request")
+                if marker:
+                    return prefix + rest
+            return text
+
+        with self.assertRaisesRegex(TimeoutError, "no new RUN_TARGET"):
+            self.budget(change=drop_second)
+        self.assertEqual(self.killed, [802, 805])
 
     def recovery(self, profile="synthetic", *, fault="SIGKILL", role="pose_estimator", change=lambda text: text):
         self.reset_board()

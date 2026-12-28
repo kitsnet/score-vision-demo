@@ -13,6 +13,7 @@ bazel_dep(name = "score_baselibs", version = "0.3.0")
 bazel_dep(name = "score_lifecycle", version = "0.11.0")
 bazel_dep(name = "score_logging", version = "0.2.11")
 bazel_dep(name = "rules_cc", version = "0.2.26")
+bazel_dep(name = "rules_rust", version = "0.68.2-score")
 
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2", dev_dependency = True)
 
@@ -119,11 +120,14 @@ single_version_override(
     version = "0.68.2-score",
 )
 
-# Keep the upstream gateway authentication and C++ bridge tests runnable here.
+# Reuse the pinned Core libraries and keep the upstream tests runnable here.
 single_version_override(
     module_name = "score_diagnostics",
     patch_strip = 1,
-    patches = ["//tests/diagnostics:test_dependencies.patch"],
+    patches = [
+        "//tests/diagnostics:test_dependencies.patch",
+        "//third_party/diagnostics:core_libraries.patch",
+    ],
 )
 
 # Expose the QNX test image inputs.

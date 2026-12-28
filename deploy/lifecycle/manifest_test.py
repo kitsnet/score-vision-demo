@@ -129,6 +129,21 @@ class ManifestTest(unittest.TestCase):
         for manifest in manifests.values():
             self.assertNotIn(STATUS, manifest)
 
+    def test_standalone_diagnostics_reserves_only_camera_and_pose(self):
+        roles = {role: json.loads(data) for role, data in role_manifests(SERVICE_TEMPLATE, 1000, diagnostics=True)}
+        observer = roles["vision_diagnostics"]
+        self.assertEqual(observer["global"]["applicationID"], 11007)
+        self.assertEqual(len({role["global"]["applicationID"] for role in roles.values()}), 4)
+        self.assertEqual(observer["serviceTypes"], roles["pose_viewer"]["serviceTypes"])
+        self.assertEqual([entry["instanceSpecifier"] for entry in observer["serviceInstances"]], [CAMERA, POSE])
+        for role in roles.values():
+            for service in role["serviceInstances"]:
+                (instance,) = service["instances"]
+                self.assertEqual(instance["allowedConsumer"], {"QM": [1000]})
+                (event,) = instance["events"]
+                expected = (3, 16) if service["instanceSpecifier"] == CAMERA else (2, 12)
+                self.assertEqual((event["maxSubscribers"], event["numberOfSampleSlots"]), expected)
+
     def test_linux_managed_mode_avoids_retained_lola_ids(self):
         with TemporaryDirectory() as work:
             partial_restart = Path(work) / "partial_restart"

@@ -158,7 +158,15 @@ The QNX standalone test starts individual processes in the upstream-based image.
 
 ## SOVD build verification
 
-On Linux x86_64, build the S-CORE OpenSOVD gateway and example client. The upstream tests exercise client requests, gateway authentication and application registration, including reads through the C++ diagnostic bridge.
+Run the [vision observer test](../tests/sovd_test.py) as an unprivileged user on Linux x86_64 with local IPC and shared memory available. It starts the observer before the three standalone processes, discovers the app over a private Unix socket, reads its schema and checks that PUT returns 405. It compares identifiers with genuine LoLa publisher records, kills and relaunches the estimator and camera separately, and checks that the observer subscribed once per service. The viewer must continue after the observer exits. [Manual walkthrough](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket)
+
+```sh
+bazel test --lockfile_mode=error --config=sovd-linux --nocache_test_results --test_output=errors //tests:sovd_test
+```
+
+The [snapshot tests](../apps/vision_diagnostics/snapshot_test.cpp) run in the portable suite without middleware. A [Bazel patch](../third_party/diagnostics/core_libraries.patch) exposes the server libraries and schema dependencies from the existing Diagnostics module.
+
+Separately, build the S-CORE OpenSOVD gateway and example client. The upstream tests exercise client requests, gateway authentication and application registration, including reads through the C++ diagnostic bridge.
 
 ```sh
 bazel build --lockfile_mode=error --config=sovd-linux //tests/diagnostics
@@ -171,7 +179,7 @@ bazel test --lockfile_mode=error --config=sovd-linux --sandbox_default_allow_net
 
 The [build check](../tests/diagnostics/BUILD.bazel) consumes the public packaging targets. Diagnostics pins the OpenSOVD sources and crate lockfiles. As required by its [consumer instructions](https://github.com/eclipse-score/diagnostics/blob/v0.6.1/README.md#-toolchain-architecture), the root applies [two rules_rust patches](../third_party/rules_rust/) so Bazel can use those lockfiles and resolve their patch labels. A [module patch](../tests/diagnostics/test_dependencies.patch) makes GoogleTest and the shell rules visible to the upstream tests when Diagnostics is a dependency. Only the optional configuration selects the Linux Ferrocene toolchain from `score_toolchains_rust` 0.10.1.
 
-The tests use temporary loopback and Unix sockets inside the Bazel sandbox. Deployment needs a separate review of the data to expose, authentication and network access. The [upstream gateway](https://github.com/eclipse-score/diagnostics/tree/v0.6.1/score/opensovd-core#authentication) defaults to placeholder authentication.
+The upstream tests use temporary loopback and Unix sockets inside the Bazel sandbox. Deployment needs a separate review of the data to expose, authentication and network access. The [upstream gateway](https://github.com/eclipse-score/diagnostics/tree/v0.6.1/score/opensovd-core#authentication) defaults to placeholder authentication.
 
 ## Logging build verification
 

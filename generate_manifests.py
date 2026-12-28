@@ -92,23 +92,38 @@ def serialize_manifests(manifests):
         yield role, json.dumps(document, indent=2) + "\n"
 
 
-def role_manifests(template, uid, *, service_ids=None):
+def role_manifests(template, uid, *, service_ids=None, diagnostics=False):
     """Generate standalone manifests for a single unprivileged user."""
     vision = json.loads(template.read_text())
     if service_ids is None:
         service_ids = random_vision_ids(vision, managed=False)
+    if diagnostics:
+        # Reserve one more four-sample subscription on each standalone service.
+        for service in vision["serviceInstances"]:
+            if service["instanceSpecifier"] in ("Vision/Camera", "Vision/Pose"):
+                for instance in service["instances"]:
+                    for event in instance["events"]:
+                        event["maxSubscribers"] += 1
+                        event["numberOfSampleSlots"] += 4
     roles = vision_manifests(vision, service_ids, dict.fromkeys(APPLICATION_IDS, uid), managed=False)
+    if diagnostics:
+        # Both standalone observers consume Camera and Pose under the invoking UID.
+        roles["vision_diagnostics"] = {
+            **roles["pose_viewer"],
+            "global": {"asil-level": "QM", "applicationID": 11007},
+        }
     return serialize_manifests(roles)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, help="new directory for the three role manifests")
+    parser.add_argument("directory", type=Path, help="new directory for the role manifests")
+    parser.add_argument("--diagnostics", action="store_true", help="include the optional Linux SOVD observer")
     args = parser.parse_args()
     if args.directory.exists():
         parser.error(f"{args.directory} already exists. Use a new directory, or reuse its existing manifests.")
     args.directory.mkdir(mode=0o700, parents=True)
-    for role, content in role_manifests(SERVICE_TEMPLATE, os.geteuid()):
+    for role, content in role_manifests(SERVICE_TEMPLATE, os.geteuid(), diagnostics=args.diagnostics):
         path = args.directory / f"{role}.json"
         path.write_text(content)
         print(path)

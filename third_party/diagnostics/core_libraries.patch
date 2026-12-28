@@ -1,0 +1,31 @@
+Expose the public OpenSOVD libraries through the module that owns the
+pinned Core archive and its crate universe.
+
+diff --git a/score/opensovd-core/BUILD b/score/opensovd-core/BUILD
+--- a/score/opensovd-core/BUILD
++++ b/score/opensovd-core/BUILD
+@@ -138,4 +138,24 @@
+     name = "gateway_build_stamp",
+     actual = "@opensovd_core//opensovd-cli/gateway:build_stamp",
+     visibility = ["//visibility:public"],
+ )
++
++[
++    alias(
++        name = library,
++        actual = "@opensovd_core//:" + library,
++        visibility = ["//visibility:public"],
++    )
++    for library in [
++        "async-trait",
++        "opensovd-core",
++        "opensovd-models",
++        "opensovd-providers",
++        "opensovd-server",
++        "tokio",
++    ]
++]
++
++alias(name = "schemars", actual = "@crate_index//:schemars", visibility = ["//visibility:public"])
++
++alias(name = "serde", actual = "@crate_index//:serde", visibility = ["//visibility:public"])

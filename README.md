@@ -40,6 +40,8 @@ flowchart LR
 
 **Logging.** Applications use Baselibs `mw::log`. The optional S-CORE DataRouter sends verbose DLTv1 records over UDP multicast. The vision processes start and recover independently of Ethernet. [Logging profiles](docs/deployment.md#logging-profiles-and-datarouter) · [Watch remote diagnostics](docs/quickstart/raspberry-pi-5.md#watch-remote-diagnostics)
 
+**Local diagnostics.** The optional [Linux OpenSOVD observer](docs/quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) reports camera and estimator epochs, frame sequences, sample ages and inference duration over a private Unix socket.
+
 ## What ran on the board
 
 - **MoveNet with a moving subject.** The viewer submitted 30.03 frames/s to QNX Screen. Median capture-to-post time was 22 ms and the median age of the displayed pose was 153 ms. In separate [recovery runs](docs/verification/pi5.md#demonstration-status-hud), the HUD distinguished a crash from an Alive expiry. [Presentation measurements](docs/verification/pi5.md#low-latency-live-presentation)

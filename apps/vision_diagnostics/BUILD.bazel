@@ -1,0 +1,67 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+
+cc_library(
+    name = "snapshot",
+    hdrs = ["snapshot.h"],
+    deps = [
+        "//interfaces",
+        "//libs/application:frame_time",
+    ],
+)
+
+cc_library(
+    name = "observer",
+    srcs = ["observer.cpp"],
+    deps = [
+        ":snapshot",
+        "//interfaces",
+        "//libs/application:frame_time",
+        "//libs/transport",
+    ],
+)
+
+rust_binary(
+    name = "vision_diagnostics",
+    srcs = ["main.rs"],
+    edition = "2021",
+    features = ["link_std_cpp_lib"],
+    proc_macro_deps = ["@score_diagnostics//score/opensovd-core:async-trait"],
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    visibility = ["//tests:__pkg__"],
+    deps = [
+        ":observer",
+        "@score_diagnostics//score/opensovd-core",
+        "@score_diagnostics//score/opensovd-core:opensovd-models",
+        "@score_diagnostics//score/opensovd-core:opensovd-providers",
+        "@score_diagnostics//score/opensovd-core:opensovd-server",
+        "@score_diagnostics//score/opensovd-core:schemars",
+        "@score_diagnostics//score/opensovd-core:serde",
+        "@score_diagnostics//score/opensovd-core:tokio",
+    ],
+)
+
+exports_files(
+    ["logging.json"],
+    visibility = ["//tests:__pkg__"],
+)
+
+cc_test(
+    name = "snapshot_test",
+    size = "small",
+    srcs = ["snapshot_test.cpp"],
+    visibility = ["//:__pkg__"],
+    deps = [
+        ":snapshot",
+        "//interfaces",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)

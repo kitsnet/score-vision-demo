@@ -1,0 +1,17 @@
+Make the upstream bridge and gateway test dependencies visible to a
+Bzlmod consumer. Both versions already match the demo's direct dependencies.
+
+diff --git a/MODULE.bazel b/MODULE.bazel
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -239,8 +239,8 @@
+ use_repo(pip, "gateway_test_deps")
+
+-bazel_dep(name = "rules_shell", version = "0.8.0", dev_dependency = True)
++bazel_dep(name = "rules_shell", version = "0.8.0")
+
+ # Add GoogleTest dependency
+-bazel_dep(name = "googletest", version = "1.17.0.bcr.2", dev_dependency = True)
++bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
+
+ # Rust rules for Bazel

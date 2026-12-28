@@ -156,18 +156,35 @@ The observer checks matching log records before reading the PPM prefix and combi
 
 The QNX standalone test starts individual processes in the upstream-based image. The manual lifecycle tests stage randomized manifests and explicitly start Launch Manager with their legacy QNX fixture. Linux and the manually staged QNX deployment verify application-reported and OS credentials with the same distinct Unix identities.
 
+## SOVD build verification
+
+On Linux x86_64, build the S-CORE OpenSOVD gateway and example client. The upstream tests exercise client requests, gateway authentication and application registration, including reads through the C++ diagnostic bridge.
+
+```sh
+bazel build --lockfile_mode=error --config=sovd-linux //tests/diagnostics
+bazel test --lockfile_mode=error --config=sovd-linux --sandbox_default_allow_network=false \
+  @score_diagnostics//score/examples/sovd-client:client_test \
+  @score_diagnostics//score/opensovd-core:read_did_bridge_test \
+  @score_diagnostics//score/opensovd-core:gateway_auth_test \
+  @score_diagnostics//score/opensovd-core:application_registration_test_binary
+```
+
+The [build check](../tests/diagnostics/BUILD.bazel) consumes the public packaging targets. Diagnostics pins the OpenSOVD sources and crate lockfiles. As required by its [consumer instructions](https://github.com/eclipse-score/diagnostics/blob/v0.6.1/README.md#-toolchain-architecture), the root applies [two rules_rust patches](../third_party/rules_rust/) so Bazel can use those lockfiles and resolve their patch labels. A [module patch](../tests/diagnostics/test_dependencies.patch) makes GoogleTest and the shell rules visible to the upstream tests when Diagnostics is a dependency. Only the optional configuration selects the Linux Ferrocene toolchain from `score_toolchains_rust` 0.10.1.
+
+The tests use temporary loopback and Unix sockets inside the Bazel sandbox. Deployment needs a separate review of the data to expose, authentication and network access. The [upstream gateway](https://github.com/eclipse-score/diagnostics/tree/v0.6.1/score/opensovd-core#authentication) defaults to placeholder authentication.
+
 ## Logging build verification
 
-The S-CORE application pins follow the core modules in the 29 November reference baseline. Logging 0.2.9 is the registry release of the same Logging commit. The project uses Bazel 8.8.2 and C++17 with QNX SDP 8.0.5 and GCC 12.2.0. [Reference baseline](https://github.com/eclipse-score/reference_integration/blob/0e030f9f0857744d539d9d08907354a851b13b68/known_good.json) · [Module pins](../MODULE.bazel)
+Diagnostics, Baselibs, Communication and Logging follow the [reference integration baseline](https://github.com/eclipse-score/reference_integration/blob/ed9d11c207c064bb0b86f38083fbf2c4f0483010/known_good.json). The demo keeps Lifecycle 0.11.0 and ITF 0.7.0 with the existing recovery and QEMU patches. The project uses Bazel 8.8.2 and C++17 with QNX SDP 8.0.5 and GCC 12.2.0. [Module pins](../MODULE.bazel)
 
 | Bazel module | Previous pin | Selected pin |
 | --- | --- | --- |
-| `score_baselibs` | 0.2.19 | 0.2.21 (`dfbcb205b5846c63fc451c73576934118c26a9f5`) |
-| `score_communication` | `2b964fd93436b59839c017822fefbc9138083298` | `5fb9ce19b40dd745232ebbf379f766f0b9d4ed20` |
-| `score_lifecycle` | 0.10.1 | 0.11.0 (`62d5ea4f93194d30d1e865e849ace4a6e110459b`) |
-| `score_logging` | 0.2.6 (transitive) | 0.2.9 (`a0a162e630eaca176d607529b1159400983ffea5`) |
+| `score_baselibs` | 0.2.21 | 0.3.0 |
+| `score_communication` | `5fb9ce19b40dd745232ebbf379f766f0b9d4ed20` | 0.8.0 |
+| `score_diagnostics` | — | 0.6.1 |
+| `score_logging` | 0.2.9 | 0.2.11 |
 
-The root also aligns `score_tooling` to 3.1.0, `rules_cc` to 0.2.26, and `rules_python` to 1.9.0 with the resolved dependency graph. The reference integration’s test, coverage and toolchain overrides serve its own target set. Lifecycle 0.11.0 removes description fields from the compiled FlatBuffer and still accepts the existing JSON. The supervision and recovery timing values remain the same. The enforced QNX policy follows Lifecycle’s switch to held `posix_spawn` with UID, GID and security-type subranges derived from the same managed identities. [Authorization design](security.md#what-secpol-controls) This project carries its local Alive connection error patch forward to the new Lifecycle client implementation and retains the C++17 console patch. Lifecycle 0.11.0’s unexpected-termination warning includes the actual PID, and the local `unexpected_termination_status.patch` adds the wait status to that same record. The test parser uses the new termination and supervision messages and still verifies SIGKILL and graceful Off. Remove the patch when upstream provides the PID and signal status at the test’s console log level. The Communication patch still exposes the QNX test image inputs and adjusts guest SSH for emulation. The ITF patch still makes KVM and TCG explicit.
+The root also aligns `score_tooling` to 3.3.0, `rules_cc` to 0.2.26, and `rules_python` to 1.9.0 with the resolved dependency graph. The reference integration’s test, coverage and toolchain overrides serve its own target set. Lifecycle 0.11.0 removes description fields from the compiled FlatBuffer and still accepts the existing JSON. The supervision and recovery timing values remain the same. The enforced QNX policy follows Lifecycle’s switch to held `posix_spawn` with UID, GID and security-type subranges derived from the same managed identities. [Authorization design](security.md#what-secpol-controls) This project carries its local Alive connection error patch forward to the new Lifecycle client implementation and retains the C++17 console patch. Lifecycle 0.11.0’s unexpected-termination warning includes the actual PID, and the local `unexpected_termination_status.patch` adds the wait status to that same record. The test parser uses the new termination and supervision messages and still verifies SIGKILL and graceful Off. Remove the patch when upstream provides the PID and signal status at the test’s console log level. The Communication patch still exposes the QNX test image inputs and adjusts guest SSH for emulation. The ITF patch still makes KVM and TCG explicit.
 
 Build both executables on Linux with the first command. You can also build `//tests/logging:client` or `//tests/logging:datarouter` individually. Select `qnx-x86_64` or `qnx-aarch64` in place of `host` with the licensed QNX SDK. The second command runs the Linux client with its default console configuration.
 
@@ -176,7 +193,7 @@ bazel build --lockfile_mode=error --config=host --config=logging //tests/logging
 bazel run --lockfile_mode=error --config=host --config=logging //tests/logging:client
 ```
 
-The client uses `LogInfo` from `@score_baselibs//score/mw/log`, which provides the console backend, and explicitly links `@score_logging//score/mw/log/backend:remote`. The latter uses `alwayslink` to preserve its static registration. The client and DataRouter both use the current `@score_communication//score/message_passing` library. The Logging client uses `IClientConnection`, and DataRouter uses `IServer` with the same service protocol. The C++ builds require no Rust compiler or Ferrocene registration. The upstream module graph includes Rust rules for other targets, including the separate Lifecycle Health Monitor. Rust documents both QNX 8 architectures as Tier 3 with `no_std` support and full standard-library support in progress. Ferrocene’s published QNX 8 CI setup uses SDP 8.0.5 with a QNX Build Server license. This build adds no Rust target crates, toolchain registration, crate lockfile, or CI provisioning. [Rust QNX targets](https://doc.rust-lang.org/stable/rustc/platform-support/nto-qnx.html) · [Ferrocene’s QNX CI setup](https://public-docs.ferrocene.dev/main/qualification/internal-procedures/partners/qnx.html#qnx-sdp-8-0-5)
+The client uses `LogInfo` from `@score_baselibs//score/mw/log`, which provides the console backend, and explicitly links `@score_logging//score/mw/log/backend:remote`. The latter uses `alwayslink` to preserve its static registration. The client and DataRouter both use the current `@score_communication//score/message_passing` library. The Logging client uses `IClientConnection`, and DataRouter uses `IServer` with the same service protocol. The C++ builds require no Rust compiler or Ferrocene registration. The upstream module graph includes Rust rules for other targets, including the separate Lifecycle Health Monitor. Rust documents both QNX 8 architectures as Tier 3 with `no_std` support and full standard-library support in progress. Ferrocene’s published QNX 8 CI setup uses SDP 8.0.5 with a QNX Build Server license. [Rust QNX targets](https://doc.rust-lang.org/stable/rustc/platform-support/nto-qnx.html) · [Ferrocene’s QNX CI setup](https://public-docs.ferrocene.dev/main/qualification/internal-procedures/partners/qnx.html#qnx-sdp-8-0-5)
 
 | Setting in `--config=logging` | Value | Effect |
 | --- | --- | --- |
@@ -188,7 +205,7 @@ The client uses `LogInfo` from `@score_baselibs//score/mw/log`, which provides t
 | `use_local_vlan` | True | Selects Logging's local VLAN adapter, as in reference integration. QNX 8 skips per-socket VLAN priority and still uses the UDP sender. |
 | `enable_thin_network_sender` | False (upstream default) | The selected release defines this flag without a DataRouter consumer. |
 
-The Linux Lifecycle integration uses `remote-diagnostic` to verify decoded verbose DLTv1 records during the existing crash-recovery scenario, including a replacement estimator's READY. The receiver joins the same route-selected interface inside the Linux test environment. Hosted QNX validation selects the same profile. The autonomous deployment test stages a bounded multicast receiver in the guest on `vtnet0`. ITF decodes the captured datagrams on the host. Console diagnostics remain the basis of the functional and supervision assertions. The console backend writes each complete record together through a small patch to Baselibs 0.2.21. Stock Baselibs sends the header and payload separately and can interleave them with another writer on the shared Launch Manager console. [Upstream build flags](https://github.com/eclipse-score/logging/blob/v0.2.9/score/datarouter/build_configuration_flags/BUILD) · [UDP output and VLAN adapter](https://github.com/eclipse-score/logging/tree/v0.2.9/score/datarouter/network)
+The Linux Lifecycle integration uses `remote-diagnostic` to verify decoded verbose DLTv1 records during the existing crash-recovery scenario, including a replacement estimator's READY. The receiver joins the same route-selected interface inside the Linux test environment. Hosted QNX validation selects the same profile. The autonomous deployment test stages a bounded multicast receiver in the guest on `vtnet0`. ITF decodes the captured datagrams on the host. Console diagnostics remain the basis of the functional and supervision assertions. The console backend writes each complete record together through a small patch to Baselibs 0.3.0. Stock Baselibs sends the header and payload separately and can interleave them with another writer on the shared Launch Manager console. [Upstream build flags](https://github.com/eclipse-score/logging/blob/v0.2.11/score/datarouter/build_configuration_flags/BUILD) · [UDP output and VLAN adapter](https://github.com/eclipse-score/logging/tree/v0.2.11/score/datarouter/network)
 
 ## QNX AArch64 build on demand
 

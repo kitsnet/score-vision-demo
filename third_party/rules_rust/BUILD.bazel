@@ -1,0 +1,7 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+exports_files([
+    "002-crate-universe-trust-non-root-lockfile.patch",
+    "004-crate-universe-resolve-annotation-patches.patch",
+])

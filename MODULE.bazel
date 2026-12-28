@@ -6,27 +6,27 @@ module(
     version = "0.1.0",
 )
 
-# Follow the current reference_integration baseline for Communication,
-# Baselibs and Lifecycle. Logging uses the registry release of the same commit.
-# Registry inputs and extension state are recorded in the lockfile.
-bazel_dep(name = "score_communication")
-bazel_dep(name = "score_baselibs", version = "0.2.21")
+# SOVD and its shared dependencies follow reference_integration's known_good.json.
+bazel_dep(name = "score_diagnostics", version = "0.6.1")
+bazel_dep(name = "score_communication", version = "0.8.0")
+bazel_dep(name = "score_baselibs", version = "0.3.0")
 bazel_dep(name = "score_lifecycle", version = "0.11.0")
-bazel_dep(name = "score_logging", version = "0.2.9")
+bazel_dep(name = "score_logging", version = "0.2.11")
 bazel_dep(name = "rules_cc", version = "0.2.26")
 
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2", dev_dependency = True)
 
-# Match the ITF and QNX image tooling used by the pinned communication release.
+# Development, test and image tooling.
 bazel_dep(name = "platforms", version = "1.1.0", dev_dependency = True)
 bazel_dep(name = "bazel_skylib", version = "1.9.2", dev_dependency = True)
 bazel_dep(name = "rules_pkg", version = "1.2.0", dev_dependency = True)
 bazel_dep(name = "rules_python", version = "1.9.0", dev_dependency = True)
-bazel_dep(name = "rules_shell", version = "0.6.1", dev_dependency = True)
-bazel_dep(name = "aspect_rules_lint", version = "2.5.0", dev_dependency = True)
+bazel_dep(name = "rules_shell", version = "0.8.0", dev_dependency = True)
+bazel_dep(name = "aspect_rules_lint", version = "2.5.2", dev_dependency = True)
 bazel_dep(name = "buildifier_prebuilt", version = "8.5.1", dev_dependency = True)
-bazel_dep(name = "score_tooling", version = "3.1.0", dev_dependency = True)
+bazel_dep(name = "score_tooling", version = "3.3.0", dev_dependency = True)
 bazel_dep(name = "score_bazel_cpp_toolchains", version = "1.1.0", dev_dependency = True)
+bazel_dep(name = "score_toolchains_rust", version = "0.10.1", dev_dependency = True)
 bazel_dep(name = "score_bazel_platforms", version = "1.3.0", dev_dependency = True)
 bazel_dep(name = "score_itf", version = "0.7.0", dev_dependency = True)
 bazel_dep(name = "score_rules_imagefs", version = "0.1.0", dev_dependency = True)
@@ -107,13 +107,30 @@ use_repo(rpi5, "qnx_rpi5_bsp", "qnx_rpi5_msix_patch", "qnx_rpi5_pci")
 multimedia = use_extension("//deploy/qnx/rpi5:dependencies.bzl", "multimedia", dev_dependency = True)
 use_repo(multimedia, "qnx_rpi5_multimedia")
 
-# Match reference_integration's known_good.json and expose its QNX test image inputs.
-git_override(
+# Diagnostics 0.6.1 requires its consumer to apply these rules_rust backports
+# so OpenSOVD crate lockfiles and patch labels resolve outside their root.
+single_version_override(
+    module_name = "rules_rust",
+    patch_strip = 1,
+    patches = [
+        "//third_party/rules_rust:002-crate-universe-trust-non-root-lockfile.patch",
+        "//third_party/rules_rust:004-crate-universe-resolve-annotation-patches.patch",
+    ],
+    version = "0.68.2-score",
+)
+
+# Keep the upstream gateway authentication and C++ bridge tests runnable here.
+single_version_override(
+    module_name = "score_diagnostics",
+    patch_strip = 1,
+    patches = ["//tests/diagnostics:test_dependencies.patch"],
+)
+
+# Expose the QNX test image inputs.
+single_version_override(
     module_name = "score_communication",
-    commit = "5fb9ce19b40dd745232ebbf379f766f0b9d4ed20",
     patch_strip = 1,
     patches = ["//tests/qnx:communication_qemu_environment.patch"],
-    remote = "https://github.com/eclipse-score/communication.git",
 )
 
 # ITF 0.7.0 hardcodes KVM followed by TCG. Keep acceleration explicit.

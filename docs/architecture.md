@@ -28,7 +28,13 @@ Headers sit beside their implementations and use repository-root-relative includ
 
 The QNX application and ImageFS toolchains share one pinned QNX SDP 8.0.5 repository for both guest architectures. The same SDK supplies the Linux policy compiler and the Raspberry Pi BSP build tools. CPU-specific compiler tools come from the upstream descriptor included in the archive. [SDK provisioning and compatibility](qnx-sdp.md)
 
-The [optional Linux diagnostics build](testing.md#sovd-build-verification) uses S-CORE Diagnostics 0.6.1 for the OpenSOVD gateway and example client. The upstream gateway serves its own example data. It has no connection to the vision events or Lifecycle Control. The vision bundles and QNX images omit both executables.
+## Local vision diagnostics
+
+The optional [Linux observer](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) runs independently of the three vision processes. With `--diagnostics`, the standalone generator reserves one extra four-sample subscription on Camera and Pose and assigns the observer application ID 11007. Managed deployments and QNX images omit it.
+
+The [C++ observer](../apps/vision_diagnostics/observer.cpp) polls typed LoLa proxies every 20 ms and retains only identifiers and timestamps. The [OpenSOVD app](../apps/vision_diagnostics/main.rs) reads one snapshot after both polls have released their samples. A single read of `pipeline.status` returns the latest camera and pose metadata together. HTTP clients cannot hold middleware samples or request inference. The app embeds the OpenSOVD server pinned by S-CORE Diagnostics 0.6.1. The [upstream example gateway](testing.md#sovd-build-verification) remains a separate build.
+
+Epochs and sequences are decimal strings to preserve 64-bit values. The pose sequence refers to a source frame in the reported camera epoch and can lag behind video. Both ages measure time from source capture to the last poll. Inference duration measures estimator start to completion. A sample expires at one second. A new camera epoch clears the old pose immediately. An empty scene can still have a fresh pose result. A null value means no qualifying sample was observed and says nothing about whether a process is running.
 
 ## Handling failures
 

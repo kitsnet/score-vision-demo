@@ -23,7 +23,9 @@ from tests.support.local_target import LocalTarget
 
 
 class RestartScenario:
-    def __init__(self, target, executables, directory, manifest_path, logging_config, service_ids):
+    def __init__(
+        self, target, executables, directory, manifest_path, logging_config, service_ids, *, diagnostics=False
+    ):
         self.target = target
         self.executables = executables
         self.directory = directory
@@ -31,11 +33,14 @@ class RestartScenario:
         self.processes = {}
         self.logs = {role: [] for role in APPLICATION_IDS}
         self.configs = {}
-        for role, content in role_manifests(manifest_path, target.uid, service_ids=service_ids):
+        for role, content in role_manifests(
+            manifest_path, target.uid, service_ids=service_ids, diagnostics=diagnostics
+        ):
             path = directory / f"{role}.json"
             target.write(path, content)
             self.configs[role] = path
-            target.write(self.logging_path(role), (logging_config / f"{role}.json").read_text())
+            if role in APPLICATION_IDS:
+                target.write(self.logging_path(role), (logging_config / f"{role}.json").read_text())
 
     def logging_path(self, role):
         return self.directory / f"logging-{role}.json"

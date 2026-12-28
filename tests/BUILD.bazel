@@ -34,7 +34,6 @@ py_library(
 py_test(
     name = "native_restart",
     size = "medium",
-    srcs = ["restart.py"],
     args = ["--bazel-bin=."],
     data = [
         "//apps/camera_provider",
@@ -42,19 +41,14 @@ py_test(
         "//apps/pose_viewer",
         "//deploy/lifecycle:standalone_logging_config",
     ],
-    main = "restart.py",
+    main_module = "tests.restart",
     tags = [
         "integration-test",
         "manual",
         "no-sandbox",
     ],
     target_compatible_with = ["@platforms//os:linux"],
-    deps = [
-        ":diagnostics",
-        ":frames",
-        ":local_target",
-        "//:manifests",
-    ],
+    deps = [":restart_scenario"],
 )
 
 py_library(
@@ -95,5 +89,33 @@ py_test(
         ":diagnostics",
         ":dlt",
         ":frames",
+    ],
+)
+
+py_test(
+    name = "sovd_test",
+    size = "medium",
+    srcs = ["sovd_test.py"],
+    data = [
+        "//apps/camera_provider",
+        "//apps/pose_estimator",
+        "//apps/pose_viewer",
+        "//apps/vision_diagnostics",
+        "//apps/vision_diagnostics:logging.json",
+        "//deploy/lifecycle:standalone_logging_config",
+    ],
+    tags = [
+        "integration-test",
+        "manual",
+        "no-sandbox",
+    ],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    deps = [
+        ":local_target",
+        ":restart_scenario",
+        "//:manifests",
     ],
 )

@@ -26,6 +26,30 @@ Open `build/demo/latest.ppm` in an image viewer. Reload it to see a later frame.
 
 ![Synthetic Linux viewer output with its 17-keypoint overlay](../viewer-output.png)
 
+## Read vision diagnostics over a local socket
+
+For this optional Linux x86_64 run, use a fresh directory. The extra LoLa subscriber needs space in both providers' manifests. Stop any previous demo and run the following commands as your ordinary user.
+
+```sh
+bazel build --lockfile_mode=error --config=sovd-linux //apps/vision_diagnostics \
+  //apps/camera_provider //apps/pose_estimator //apps/pose_viewer //deploy/lifecycle:standalone_logging_config
+python3 generate_manifests.py --diagnostics build/observed
+MW_LOG_CONFIG_FILE=apps/vision_diagnostics/logging.json \
+  bazel-bin/apps/vision_diagnostics/vision_diagnostics build/observed/vision_diagnostics.json build/observed/sovd
+```
+
+Leave the observer running. In another terminal, read the OpenSOVD app and its current data. The socket directory is private to your user. The URL supplies the HTTP host and path. Both requests go through the Unix socket.
+
+```sh
+curl --fail --unix-socket build/observed/sovd/vision.sock http://localhost/sovd/v1/apps
+curl --fail --unix-socket build/observed/sovd/vision.sock \
+  'http://localhost/sovd/v1/apps/vision/data/pipeline.status?include-schema=true'
+```
+
+Before the providers start, both `data.camera` and `data.pose` are null. Start the three processes from the table above, replacing every `build/demo` with `build/observed`. Repeat the second request without `?include-schema=true` to see just the reading. Stop the estimator for a few seconds. The pose expires while the camera sequence advances. On restart, look for a new `estimator_epoch`.
+
+Ctrl-C stops the observer and removes its socket directory. If a crash leaves the directory behind, supply a new directory name on the next launch. [Data semantics](../architecture.md#local-vision-diagnostics) · [Automated recovery test](../testing.md#sovd-build-verification)
+
 ## Check crash recovery
 
 After the standalone Linux build, run the following in a shell that permits local IPC and shared memory. This test relaunches each role after SIGKILL and verifies LoLa reconnection. The [separate lifecycle test](../testing.md#lifecycle-and-lola) exercises automatic recovery managed by Launch Manager.

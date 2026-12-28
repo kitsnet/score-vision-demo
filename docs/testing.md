@@ -269,7 +269,11 @@ The [recovery budget test](../tests/qnx/pi5_budget.py) sends SIGKILL to five suc
 
 On the fifth exit, the only new transitions should be fallback and `RECOVERY_EXHAUSTED`. The observer samples two raw frames, waits the [configured recovery delay](../deploy/lifecycle/launch_manager_config.json) plus one second, then samples two more pairs half a second apart. All six frames must advance and match camera publications after exhaustion. The final process tree must contain the three survivors and no estimator. The observer checks for a fifth request, a sixth estimator start and inference after exhaustion, including in an empty scene where the viewer can already be showing raw video.
 
-Keep explicit operator authorization for deployment, shutdown and each fault scenario. Explicit Run Target changes, pixel inspection and [effective authorization probes](../tests/qnx/authorization.py) are outside this command. A board authorization test needs reviewed policy and AArch64 probes. Keep the operator guide in sync with supported commands and pass criteria, and record actual runs in the [hardware log](verification/pi5-bring-up.md#physical-lifecycle-observer).
+The [authorization adapter](../tests/qnx/pi5_authorization.py) reuses the [guest cases](../tests/qnx/authorization.py) over UART. Only `--authorization` selects the test IFS. The adapter writes the probe logging configuration and isolated manifests to QNX6 RAM and reads them back. It separates command echo from the probe's output and exit status. Expected denials need the self-reported credentials and type, status 3 and the operation-specific evidence. A failed launch, missing service or timeout fails the trial. A short-lived channel server and isolated providers run under a timeout. The observer checks each server PID, type and executable before SIGTERM and requires exit zero.
+
+The observer compares policy, managed identities, subscriptions and overlay progress across the probes. With `--kill-estimator` it verifies the recovery before repeating the secpol, consumer and Control cases. The probe checks the camera's rejection at Control proxy connection. This does not test a successful operator-requested Run Target change.
+
+Keep explicit operator authorization for deployment, shutdown and each fault scenario. Keep the operator guide in sync with supported commands and pass criteria, and record actual runs in the [hardware log](verification/pi5-bring-up.md#physical-lifecycle-observer).
 
 ## Formatting
 

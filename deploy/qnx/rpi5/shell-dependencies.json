@@ -1,7 +1,7 @@
 {
   "settings": "/opt/score-vision/lifecycle/etc/identities.sh",
   "dhcp_path": "/usr/bin:/usr/sbin:/bin:/sbin",
-  "serial_commands": "cat chmod cp dd df grep ifconfig ls mount on pidin secpolmonitor slog2info tail timeout",
+  "serial_commands": "cat chmod cp dd df grep head ifconfig kill ls mkdir mount on pidin printf secpolmonitor slog2info tail timeout waitfor",
   "inactive_dhcp_paths": [
     "/bin/systemctl",
     "/usr/bin/systemctl",

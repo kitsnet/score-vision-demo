@@ -8,9 +8,11 @@ import json
 from pathlib import Path
 import re
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from deploy.qnx.rpi5.tryboot import console
+from tests.qnx.authorization import CANNOT_OPEN_SHM, ETC, PROBE_DIR
+from tests.qnx.pi5_authorization import PiAuthorization, PROBE, ProbeTarget
 from tests.qnx.pi5 import BIN, main, observe
 
 FAULTS = {
@@ -177,6 +179,50 @@ class ObserverTest(unittest.TestCase):
             with patch("sys.argv", [*base, *options]), patch("sys.stderr"), self.assertRaises(SystemExit):
                 main()
         cli.assert_not_called()
+
+    @patch("tests.qnx.pi5.run.cli")
+    def test_authorization_is_explicit_and_synthetic_only(self, cli):
+        base = ["pi5", "--card", "aabbccdd", "--port", "COM5"]
+        for options in ([], ["--kill-estimator"]):
+            with patch("sys.argv", base + ["--authorization", *options]):
+                main()
+            self.assertTrue(cli.call_args.kwargs["args"].authorization)
+            self.assertEqual(
+                cli.call_args.kwargs["observer"].keywords,
+                {
+                    "authorization": True,
+                    "profile": "synthetic",
+                    "fault": FAULTS["--kill-estimator"] if options else None,
+                },
+            )
+        cli.reset_mock()
+        invalid = [["--auth"], ["--authorization", "--check"]]
+        invalid.extend(["--authorization", flag] for flag in FAULTS if flag != "--kill-estimator")
+        for profile in ("movenet", "movenet-headless", "movenet-button", "movenet-timeout"):
+            invalid.append(["--authorization", "--profile", profile])
+        for options in invalid:
+            with patch("sys.argv", base + options), patch("sys.stderr"), self.assertRaises(SystemExit):
+                main()
+        cli.assert_not_called()
+
+    @patch("tests.qnx.pi5.PiAuthorization")
+    def test_authorization_brackets_verified_recovery(self, probes):
+        verify = probes.return_value.verify
+        verify.side_effect = ["boot checks", "post-recovery checks"]
+        result = self.recovery(authorization=True)
+        self.assertIn("boot checks", result)
+        self.assertIn("post-recovery checks", result)
+        before, after = verify.call_args_list
+        self.assertEqual(before.args[0].latest_pids()["pose_estimator"], 802)
+        self.assertEqual(after.args[0].latest_pids()["pose_estimator"], 805)
+        self.assertEqual(after.kwargs, {"after_recovery": True})
+
+    @patch("tests.qnx.pi5.PiAuthorization")
+    def test_probe_failure_prevents_fault(self, probes):
+        probes.return_value.verify.side_effect = AssertionError("unexpected grant")
+        with self.assertRaisesRegex(AssertionError, "unexpected grant"):
+            observe(self.uart, BOOT, 702, fault=FAULTS["--kill-estimator"], profile="synthetic", authorization=True)
+        self.assertFalse(any(injects_fault(call.args[0]) for call in self.uart.shell.call_args_list))
 
     def test_failed_identity_check_prevents_fault(self):
         self.tree = self.tree.replace("802 702", "802 703")
@@ -371,7 +417,15 @@ class ObserverTest(unittest.TestCase):
             self.budget(change=drop_second)
         self.assertEqual(self.killed, [802, 805])
 
-    def recovery(self, profile="synthetic", *, fault="SIGKILL", role="pose_estimator", change=lambda text: text):
+    def recovery(
+        self,
+        profile="synthetic",
+        *,
+        fault="SIGKILL",
+        role="pose_estimator",
+        change=lambda text: text,
+        authorization=False,
+    ):
         self.reset_board()
         camera = role == "camera_provider"
         pid, kind = {
@@ -587,7 +641,7 @@ Alive Supervision ( pose_estimator ) switched to OK.
 
         self.uart.shell.side_effect = shell
         with patch("tests.qnx.pi5_recovery.time.sleep"):
-            result = observe(self.uart, BOOT, 702, fault=(role, fault), profile=profile)
+            result = observe(self.uart, BOOT, 702, fault=(role, fault), profile=profile, authorization=authorization)
         signals = [
             call.args[0].split("kill -")[-1] for call in self.uart.shell.call_args_list if "kill -" in call.args[0]
         ]
@@ -993,6 +1047,122 @@ Alive Supervision ( pose_estimator ) switched to OK.
                 observer.assert_called_once_with(uart, BOOT, 702)
                 self.assertIn("launch_manager.exit", uart.shell.call_args.args[0])
                 uart.wait.assert_called_with("Booting Linux", 90, "shutdown -S reboot")
+
+
+class AuthorizationTest(unittest.TestCase):
+    def setUp(self):
+        self.uart = Mock()
+        self.target = ProbeTarget(self.uart)
+
+    def test_require_one_framed_response_and_real_exit_status(self):
+        reply = "# echo PROBE_CREDENTIALS 1 1 0\nAUTH_BEGIN\nreason\n\nAUTH_END 3\nTRIAL_DONE_0\n"
+        self.uart.shell.return_value = reply
+        self.assertEqual(self.target.command_result("probe"), (3, "reason\n", ""))
+        for bad in (reply + reply, reply.replace("AUTH_BEGIN", ""), reply.replace("3\n", "bad\n")):
+            self.uart.shell.return_value = bad
+            with self.assertRaises(AssertionError):
+                self.target.command_result("probe")
+
+    def test_json_staging_checks_contents_and_limits_serial_lines(self):
+        text = json.dumps({"name": "a'b" * 250})
+        with patch.object(self.target, "read", return_value=b"{}"), self.assertRaises(AssertionError):
+            self.target.write(PROBE_DIR / "Camera.json", text)
+        self.assertEqual(self.uart.shell.call_count, 3)
+        for request in self.uart.shell.call_args_list:
+            self.assertLess(len(request.args[0]), 1024)
+
+    def probes(self):
+        identities = json.loads(Path("deploy/lifecycle/identities.json").read_text())
+        with patch.object(ProbeTarget, "write"):
+            return PiAuthorization(self.uart, identities)
+
+    def test_post_recovery_subset_and_continued_output(self):
+        def overlay(seq, epoch=30):
+            return "".join(f"{n}:VIEW DIAG log debug verbose 4 OVERLAY 10 {n} {epoch}\n" for n in (seq - 1, seq))
+
+        probes = self.probes()
+        checks = Mock()
+        scenario = Mock(log=Path("/var/score-vision/lifecycle.log"))
+        for name in ("security_policy", "logging_endpoints", "filesystem", "consumer", "control", "provider"):
+            setattr(probes, name, getattr(checks, name))
+        self.uart.shell.side_effect = [overlay(10), overlay(55), overlay(80, 31), overlay(99, 31)]
+        probes.verify(scenario, 702)
+        probes.verify(scenario, 702, after_recovery=True)
+        self.assertEqual(
+            checks.mock_calls,
+            [
+                call.security_policy("boot"),
+                call.logging_endpoints(),
+                call.filesystem(scenario, 702),
+                call.consumer(),
+                call.control(),
+                call.provider(),
+                call.security_policy("after-recovery"),
+                call.consumer(),
+                call.control(),
+            ],
+        )
+        for end in (overlay(10), overlay(11, 31), overlay(20).replace("OVERLAY", "RAW"), ""):
+            self.uart.shell.side_effect = [overlay(10), end]
+            with self.assertRaises(AssertionError):
+                probes.verify(scenario, 702)
+
+    def test_deny_requires_right_identity_status_and_specific_reason(self):
+        probes = self.probes()
+        output = (
+            "PROBE_CREDENTIALS 21002 21002 0\nPROBE_SECURITY_TYPE vision_estimator_t\n"
+            "DISCOVERED Status\nCould not open Shared Memory object: Permission denied\nPROXY_REJECTED Status\n"
+        )
+
+        def receive():
+            probes.run(
+                "pose_estimator",
+                "receive",
+                ETC / "pose_viewer.json",
+                "Status",
+                status=3,
+                evidence=("DISCOVERED Status", CANNOT_OPEN_SHM, "PROXY_REJECTED Status"),
+            )
+
+        self.uart.shell.return_value = f"\nAUTH_BEGIN\n{output}\nAUTH_END 3\n"
+        receive()
+        self.assertIn(f"on -T vision_estimator_t -u 21002:21002 {PROBE}", self.uart.shell.call_args.args[0])
+        for old, new in (
+            ("21002", "21001"),
+            ("estimator_t", "viewer_t"),
+            ("AUTH_END 3", "AUTH_END 0"),
+            ("Permission denied", "not found"),
+            ("DISCOVERED", "missing"),
+            ("PROXY_REJECTED", "other"),
+        ):
+            self.uart.shell.return_value = f"\nAUTH_BEGIN\n{output}\nAUTH_END 3\n".replace(old, new)
+            with self.assertRaises(AssertionError):
+                receive()
+
+    def test_server_cleanup_checks_type_path_and_pid_on_client_failure(self):
+        probes = self.probes()
+        argv, credentials = probes.command(
+            "camera_provider", "channel-server", "-", security_type="vision_development_t"
+        )
+        ready = re.compile(r"^PROBE_CHANNEL (\d+) (\d+)$", re.M)
+        log = PROBE_DIR / "channel-server-boot.log"
+        output = "\n".join((*credentials, "PROBE_CHANNEL 805 1", ""))
+        with (
+            patch.object(ProbeTarget, "read", return_value=output.encode()),
+            self.assertRaisesRegex(ValueError, "client"),
+        ):
+            with probes.running_probe(argv, credentials, log, ready):
+                raise ValueError("client")
+        stop = self.uart.shell.call_args.args[0]
+        self.assertIn("805 +vision_development_t +/?opt/score-vision/tests/authorization_probe", stop)
+        self.assertIn("&& kill -TERM 805", stop)
+        self.assertIn(f'test "$(cat {log}.exit)" = 0', stop)
+        for bad in (output.replace("805", "1"), output + output, output.replace("21001", "21002")):
+            self.uart.reset_mock()
+            with patch.object(ProbeTarget, "read", return_value=bad.encode()), self.assertRaises(AssertionError):
+                with probes.running_probe(argv, credentials, log, ready):
+                    raise RuntimeError("unverified server")
+            self.assertFalse(any("kill -" in call.args[0] for call in self.uart.shell.call_args_list))
 
 
 if __name__ == "__main__":

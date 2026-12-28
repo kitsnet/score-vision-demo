@@ -28,6 +28,8 @@ def _rpi5_ifs_impl(ctx):
     audit_args.add("--hailo", ctx.attr.hailo)
     audit_args.add("--policy", ctx.file.policy)
     audit_inputs = [unchecked, ctx.file._shell_dependencies, ctx.file.policy]
+    if ctx.attr.authorization:
+        audit_args.add("--authorization")
     if ctx.file.multimedia_inventory:
         audit_args.add("--multimedia-inventory", ctx.file.multimedia_inventory)
         audit_inputs.append(ctx.file.multimedia_inventory)
@@ -55,6 +57,7 @@ _rpi5_ifs = rule(
     implementation = _rpi5_ifs_impl,
     attrs = dict(
         COMMON_RULES_ATTRS,
+        authorization = attr.bool(),
         collection_config = attr.label(allow_single_file = True),
         collection_policy = attr.label(allow_single_file = True),
         hailo = attr.string(default = "none", values = ["none", "probe", "live"]),

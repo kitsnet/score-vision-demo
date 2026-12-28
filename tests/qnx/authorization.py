@@ -1,7 +1,7 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Exercise deployment authorization with an externally staged QNX probe."""
+"""Exercise deployment authorization with a test-only QNX probe."""
 
 from contextlib import contextmanager
 import json
@@ -19,15 +19,16 @@ CANNOT_OPEN_SHM = re.compile(r"Could not open Shared Memory [^\n]*[Pp]ermission 
 
 
 class Authorization:
-    def __init__(self, guest, identities, executable):
+    def __init__(self, guest, identities, executable, *, packaged=False):
         self.guest = guest
         self.identities = identities
-        self.binary = PROBE_DIR / "authorization_probe"
+        self.binary = executable if packaged else PROBE_DIR / "authorization_probe"
         self.logging_config = PROBE_DIR / "logging.json"
         guest.command(f"mkdir -m 755 {PROBE_DIR}")
-        guest.sftp.put(str(executable), str(self.binary))
+        if not packaged:
+            guest.sftp.put(str(executable), str(self.binary))
+            guest.command(f"chmod 555 {self.binary}")
         guest.write(self.logging_config, json.dumps({"appId": "AUTH", "logMode": "kConsole", "logLevel": "kWarn"}))
-        guest.command(f"chmod 555 {self.binary}")
 
     def command(self, role, operation, argument, service="-", *, security_type=None):
         identity = self.identities[role].copy()
@@ -46,7 +47,8 @@ class Authorization:
         result, output, errors = self.guest.command_result(command)
         log = output + errors
         assert result == status, (argv, result, log)
-        for line in (*credentials, *evidence):
+        assert all(line in log.splitlines() for line in credentials), log
+        for line in evidence:
             assert line.search(log) if isinstance(line, re.Pattern) else line in log, log
         print(f"PASS: {role} {operation} {argument} {service}, status {result}\n{log.strip()}", flush=True)
 

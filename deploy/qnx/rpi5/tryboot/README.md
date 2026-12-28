@@ -55,6 +55,8 @@ A pass requires the trial partition and expected IFS size on UART, immutable pol
 
 For additional checks of manager and child identity, security types and LoLa subscriptions, use the [Pi 5 Lifecycle observer](../../../../docs/quickstart/pi5-lifecycle.md). On a synthetic or headless MoveNet trial you can explicitly authorize a crash of the camera, estimator or viewer, suspend any of the four managed applications, or stall the estimator loop. Choose one scenario per boot. Only the [recovery budget test](../../../../docs/quickstart/pi5-lifecycle.md#exhaust-the-recovery-budget) authorizes five successive estimator crashes.
 
+The observer's [authorization test](../../../../docs/quickstart/pi5-lifecycle.md#check-effective-authorization) selects a separate synthetic image with the AArch64 probe. It can repeat checks after a single estimator crash. The base trial command never selects this image.
+
 ## Local return by button or timeout
 
 Use **only on a one-shot slot**. The diagnostic IFS `ifs-rpi5-multimedia-return.bin` starts a two-minute timer on every boot. Installing it as the default would cause repeated reboots on a healthy board. The standard images have no short-press handler or trial deadline.
@@ -78,6 +80,7 @@ Leave the probe connected after `Booting Linux`. The host reads through the [boo
 | UART still busy before close | Check the tail of `uart.log` for continuing output. Each wait for quiet allows 15 seconds of polling. Let the board settle before retrying. |
 | Timeout opening, reading, writing or closing | Record the phase and Windows PID. Check `Get-Process -Id <PID>` in PowerShell before retrying. The Windows reader can outlive the WSL relay for a minute or more. If a reader has exited and COM5 still stalls, reconnect only the probe's USB cable, confirm its port number and run `--check` from Pi OS. Device Manager can show a healthy port during a stall. |
 | Unexpected speed or missing challenge | From the pinned SSH session, check `stty -F /dev/ttyAMA10 -a` and `ps -t ttyAMA10 -o pid,comm`. Check the UART lead and the selected port. Leave any active serial session undisturbed. The raw bytes are in `uart.log`. |
+| Pi OS reports `stty: /dev/ttyAMA10: Permission denied` after serial logout | Check `id`, `ls -l /dev/ttyAMA10` and `ps -t ttyAMA10 -o comm=` over pinned SSH. On the tested card, logout left the idle device at `root:tty` mode 0600. Only if the user belongs to `dialout` and the sole process is `agetty`, run `sudo udevadm trigger --settle --action=add /sys/class/tty/ttyAMA10` to reapply the installed rule. Verify `root:dialout` mode 0660 and retry `--check`. |
 
 After a trial starts, inspect the last UART records before retrying. For standard profiles the host attempts orderly shutdown after a failed health check when it has identified the managed QNX shell. For the two local return profiles it leaves shutdown to the board. If the board hangs it needs a reset. After a reset, verify Linux with `--check`. If power was lost during a write, inspect the unmounted FAT partition and restore the complete trial file set before retrying. Replacing the image and manifest is not a power-loss-atomic transaction.
 

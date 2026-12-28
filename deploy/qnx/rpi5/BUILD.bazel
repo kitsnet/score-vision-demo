@@ -315,6 +315,32 @@ rpi5_image(
     uboot = ("uboot_image", "ifs-rpi5.raw"),
 )
 
+pkg_files(
+    name = "authorization_files",
+    testonly = True,
+    srcs = ["//tests/qnx:authorization_probe"],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/opt/score-vision/tests",
+    strip_prefix = strip_prefix.files_only(),
+    target_compatible_with = _QNX_AARCH64,
+)
+
+rpi5_image(
+    name = "authorization_image",
+    testonly = True,
+    srcs = _IMAGE_INPUTS + [
+        ":authorization_files",
+        "//deploy/qnx:autonomous_payload",
+    ],
+    out = "ifs-rpi5-authorization.bin",
+    authorization = True,
+    extra_build_files = [
+        "system.build",
+        "pci.build",
+    ],
+    policy = _POLICY,
+)
+
 rpi5_image(
     name = "multimedia_image",
     srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:enforced_multimedia_payload"],

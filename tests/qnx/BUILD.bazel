@@ -176,7 +176,8 @@ cc_binary(
     testonly = True,
     srcs = ["authorization_probe.cpp"],
     linkopts = ["-lsecpol"],
-    target_compatible_with = _QNX_X86_64,
+    target_compatible_with = ["@platforms//os:qnx"],
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
     deps = [
         "//interfaces",
         "//libs/transport",
@@ -232,7 +233,9 @@ py_test(
     name = "pi5_test",
     size = "small",
     srcs = [
+        "authorization.py",
         "pi5.py",
+        "pi5_authorization.py",
         "pi5_budget.py",
         "pi5_recovery.py",
         "pi5_test.py",

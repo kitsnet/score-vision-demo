@@ -142,6 +142,10 @@ class MoveNetTest(unittest.TestCase):
             self.assertEqual(invoke.call_args.args[0][-1], "//deploy/qnx/rpi5:multimedia_return_image")
         self.assertEqual(run.build(None, "synthetic").name, "ifs-rpi5.bin")
         self.assertEqual(invoke.call_args.args[0][-1], "//deploy/qnx/rpi5:image")
+        self.assertEqual(run.build(None, "synthetic", authorization=True).name, "ifs-rpi5-authorization.bin")
+        self.assertEqual(invoke.call_args.args[0][-1], "//deploy/qnx/rpi5:authorization_image")
+        with self.assertRaises(ValueError):
+            run.build(None, "movenet-headless", authorization=True)
 
     def test_headless_allows_empty_scene_but_display_requires_posts(self):
         samples = [live_sample(1), live_sample(2)]

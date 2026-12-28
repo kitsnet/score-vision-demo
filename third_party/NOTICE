@@ -12,15 +12,21 @@ in notices/eclipse-score.txt and notices/eclipse-score-baselibs.txt.
 
 - Communication at 2b964fd93436b59839c017822fefbc9138083298 supplied the unchanged
   third_party/qnx_credential_helper.py. Its x86_64 QEMU init_x86_64.build is
-  identical at the active pin 5fb9ce19b40dd745232ebbf379f766f0b9d4ed20.
+  identical at the active pin v0.8.0.
   deploy/qnx/x86_64/adapt_init.py modifies that build file for autonomous
   startup and retains its upstream header. tests/qnx/communication_qemu_environment.patch
   adapts the upstream guest environment for the project tests.
-  https://github.com/eclipse-score/communication/tree/5fb9ce19b40dd745232ebbf379f766f0b9d4ed20
-- Baselibs v0.2.21 supplies the context in
+  https://github.com/eclipse-score/communication/tree/v0.8.0
+- Baselibs v0.3.0 supplies the context in
   deploy/lifecycle/patches/atomic_console_record.patch. The local patch
   changes construction and delivery of console records.
-  https://github.com/eclipse-score/baselibs/tree/v0.2.21
+  https://github.com/eclipse-score/baselibs/tree/v0.3.0
+- Diagnostics v0.6.1 supplies the two rules_rust patches in
+  third_party/rules_rust/ with blank context lines normalized. They backport
+  non-root crate lockfile handling and annotation patch resolution from
+  bazelbuild/rules_rust. The local tests/diagnostics/test_dependencies.patch
+  exposes the upstream module’s test dependencies to Bazel consumers.
+  https://github.com/eclipse-score/diagnostics/tree/v0.6.1/patches/rules_rust
 - Lifecycle v0.11.0 supplies the context for alive_connection_errors.patch,
   cxx17_console_log.patch, recovery_activation_source.patch and
   unexpected_termination_status.patch in deploy/lifecycle/patches/.

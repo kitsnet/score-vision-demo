@@ -2,7 +2,7 @@
 
 Choose a set of S-CORE modules that have been integrated together. Use Bazelisk to select a Bazel release, and Bzlmod, Bazel's external module resolver, to fetch modules and lock the result. A registry provides metadata for released modules. An override selects an exact source commit when a release does not match the baseline.
 
-Use [SCRAMPLE](https://github.com/eclipse-score/scrample) as a small upstream example of module setup and [Reference Integration's known-good baseline](https://github.com/eclipse-score/reference_integration/blob/0e030f9f0857744d539d9d08907354a851b13b68/known_good.json) to select compatible modules. This course starts with the Communication commit, Baselibs and Logging pins used by the vision integration. It adds Lifecycle, QNX and test modules only when those chapters need them. [Demo module configuration](../../MODULE.bazel)
+Use [SCRAMPLE](https://github.com/eclipse-score/scrample) as a small upstream example of module setup and [Reference Integration's known-good baseline](https://github.com/eclipse-score/reference_integration/blob/0e030f9f0857744d539d9d08907354a851b13b68/known_good.json) to select compatible modules. This independent counter uses the November Communication, Baselibs and Logging pins. The vision demo has since moved to newer releases. It adds Lifecycle, QNX and test modules only when those chapters need them. [Demo module configuration](../../MODULE.bazel)
 
 ## Create the directory and build inputs
 

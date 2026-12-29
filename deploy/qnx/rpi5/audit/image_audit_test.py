@@ -7,7 +7,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from deploy.qnx.rpi5.audit.image_audit import PackedImage, check_authorization_probe, check_hailo, check_policy
+from deploy.qnx.rpi5.audit.image_audit import (
+    PackedImage,
+    check_authorization_probe,
+    check_hailo,
+    check_policy,
+    check_sovd,
+)
 
 POLICY = "/proc/boot/secpol.bin"
 BASELINE = "/proc/boot/secpol-collection.bin"
@@ -66,6 +72,23 @@ class ImageAuditTest(unittest.TestCase):
         for image in (self.image({}), self.image({path: b"#!sh"}), self.image({}, {path: "/bin/sh"})):
             with self.assertRaises(ValueError):
                 check_authorization_probe(image, True)
+
+    def test_sovd_payload_is_complete_and_opt_in(self):
+        root = "/opt/score-vision/lifecycle"
+        files = {f"{root}/bin/start-sovd": b"#!/bin/sh", "/proc/boot/curl": ELF}
+        for role in ("vision_diagnostics", "sovd_gateway"):
+            files[f"{root}/bin/{role}"] = ELF
+            files[f"{root}/etc/{role}.json"] = b"manifest"
+            files[f"{root}/etc/logging/{role}.json"] = b"logging"
+        self.assertIn(f"{root}/bin/sovd_gateway", check_sovd(self.image(files), True))
+        self.assertFalse(check_sovd(self.image({}), False))
+        for path in files:
+            with self.subTest(missing=path), self.assertRaises(ValueError):
+                check_sovd(self.image({k: v for k, v in files.items() if k != path}), True)
+            with self.subTest(unexpected=path), self.assertRaises(ValueError):
+                check_sovd(self.image({}, {path: "/bin/sh"}), False)
+        with self.assertRaises(ValueError):
+            check_sovd(self.image(files | {f"{root}/bin/sovd_gateway": b"#!/bin/sh"}), True)
 
     def test_enforced_policy_must_match_compiler_output(self):
         check_policy(self.image({POLICY: b"reviewed"}), self.policy)

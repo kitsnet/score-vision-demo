@@ -52,6 +52,19 @@ One [final audit](audit/verify_image.py) checks each assembled image before copy
 
 The image targets inspect the packed `procnto` bootstrap and shell scripts with `dumpifs` before publishing flashable files. Each `mkifs` action links `procnto` in its own temporary file so concurrent builds can produce different layouts safely. The audit checks the bootstrap signature at the virtual address read by the BSP. The corresponding `.shell-audit.txt` reports list the resolved utilities for boot, Lifecycle, SSH, DataRouter, and the SDK's DHCP hook runner. The audit uses the packed binaries' build IDs and the pinned SDK symbol files to check QNX `sh` builtins and Toybox applets. It checks the boot and DHCP search paths separately. Update [the dependency review](shell-dependencies.json) when editing a packaged script. Review indirect calls and error branches, then record the SHA-256 of the script that will be installed. The generated identity settings are checked as literal assignments.
 
+## Local OpenSOVD image
+
+With the [multimedia packages](#managed-multimedia-image) staged, build the opt-in firmware variant using the QNX AArch64 Ferrocene toolchain.
+
+```sh
+bazel build --lockfile_mode=error --config=sovd-qnx-aarch64 --define=vision_logging=diagnostic \
+  --distdir="$distdir" //deploy/qnx/rpi5:multimedia_sovd_image
+```
+
+The audited output is `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-multimedia-sovd.bin`. It includes the [shared launcher](../common/start-sovd), eight LoLa manifests, the diagnostics publisher, the OpenSOVD gateway and the SDK curl client. The audit checks the executables and AArch64 library dependencies and compares the packed policy with the immutable SOVD policy. Other Pi images exclude the launcher, both applications, their manifests and curl.
+
+The image boots into ordinary managed vision. Use the [attended UART trial](../../../docs/quickstart/pi5-lifecycle.md#check-local-opensovd) to start and stop diagnostics around local reads. The gateway needs the existing `io-sock` service for Unix sockets. It opens no TCP port.
+
 ## Firmware boot files
 
 Use Raspberry Pi's `1.20250915` firmware release at commit `676efed1194de38975889a34276091da1f5aadd3`. The Pi 5 has boot firmware in EEPROM. The files below provide the device trees used by that firmware for the Pi 5 board revisions, plus its overlay map and D0 overlay. Prepare a directory of boot files on the host. Copy its contents manually to the root of an existing bootable FAT partition. The QNX image uses RAM for its runtime files. Retain the upstream `COPYING.linux` next to the downloaded device trees and overlays. The pin also carries separate [Broadcom firmware terms](../../../third_party/notices/raspberry-pi-firmware.txt). [Pinned firmware files](https://github.com/raspberrypi/firmware/tree/676efed1194de38975889a34276091da1f5aadd3/boot) · [QNX boot-file instructions](https://www.qnx.com/developers/docs/BSP8.0/com.qnx.doc.bsp_raspberrypi.bcm2712.rpi5_8.0/topic/bsp_transfer.html)

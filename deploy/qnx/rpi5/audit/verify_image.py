@@ -19,6 +19,7 @@ from deploy.qnx.rpi5.audit.image_audit import (
     check_hailo,
     check_multimedia,
     check_policy,
+    check_sovd,
     run,
 )
 from deploy.qnx.rpi5.audit.verify_shell import check_shell
@@ -40,6 +41,9 @@ def audit(args, work):
 
     collection = args.collection_policy is not None
     check_policy(image, args.policy, args.collection_policy, args.collection_config)
+    if args.sovd and (collection or not args.multimedia_inventory):
+        raise ValueError("SOVD requires an enforced multimedia image")
+    extra_elf = check_sovd(image, args.sovd)
     check_authorization_probe(image, args.authorization)
     if args.authorization:
         report.append("Test-only authorization probe verified")
@@ -60,7 +64,7 @@ def audit(args, work):
     report.extend(check_shell(image, review, readelf, sdk_target, collection))
     if args.multimedia_inventory:
         multimedia = json.loads(args.multimedia_inventory.read_text())
-        report.extend(check_multimedia(image, multimedia, readelf, args.movenet))
+        report.extend(check_multimedia(image, multimedia, readelf, args.movenet, extra_elf))
     return "\n".join(report) + "\n"
 
 
@@ -77,6 +81,7 @@ def main():
     parser.add_argument("--hailo", choices=("none", "probe", "live"), required=True)
     parser.add_argument("--movenet", action="store_true")
     parser.add_argument("--trial-return", action="store_true")
+    parser.add_argument("--sovd", action="store_true")
     parser.add_argument("--authorization", action="store_true")
     args = parser.parse_args()
     try:

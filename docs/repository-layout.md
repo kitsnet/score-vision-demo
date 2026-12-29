@@ -34,7 +34,7 @@ Paths are relative to the repository root. Use this table to choose the package 
 | [apps/pose_estimator/](../apps/pose_estimator/) | Dummy inference, [MoveNet and runtime loading](../apps/pose_estimator/movenet.cpp), and the [Hailo client](../apps/pose_estimator/hailo_client.h), [worker](../apps/pose_estimator/hailo_worker.cpp) and [YOLO decoder](../apps/pose_estimator/yolo_pose.cpp). |
 | [apps/pose_viewer/](../apps/pose_viewer/) | Matching, rendering, PPM files, QNX Screen output and the recovery HUD. |
 | [apps/vision_diagnostics/](../apps/vision_diagnostics/) | Optional C++ subscriber to Camera and Pose that publishes metadata on Vision/PipelineStatus over LoLa. |
-| [apps/sovd_gateway/](../apps/sovd_gateway/) | C++ PipelineStatus subscriber and Rust OpenSOVD server for local HTTP clients on Linux and QNX x86_64. |
+| [apps/sovd_gateway/](../apps/sovd_gateway/) | C++ PipelineStatus subscriber and Rust OpenSOVD server for local HTTP clients on Linux x86_64, QNX x86_64 and QNX AArch64. |
 | [apps/vision_state_manager/](../apps/vision_state_manager/) | Lifecycle calls and Status publication in [main.cpp](../apps/vision_state_manager/main.cpp), bounded retry decisions in [recovery_policy.cpp](../apps/vision_state_manager/recovery_policy.cpp). |
 | [apps/rpi5_camera_probe/](../apps/rpi5_camera_probe/) and [apps/rpi5_screen_probe/](../apps/rpi5_screen_probe/) | Standalone hardware diagnostics for board bring-up. |
 | [libs/application/](../libs/application/) | Command-line startup, signal handling, errors and logging. [Frame timing and epoch generation](../libs/application/BUILD.bazel) have separate targets. |

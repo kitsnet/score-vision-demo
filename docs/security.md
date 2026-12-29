@@ -15,8 +15,8 @@ The autonomous QNX image uses security policy to limit interference from acciden
 | Vision State Manager | 21004 | 21004 | 11005 | `vision_state_manager_t` |
 | Diagnostic Lifecycle control | 21005 | 21005 | 11006 | `vision_control_t` |
 | DataRouter | 21006 | 21006 | — | `vision_datarouter_t` |
-| Vision diagnostics (optional x86_64 image) | 21007 | 21007 | 11007 | `vision_diagnostics_t` |
-| OpenSOVD gateway (optional x86_64 image) | 21008 | 21008 | 11008 | `sovd_gateway_t` |
+| Vision diagnostics (optional SOVD images) | 21007 | 21007 | 11007 | `vision_diagnostics_t` |
+| OpenSOVD gateway (optional SOVD images) | 21008 | 21008 | 11008 | `sovd_gateway_t` |
 
 | Service | Provider | Consumers |
 | --- | --- | --- |
@@ -36,13 +36,15 @@ On 29 December 2026 a manual check in an offline Docker container ran Camera, Po
 
 ### Configured access in the autonomous SOVD image
 
-The [optional image](deployment.md#local-opensovd-on-qnx-x86_64) grants UID 21007 access to complete Camera and Pose events. Its only output event contains identifiers and timing. UID 21008 receives that event through a separate LoLa subscription. Both roles have the shared LoLa rules. The [gateway policy](../deploy/qnx/security/processes/sovd_gateway.txt) grants access to `vision_development_t`. The publisher lacks that grant. This type hosts `io-sock` for Unix sockets and also covers PCI and SSH. The grant reaches other channels of that type. Tokio's local socket pair also requires `network/jailroot` for the guest's root network stack. These grants do not enforce a Unix-only protocol restriction. The gateway owns the runtime parent and socket directory, both mode 0700. Trusted guest root can still access them.
+The optional [QEMU](deployment.md#local-opensovd-on-qnx-x86_64) and [Pi 5](../deploy/qnx/rpi5/README.md#local-opensovd-image) images grant UID 21007 access to complete Camera and Pose events. Its only output event contains identifiers and timing. UID 21008 receives that event through a separate LoLa subscription. Both roles have the shared LoLa rules. The [gateway policy](../deploy/qnx/security/processes/sovd_gateway.txt) grants access to `vision_development_t`. The publisher lacks that grant. The grant reaches all channels of the development type, including `io-sock` on both platforms and PCI and SSH in QEMU. The Pi uses a separate PCI type. Tokio's local socket pair also requires `network/jailroot` for the guest's root network stack. These grants do not enforce a Unix-only protocol restriction. The gateway owns the runtime parent and socket directory, both mode 0700. Trusted guest root can still access them.
 
 ### Tested access under immutable QNX policy
 
 On 29 December 2026 the [autonomous KVM test](testing.md#sovd-build-verification) verified both processes' credentials and types. Curl as the gateway read live data and received HTTP 405 for PUT. Switching to the viewer UID/GID while retaining the gateway type prevented a connection. The viewer and diagnostics publisher could not create files in the socket directory.
 
 Probes with other clients' manifests reached discovery but failed to open shared memory for Camera and Pose as the gateway, and for PipelineStatus as the viewer. Neither diagnostic identity could read managed Status or Lifecycle Control, signal Launch Manager or transition to `vision_development_t`. The diagnostics publisher's type also denied connection to a live development channel. A control probe with the same UID and the development type connected successfully.
+
+The [Pi 5 MoveNet trial](verification/pi5-bring-up.md#local-opensovd-with-live-movenet) on 29 December 2026 verified the real, effective and saved UID/GID pairs and security types of both diagnostics processes before and after estimator recovery. Curl under the gateway identity read the local socket in both phases. The denial probes above ran in KVM only.
 
 ## Implementation in the pinned releases
 
@@ -59,7 +61,7 @@ The QNX6 discovery root and intermediate directories use mode 0755 and root owne
 
 ## What secpol controls
 
-For each compiled policy, Bazel invokes the pinned `secpolcompile` with [types.txt](../deploy/qnx/security/types.txt), early-platform and shared LoLa rules, and the process-specific fragments under [processes/](../deploy/qnx/security/processes/). The manually maintained `types.txt` files declare types and attribute memberships. Only the optional SOVD image includes [sovd/types.txt](../deploy/qnx/security/sovd/types.txt). Bazel generates Launch Manager's child credential and transition ranges from the managed entries in `identities.json`. DataRouter's credentials come from the same table and are applied by the optional platform startup. The held Lifecycle spawn and the immutable-policy activation path are preserved.
+For each compiled policy, Bazel invokes the pinned `secpolcompile` with [types.txt](../deploy/qnx/security/types.txt), early-platform and shared LoLa rules, and the process-specific fragments under [processes/](../deploy/qnx/security/processes/). The manually maintained `types.txt` files declare types and attribute memberships. Only the optional SOVD images include [sovd/types.txt](../deploy/qnx/security/sovd/types.txt). Bazel generates Launch Manager's child credential and transition ranges from the managed entries in `identities.json`. DataRouter's credentials come from the same table and are applied by the optional platform startup. The held Lifecycle spawn and the immutable-policy activation path are preserved.
 
 Lifecycle Alive indications use a per-component POSIX shared-memory ring owned by Launch Manager. The manager creates a mode-0600 object, adds read/write access for the role's effective UID, and passes its `/lifecycle_health_<component-hash>` name in the child environment. On QNX the objects live under `/dev/shmem` and are served by `procnto`. The client opens and maps the object after its credential and type transition. Both sides close the file descriptor after mapping. This IPC path uses the existing kernel shared-memory interface and Unix access controls. It adds no application channel type, inherited handle, resource-manager registration or channel-connect grant. [Pinned Alive IPC server](https://github.com/eclipse-score/lifecycle/blob/v0.11.0/score/launch_manager/src/daemon/src/alive_monitor/details/ipc/IpcServer.hpp) · [QNX shared-memory API](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/s/shm_open.html)
 

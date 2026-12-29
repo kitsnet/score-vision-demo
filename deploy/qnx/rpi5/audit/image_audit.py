@@ -80,6 +80,25 @@ def check_authorization_probe(image, required):
         raise ValueError(f"Unexpected authorization probe configuration: {sorted(probes)}")
 
 
+def check_sovd(image, required):
+    """Keep local diagnostics and its test client confined to the opt-in IFS."""
+    root = "/opt/score-vision/lifecycle"
+    roles = ("vision_diagnostics", "sovd_gateway")
+    binaries = {f"{root}/bin/{role}" for role in roles} | {"/proc/boot/curl"}
+    launcher = f"{root}/bin/start-sovd"
+    configs = {f"{root}/etc/{prefix}{role}.json" for role in roles for prefix in ("", "logging/")}
+    paths = binaries | configs | {launcher}
+    if not required:
+        if paths & image.entries:
+            raise ValueError(f"Unexpected SOVD files: {sorted(paths & image.entries)}")
+        return set()
+    for path in sorted(configs):
+        image.file(path)
+    if launcher not in image.scripts & image.executables or not binaries <= image.elf_files & image.executables:
+        raise ValueError("Missing executable SOVD launcher, applications or client")
+    return binaries | {"/proc/boot/libcurl.so.12", "/proc/boot/libcares.so.8", "/proc/boot/libssl.so.3"}
+
+
 def check_policy(image, policy, collection_policy=None, collection_config=None):
     """Check both policy paths, including the baseline passed to secpolgenerate."""
     if (collection_policy is None) != (collection_config is None):
@@ -151,7 +170,7 @@ def check_tflite_exports(readelf, library):
             raise ValueError(f"{library}: expected exported {symbol}")
 
 
-def check_multimedia(image, multimedia, readelf, movenet):
+def check_multimedia(image, multimedia, readelf, movenet, extra_elf):
     errors = []
     report = []
     boot = image.file("/proc/boot/startup-script").read_bytes()
@@ -177,6 +196,9 @@ def check_multimedia(image, multimedia, readelf, movenet):
         "/opt/score-vision/lifecycle/bin/camera_provider": "libcamapi.so.1",
         "/opt/score-vision/lifecycle/bin/pose_viewer": "libscreen.so.1",
     }
+    if not extra_elf <= image.elf_files:
+        raise ValueError(f"Missing ELF files: {sorted(extra_elf - image.elf_files)}")
+    runtime.update(extra_elf)
     runtime.update(managed_libraries)
     tflite = "/usr/lib/libtensorflowlite_c.so"
     model = "/opt/score-vision/lifecycle/etc/movenet-multipose.tflite"

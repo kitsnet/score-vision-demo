@@ -30,7 +30,7 @@ The QNX application and ImageFS toolchains share one pinned QNX SDP 8.0.5 reposi
 
 ## Local vision diagnostics
 
-The optional diagnostics path runs on [Linux](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) and [QNX x86_64](testing.md#sovd-build-verification). All communication between the five applications uses typed `mw::com` events over LoLa.
+The optional diagnostics path runs on [Linux](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket), [QNX x86_64](testing.md#sovd-build-verification) and [QNX AArch64 on Pi 5](quickstart/pi5-lifecycle.md#check-local-opensovd). All communication between the five applications uses typed `mw::com` events over LoLa.
 
 ```mermaid
 flowchart LR
@@ -44,7 +44,7 @@ The [diagnostics publisher](../apps/vision_diagnostics/main.cpp) polls Camera an
 
 The gateway's [only LoLa subscription](../apps/sovd_gateway/subscriber.cpp) is PipelineStatus. Every 20 ms it copies the latest metadata and recalculates both ages from the original capture times, even when no new event arrives. The [OpenSOVD server](../apps/sovd_gateway/main.rs) reads the result through an in-process C ABI and serves `pipeline.status` over a private Unix socket. HTTP clients cannot hold middleware samples or request inference. The gateway embeds the server pinned by S-CORE Diagnostics 0.6.1. The [upstream example gateway](testing.md#sovd-build-verification) remains a separate build.
 
-Both manifest generators accept `--diagnostics` to reserve one extra four-sample subscription on Camera and Pose, plus one four-sample subscription on PipelineStatus. Standalone runs share the invoking UID. The [autonomous SOVD image](deployment.md#local-opensovd-on-qnx-x86_64) builds all eight manifests together and gives the two optional processes [distinct credentials and policy types](security.md#identities-and-service-access). Both run independently of Run Targets, Alive Supervision and the State Manager's recovery budget. The standard images, including the Pi images, omit both processes.
+Both manifest generators accept `--diagnostics` to reserve one extra four-sample subscription on Camera and Pose, plus one four-sample subscription on PipelineStatus. Standalone runs share the invoking UID. The [autonomous SOVD image](deployment.md#local-opensovd-on-qnx-x86_64) builds all eight manifests together and gives the two optional processes [distinct credentials and policy types](security.md#identities-and-service-access). Both run independently of Run Targets, Alive Supervision and the State Manager's recovery budget. The [Pi 5 SOVD image](../deploy/qnx/rpi5/README.md#local-opensovd-image) packages the same diagnostics components alongside the multimedia stack. The workstation starts them over UART after verifying the IMX708 and MoveNet baseline. Standard images omit both processes.
 
 Epochs and sequences are decimal strings to preserve 64-bit values. The pose sequence refers to a source frame in the reported camera epoch and can lag behind video. Both ages measure time from source capture to the last poll. Inference duration measures estimator start to completion. A sample expires at one second. A new camera epoch clears the old pose immediately. An empty scene can still have a fresh pose result. A null value means no qualifying sample was observed and says nothing about whether a process is running.
 

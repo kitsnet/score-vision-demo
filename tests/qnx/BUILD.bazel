@@ -293,7 +293,9 @@ py_test(
         "pi5_authorization.py",
         "pi5_budget.py",
         "pi5_recovery.py",
+        "pi5_sovd.py",
         "pi5_test.py",
+        "sovd_client.py",
     ],
     data = [
         "//deploy/lifecycle:identities.json",
@@ -305,6 +307,7 @@ py_test(
         "//tests:diagnostics",
         "//tests:frames",
         "//tests:lifecycle_scenario",
+        "//tests:sovd_resource",
     ],
 )
 

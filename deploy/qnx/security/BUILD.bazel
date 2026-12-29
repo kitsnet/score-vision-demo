@@ -46,7 +46,9 @@ _RPI5_POLICY_SOURCES = [
     "processes/rpi5_sensor.txt",
 ]
 
-_RPI5_REVIEWED = _POLICY_SOURCES + _RPI5_POLICY_SOURCES + ["processes/rpi5_channels.txt"]
+_RPI5_ENFORCED = _RPI5_POLICY_SOURCES + ["processes/rpi5_channels.txt"]
+
+_RPI5_REVIEWED = _POLICY_SOURCES + _RPI5_ENFORCED
 
 _HAILO_LIVE = _RPI5_REVIEWED + ["processes/rpi5_hailo_live.txt"]
 
@@ -130,16 +132,17 @@ genrule(
     srcs = [
         "types.txt",
         "sovd/types.txt",
-    ] + _COMMON_RULES + ["processes/sovd_gateway.txt"],
+    ] + _COMMON_RULES + ["processes/sovd_gateway.txt"] + select({
+        ":qnx_aarch64": _RPI5_ENFORCED,
+        "//conditions:default": [],
+    }),
     outs = ["secpol-sovd.bin"],
     cmd = _COMPILE_POLICY,
     exec_compatible_with = _POLICY_EXEC_PLATFORM,
     tags = ["manual"],
-    target_compatible_with = [
-        "@platforms//os:qnx",
-        "@platforms//cpu:x86_64",
-    ],
+    target_compatible_with = ["@platforms//os:qnx"],
     tools = _POLICY_COMPILER_TOOLS,
+    visibility = _IMAGE_BUILDERS,
 )
 
 pkg_files(

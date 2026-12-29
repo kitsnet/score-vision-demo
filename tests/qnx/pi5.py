@@ -14,6 +14,7 @@ from tests.qnx.guest_target import check_users
 from tests.qnx.pi5_authorization import PiAuthorization
 from tests.qnx.pi5_budget import verify_budget
 from tests.qnx.pi5_recovery import verify_recovery
+from tests.qnx.pi5_sovd import verify_sovd
 from tests.support.diagnostics import diagnostic
 
 RUNTIME = Path("/var/score-vision")
@@ -48,7 +49,7 @@ class PiTarget:
         check_users(pid, identity, self.console.shell(f"pidin -p {pid} users"))
 
 
-def observe(console, boot, manager, *, fault=None, profile=None, authorization=False):
+def observe(console, boot, manager, *, fault=None, profile=None, authorization=False, sovd=False):
     """Run after the trial has verified the IFS size, FullVision, Alive and data progress."""
     markers = re.findall(
         r"VISION_BOOT (?:immutable security policy active .*|launch_manager pid=\d+|starting serial shell)", boot
@@ -64,6 +65,10 @@ def observe(console, boot, manager, *, fault=None, profile=None, authorization=F
     inspect = partial(verify_deployment, console, manager, policy, identities)
     initial = inspect()
     result = f"Policy {policy}, Launch Manager {manager}, four verified child identities, three LoLa subscriptions"
+    if sovd:
+        if authorization or profile != "movenet-headless" or fault not in (None, (ESTIMATOR, "SIGKILL")):
+            raise ValueError("invalid SOVD trial")
+        return result + "\n" + verify_sovd(console, manager, initial, inspect, fault)
     if authorization:
         if profile != "synthetic" or fault not in (None, (ESTIMATOR, "SIGKILL")):
             raise ValueError("invalid authorization trial")
@@ -167,6 +172,8 @@ def verify_deployment(console, manager, policy, identities, *, previous=None, re
         children = [(child, parent, kind) for child, parent, kind, name in rows if name == role]
         expected = [(str(pids[role]), str(manager), identities[role]["security_type"])] if role in pids else []
         assert children == expected, (role, output)
+    if previous is None:
+        assert not any(name in ("vision_diagnostics", "sovd_gateway") for _, _, _, name in rows), output
     return scenario
 
 
@@ -180,6 +187,11 @@ def main():
         "--authorization",
         action="store_true",
         help="run test-only authorization probes on synthetic QNX, optionally around --kill-estimator",
+    )
+    parser.add_argument(
+        "--sovd",
+        action="store_true",
+        help="start local diagnostics after the headless MoveNet baseline, optionally around --kill-estimator",
     )
     faults = parser.add_mutually_exclusive_group()
     faults.add_argument(
@@ -247,7 +259,16 @@ def main():
     )
     args = parser.parse_args()
     observer = observe
-    if args.authorization:
+    if args.sovd:
+        if (
+            args.check
+            or args.authorization
+            or args.profile != "movenet-headless"
+            or args.fault not in (None, (ESTIMATOR, "SIGKILL"))
+        ):
+            parser.error("--sovd requires a movenet-headless trial and allows only --kill-estimator")
+        observer = partial(observe, fault=args.fault, profile=args.profile, sovd=True)
+    elif args.authorization:
         if args.check or args.profile != "synthetic" or args.fault not in (None, (ESTIMATOR, "SIGKILL")):
             parser.error("--authorization requires a synthetic trial without --check and allows only --kill-estimator")
         observer = partial(observe, fault=args.fault, profile=args.profile, authorization=True)

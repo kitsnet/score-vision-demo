@@ -12,9 +12,9 @@ bazel build --lockfile_mode=error --config=qnx-aarch64 //deploy/qnx/security:pol
 
 A focused check of the public S-CORE integration and pinned modules found no reusable policy fragment composer. The x86_64 and AArch64 configurations resolve the same multiarch SDK archive. The Linux-host tool produces a binary policy for the selected SDP format without taking a guest CPU option. Both autonomous IFS deployments include this policy. [QNX secpolcompile](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/secpolcompile.html) · [SDK and licensing](../../../docs/testing.md#qnx-8-with-lola-in-qemu)
 
-## Optional QNX x86_64 diagnostics
+## Optional QNX diagnostics
 
-Only `//deploy/qnx:sovd_image` uses `:sovd_policy`. It extends the reviewed x86_64 sources with the [diagnostics and gateway types](sovd/types.txt) and [gateway io-sock permissions](processes/sovd_gateway.txt). Declare both LoLa participants before `lola.txt`. With the opposite order, the policy compiled but the observer could not start its LoLa endpoint. The policy stays immutable. Launch Manager receives no additional transition or credential grants. The [managed diagnostics scenario](../../../docs/testing.md#sovd-build-verification) checks credentials, authorization and recovery in a fresh KVM guest.
+The QEMU `//deploy/qnx:sovd_image` and Pi 5 `//deploy/qnx/rpi5:multimedia_sovd_image` targets use `:sovd_policy`. It retains the reviewed platform rules, including the Pi multimedia channels on AArch64, and extends them with the [diagnostics and gateway types](sovd/types.txt) and [gateway io-sock permissions](processes/sovd_gateway.txt). Declare both LoLa participants before `lola.txt`. With the opposite order, the policy compiled but the observer could not start its LoLa endpoint. The policy stays immutable. Launch Manager receives no additional transition or credential grants. The [managed diagnostics scenario](../../../docs/testing.md#sovd-build-verification) checks credentials, authorization and recovery in a fresh KVM guest.
 
 ## Pi 5 policy composition
 

@@ -14,6 +14,7 @@ from deploy.qnx.rpi5.tryboot import console
 from tests.qnx.authorization import CANNOT_OPEN_SHM, ETC, PROBE_DIR
 from tests.qnx.pi5_authorization import PiAuthorization, PROBE, ProbeTarget
 from tests.qnx.pi5 import BIN, main, observe
+from tests.qnx import pi5_sovd
 
 FAULTS = {
     "--kill-estimator": ("pose_estimator", "SIGKILL"),
@@ -139,6 +140,97 @@ class ObserverTest(unittest.TestCase):
         self.log = original + original.splitlines(keepends=True)[0]
         with self.assertRaises(AssertionError):
             observe(self.uart, BOOT, 702)
+
+    @patch("tests.qnx.pi5.run.cli")
+    def test_sovd_requires_explicit_headless_profile_and_fault(self, cli):
+        base = ["pi5", "--card", "aabbccdd", "--port", "COM5", "--sovd"]
+        profile = ["--profile", "movenet-headless"]
+        for options in ([], ["--kill-estimator"]):
+            with patch("sys.argv", base + profile + options):
+                main()
+            self.assertTrue(cli.call_args.kwargs["args"].sovd)
+            self.assertEqual(
+                cli.call_args.kwargs["observer"].keywords["fault"], FAULTS[options[0]] if options else None
+            )
+        cli.reset_mock()
+        for options in (
+            [],
+            ["--profile", "movenet"],
+            profile + ["--check"],
+            profile + ["--authorization"],
+            profile + ["--kill-camera"],
+        ):
+            with patch("sys.argv", base + options), patch("sys.stderr"), self.assertRaises(SystemExit):
+                main()
+        cli.assert_not_called()
+
+    def test_sovd_requires_both_publisher_records(self):
+        scenario = Mock(log="/var/score-vision/lifecycle.log")
+        scenario.identities = json.loads(Path("deploy/lifecycle/identities.json").read_text())
+        response = {
+            "id": "pipeline.status",
+            "data": {
+                "camera": {"epoch": "10", "sequence": "120", "age_ms": 8},
+                "pose": {"estimator_epoch": "20", "sequence": "117", "age_ms": 105, "inference_us": 71234},
+            },
+        }
+        body = "# tty echo\nSOVD_BEGIN\n" + json.dumps(response) + "\n200\nTRIAL_DONE_0\n"
+        pose = "40:POSE DIAG log debug verbose 4 POSE 10 117 20\n"
+        frame = "41:CAM DIAG log debug verbose 4 FRAME 10 120 0\n"
+        self.uart.shell.side_effect = [body, pose + frame]
+        self.assertEqual(pi5_sovd.reading(self.uart, scenario), (10, 120, 20, 117))
+        request = self.uart.shell.call_args_list[0].args[0]
+        self.assertIn("--unix-socket " + str(pi5_sovd.SOCKET), request)
+        self.assertIn("on -T sovd_gateway_t -u 21008:21008", request)
+        for records in (frame, pose, pose + frame + frame, pose.replace("117", "116") + frame):
+            self.uart.shell.side_effect = [body, records]
+            with self.assertRaises(AssertionError):
+                pi5_sovd.reading(self.uart, scenario)
+
+    @patch("tests.qnx.pi5_sovd.verify_recovery")
+    @patch("tests.qnx.pi5_sovd.reading", side_effect=AssertionError("missing publisher record"))
+    def test_failed_sovd_read_stops_both_roles_without_injection(self, read, recover):
+        identities = json.loads(Path("deploy/lifecycle/identities.json").read_text())
+        initial = Mock(identities=identities)
+        self.uart.shell.side_effect = [
+            "40:POSE DIAG log debug verbose 4 POSE 10 117 20\n",
+            "",
+            "",
+            "",
+            f"  805 vision_diagnostics_t    {BIN}/vision_diagnostics    \n",
+            "805 vision_diagnostics" + " 21007 21007" * 3,
+            " SUBSCRIBED Camera 805\n SUBSCRIBED Pose 805\n",
+            "",
+            "",
+            f"  806 sovd_gateway_t    {BIN}/sovd_gateway    \n",
+            "806 sovd_gateway" + " 21008 21008" * 3,
+            " SUBSCRIBED PipelineStatus 806\n",
+            "",
+            "",
+            "",
+        ]
+        with self.assertRaisesRegex(AssertionError, "missing publisher record"):
+            pi5_sovd.verify_sovd(self.uart, 702, initial, Mock(), FAULTS["--kill-estimator"])
+        recover.assert_not_called()
+        read.assert_called_once()
+        stop_gateway, stop_publisher = self.uart.shell.call_args_list[-2:]
+        self.assertIn("kill -TERM 806", stop_gateway.args[0])
+        self.assertIn("kill -TERM 805", stop_publisher.args[0])
+
+    def test_sovd_process_requires_unique_identity(self):
+        identity = json.loads(Path("deploy/lifecycle/identities.json").read_text())["sovd_gateway"]
+        row = f"  805 sovd_gateway_t    {BIN[1:]}/sovd_gateway    \n"
+        users = "  805 bin/sovd_gateway" + " 21008 21008" * 3 + "\n"
+        self.uart.shell.side_effect = [row, users]
+        self.assertEqual(pi5_sovd.process(self.uart, "sovd_gateway", identity), 805)
+        for table, detail in (
+            (row + row, users),
+            (row.replace("_t ", "_wrong "), users),
+            (row, users.replace("21008", "21007")),
+        ):
+            self.uart.shell.side_effect = [table, detail]
+            with self.assertRaises(AssertionError):
+                pi5_sovd.process(self.uart, "sovd_gateway", identity)
 
     @patch("tests.qnx.pi5.run.cli")
     def test_explicit_fault_options(self, cli):

@@ -83,6 +83,13 @@
       "builtins": ". : [ echo exec exit export set",
       "sources": "/opt/score-vision/lifecycle/etc/identities.sh"
     },
+    "/opt/score-vision/lifecycle/bin/start-sovd": {
+      "sha256": "23d8ff137395ea74b2572d6ff420af7aecaa850190bbe88a2db69e0b7a981654",
+      "optional": true,
+      "commands": "on mkdir chown /opt/score-vision/lifecycle/bin/vision_diagnostics /opt/score-vision/lifecycle/bin/sovd_gateway",
+      "builtins": ". [ cd exec exit export set test umask",
+      "sources": "/opt/score-vision/lifecycle/etc/identities.sh"
+    },
     "/opt/score-vision/lifecycle/bin/vision-control": {
       "sha256": "00afba4df629eb51b69957b94673094b821205b03f88c2ec9680edb6cfb3bd61",
       "commands": "on /opt/score-vision/lifecycle/bin/vision_state_manager",

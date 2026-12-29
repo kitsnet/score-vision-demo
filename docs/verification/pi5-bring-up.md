@@ -354,6 +354,23 @@ At 22:46:44 UTC a second trial restored the [ordinary synthetic image](#physical
 
 The authorization result covers the synthetic test image. QNX SSH, multimedia-specific permissions, successful operator-initiated transitions and remote diagnostics remain outside the measured scope.
 
+### Local OpenSOVD with live MoveNet
+
+On 29 December 2026 at 14:55:24 UTC the physical Pi 5 ran the [attended trial](../quickstart/pi5-lifecycle.md#check-local-opensovd) with `--profile movenet-headless --sovd --kill-estimator`. The tested source is recorded in `cb622e1`. The firmware image used QNX SDP 8.0.5, BSP 0.3.0 at `573dda1`, local diagnostic logging and immutable policy `3632558180`. The installer verified SHA-256 `70f6f4b229458c9672d494d16eb806577efb5fc34a36966b5f106af3de84af9e` on partition 3 and firmware loaded 95,405,280 bytes. Both the standard MoveNet and SOVD images passed the packed-image audit. Only the SOVD image booted in this trial.
+
+Before the observer started either diagnostics process, all four managed roles reached Alive OK in FullVision. The IMX708 opened at 1536 × 864 and 30 frames/s. MoveNet used one thread and a 192-pixel long edge. Camera sequences advanced from 126 to 581, pose source sequences from 122 to 578 and Screen posts from 126 to 583. Both samples had zero people. This headless check did not verify visible tracking or HDMI output.
+
+The workstation started the publisher and gateway over UART. Curl ran locally under the gateway identity. Each HTTP 200 response matched the corresponding Camera and Pose records from the LoLa publishers. The camera epoch stayed at `1823680329480930071`.
+
+| Local read | Camera sequence | Pose source sequence | Estimator epoch | Inference time |
+| --- | ---: | ---: | --- | ---: |
+| Before SIGKILL | 754 | 751 | `2766181647473479945` | 65,160 µs |
+| After recovery | 1076 | 1072 | `16524143424806960757` | 66,467 µs |
+
+After estimator PID 319507 exited, the viewer reported raw frames 805 and 806 in fallback. The State Manager requested FullVision and replacement PID 1380371 published fresh poses. Diagnostics PID 1003541 retained one Camera and one Pose subscription. Gateway PID 1081366 retained one PipelineStatus subscription. The [credential checks](../security.md#tested-access-under-immutable-qnx-policy) passed before and after the crash.
+
+The gateway and publisher exited cleanly on SIGTERM and the private socket directory disappeared. Pose sequences advanced from 1125 to 1170 after both exited. Launch Manager exited with status zero. Sensor, I²C4, I²C6, Screen and DRM stopped in order. The board returned to a fresh Pi OS boot on partition 1 with `tryboot=0`, unchanged selector and a clean COM5 close.
+
 ### DRM watchdog isolation experiment
 
 On the same board, a separate diagnostic policy omitted only the `rpi5_drm_init_t` mapping of `0x107d200000–0x107d200fff`. On two boots, a read-only 10 ms sampler saw no reload above the BSP's 167,500 ticks over 20 seconds each. DRM reported a failed physical mapping, registered `card0` with both HDMI connectors and never created `card1`. The second boot continued the normal startup sequence past the missing device check. The Screen allocator tried to open `/dev/dri/card1` and aborted with status 134. Both tests stopped the remaining DRM initialization process after a zero manager exit and returned to Pi OS. The reviewed policy retains the mapping. This experiment rules out simply removing that permission with the pinned graphics stack.

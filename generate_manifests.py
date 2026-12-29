@@ -118,7 +118,7 @@ def role_manifests(template, uid, *, service_ids=None, diagnostics=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="new directory for the role manifests")
-    parser.add_argument("--diagnostics", action="store_true", help="include the optional Linux SOVD observer")
+    parser.add_argument("--diagnostics", action="store_true", help="include the optional standalone SOVD observer")
     args = parser.parse_args()
     if args.directory.exists():
         parser.error(f"{args.directory} already exists. Use a new directory, or reuse its existing manifests.")

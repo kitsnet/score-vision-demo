@@ -1,4 +1,8 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-exports_files(["core_libraries.patch"])
+exports_files([
+    "core_libraries.patch",
+    "core_mio.patch",
+    "mio_unix_accept.patch",
+])

@@ -1,0 +1,5 @@
+# The test client runs inside the guest, using the observer's Unix socket.
+curl
+libcurl.so.12
+libcares.so.8
+libz.so.2

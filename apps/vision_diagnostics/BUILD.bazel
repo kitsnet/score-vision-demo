@@ -33,9 +33,15 @@ rust_binary(
     tags = ["manual"],
     target_compatible_with = [
         "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
+    ] + select({
+        "@platforms//os:linux": [],
+        "@platforms//os:qnx": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    visibility = [
+        "//tests:__pkg__",
+        "//tests/qnx:__pkg__",
     ],
-    visibility = ["//tests:__pkg__"],
     deps = [
         ":observer",
         "@score_diagnostics//score/opensovd-core",

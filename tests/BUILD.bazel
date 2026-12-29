@@ -92,6 +92,21 @@ py_test(
     ],
 )
 
+py_library(
+    name = "sovd_scenario",
+    testonly = True,
+    srcs = ["sovd.py"],
+    data = [
+        "//apps/vision_diagnostics:logging.json",
+        "//deploy/lifecycle:standalone_logging_config",
+    ],
+    visibility = ["//tests/qnx:__pkg__"],
+    deps = [
+        ":restart_scenario",
+        "//:manifests",
+    ],
+)
+
 py_test(
     name = "sovd_test",
     size = "medium",
@@ -101,8 +116,6 @@ py_test(
         "//apps/pose_estimator",
         "//apps/pose_viewer",
         "//apps/vision_diagnostics",
-        "//apps/vision_diagnostics:logging.json",
-        "//deploy/lifecycle:standalone_logging_config",
     ],
     tags = [
         "integration-test",
@@ -115,7 +128,7 @@ py_test(
     ],
     deps = [
         ":local_target",
-        ":restart_scenario",
+        ":sovd_scenario",
         "//:manifests",
     ],
 )

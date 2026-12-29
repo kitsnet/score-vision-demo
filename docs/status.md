@@ -8,6 +8,7 @@ The demo runs on Linux x86_64, QNX 8 x86_64 under KVM and a physical Raspberry P
 
 | Configuration | Verified behavior | Evidence |
 | --- | --- | --- |
+| Vision diagnostics, standalone QNX x86_64 | On 29 December 2026 the OpenSOVD test passed in three consecutive fresh KVM guests over a private Unix socket. Camera and Pose IDs matched genuine LoLa records across separate provider restarts. The observer kept one subscription per service and the viewer continued after observer shutdown. | [KVM scenario and Mio fix](testing.md#sovd-build-verification) · [Test credentials](security.md#identities-and-service-access) |
 | Vision diagnostics, standalone Linux x86_64 | On 28 December 2026 the read-only OpenSOVD app returned live Camera and Pose metadata over a private Unix socket. The unprivileged test matched IDs to publisher records and retained both LoLa subscriptions through estimator and camera SIGKILL and relaunch. | [Run the observer](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) · [Integration test](testing.md#sovd-build-verification) |
 | Upstream SOVD examples, Linux x86_64 | On 28 December 2026 the optional build produced the S-CORE gateway and example client. All 40 upstream cases passed across the client, authentication, application registration and C++ data bridge tests. The tests used upstream example data. | [Build and test commands](testing.md#sovd-build-verification) |
 | Portable Linux tests | Verified frame ownership, overlay selection, error handling, recovery policy and manifest generation. The 28 December suite passed 23 checks including diagnostics snapshots, packed-image audit fixtures and formatting. | [Portable results](verification/linux.md#portable-regression-checks) · [Application errors](verification/linux.md#explicit-application-errors) · [Audit results](verification/pi5.md#image-variants-and-policy-comparison) |
@@ -60,7 +61,7 @@ The Pi firmware device tree identified a Hailo-8L HAT. HailoRT 4.14.0 reported H
 
 ## Open work
 
-- Decide how to authorize and isolate diagnostic access before any network deployment. The standalone observer has no managed Lifecycle data. QNX SOVD builds and runtime behavior remain unverified.
+- Decide how to authorize and isolate diagnostic access before any network deployment. The standalone observer has no managed Lifecycle data. Managed QNX integration still needs a dedicated identity, LoLa authorization and reviewed policy. AArch64 SOVD and Pi runtime checks remain open. On the first SOVD-enabled Pi image, check the vision baseline with diagnostics off before testing local reads and recovery with diagnostics on.
 - Track [COM5 stalls](verification/pi5-bring-up.md#closing-com5-during-uart-traffic) after the change to drain boot output. We still need to identify the blocked Windows or probe operation. A connection already in this state can require USB reconnection.
 - Investigate why Launch Manager [restarted the camera and State Manager](verification/qnx-x86_64.md#staged-initialization-failure-on-kvm) during one staged estimator initialization failure on KVM. The isolated retry and the full remote logging run passed.
 - Complete the [synthetic board checklist](../deploy/qnx/rpi5/README.md#initial-physical-board-verification) for the release image, including SSH, crash recovery, Alive Supervision and shutdown.

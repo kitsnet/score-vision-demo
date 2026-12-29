@@ -28,6 +28,8 @@ in notices/eclipse-score.txt and notices/eclipse-score-baselibs.txt.
   exposes the upstream module’s test dependencies to Bazel consumers.
   third_party/diagnostics/core_libraries.patch adds Bazel aliases for
   the OpenSOVD libraries and crates pinned by Diagnostics v0.6.1.
+  third_party/diagnostics/core_mio.patch adds the local Mio patch to
+  the Core crate lockfile supplied by Diagnostics.
   https://github.com/eclipse-score/diagnostics/tree/v0.6.1/patches/rules_rust
 - Lifecycle v0.11.0 supplies the context for alive_connection_errors.patch,
   cxx17_console_log.patch, recovery_activation_source.patch and
@@ -41,6 +43,14 @@ in notices/eclipse-score.txt and notices/eclipse-score-baselibs.txt.
   tests/qnx/itf_qemu_acceleration.patch. The patch selects the accelerator
   explicitly for the test guest.
   https://github.com/eclipse-score/itf/tree/v0.7.0
+
+## Mio
+
+Copyright (c) 2014 Carl Lerche and other MIO contributors. Mio 1.2.0
+supplies the context in third_party/diagnostics/mio_unix_accept.patch.
+The patch restores Unix listener readiness after accept returns WouldBlock
+on poll-based platforms such as QNX. Its MIT terms are in notices/mio.txt.
+https://github.com/tokio-rs/mio/tree/v1.2.0
 
 ## QNX BCM2712 BSP and Custom Target Image (CTI)
 

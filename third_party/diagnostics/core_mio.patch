@@ -1,0 +1,15 @@
+Diagnostics ships a pre-resolved crate universe. Apply the root project's
+listener fix to the pinned Core crate without changing the source digest.
+
+diff --git a/bazel/crates/core.lock.json b/bazel/crates/core.lock.json
+--- a/bazel/crates/core.lock.json
++++ b/bazel/crates/core.lock.json
+@@ -9445,5 +9445,7 @@
+         "Http": {
+           "url": "https://static.crates.io/crates/mio/1.2.0/download",
+-          "sha256": "50b7e5b27aa02a74bac8c3f23f448f8d87ff11f92d3aac1a6ed369ee08cc56c1"
++          "sha256": "50b7e5b27aa02a74bac8c3f23f448f8d87ff11f92d3aac1a6ed369ee08cc56c1",
++          "patch_args": ["-p1"],
++          "patches": ["@@//third_party/diagnostics:mio_unix_accept.patch"]
+         }
+       },

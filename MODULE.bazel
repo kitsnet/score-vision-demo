@@ -127,6 +127,7 @@ single_version_override(
     patches = [
         "//tests/diagnostics:test_dependencies.patch",
         "//third_party/diagnostics:core_libraries.patch",
+        "//third_party/diagnostics:core_mio.patch",
     ],
 )
 

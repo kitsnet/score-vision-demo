@@ -64,6 +64,12 @@ qnx_ifs(
     target_compatible_with = _QNX_X86_64,
 )
 
+_QNX_TEST_TAGS = [
+    "block-network",
+    "integration-test",
+    "manual",
+]
+
 py_itf_test(
     name = "restart",
     size = "enormous",
@@ -80,15 +86,59 @@ py_itf_test(
         _ENVIRONMENT + ":qemu_config",
     ],
     plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
-    tags = [
-        "block-network",
-        "integration-test",
-        "manual",
-    ],
+    tags = _QNX_TEST_TAGS,
     target_compatible_with = _QNX_X86_64,
     deps = [
         ":qnx_test_support",
         "//tests:restart_scenario",
+    ],
+)
+
+pkg_files(
+    name = "sovd_observer",
+    srcs = ["//apps/vision_diagnostics"],
+    attributes = pkg_attributes(mode = "0755"),
+    prefix = "/opt/score-vision/bin",
+    strip_prefix = strip_prefix.files_only(),
+    tags = ["manual"],
+    target_compatible_with = _QNX_X86_64,
+)
+
+qnx_ifs(
+    name = "sovd_image",
+    srcs = [
+        ":applications",
+        ":sovd_observer",
+        _ENVIRONMENT + ":qnx_config",
+    ],
+    out = "vision_sovd_qnx.ifs",
+    build_file = _ENVIRONMENT + ":init_build",
+    extra_build_files = ["sovd.build"],
+    tags = ["manual"],
+    target_compatible_with = _QNX_X86_64,
+)
+
+py_itf_test(
+    name = "sovd",
+    size = "enormous",
+    timeout = "long",
+    srcs = ["test_sovd.py"],
+    args = [
+        "-s",
+        "--qemu-config=$(location " + _ENVIRONMENT + ":qemu_config)",
+        "--qemu-kernel=$(location :sovd_image)",
+    ],
+    data = [
+        ":sovd_image",
+        _ENVIRONMENT + ":qemu_config",
+    ],
+    plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
+    tags = _QNX_TEST_TAGS,
+    target_compatible_with = _QNX_X86_64,
+    deps = [
+        ":qnx_test_support",
+        "//:manifests",
+        "//tests:sovd_scenario",
     ],
 )
 
@@ -124,12 +174,6 @@ _LIFECYCLE_DATA = [
 _LIFECYCLE_DEPS = [
     ":qnx_test_support",
     "//tests:lifecycle_scenario",
-]
-
-_QNX_TEST_TAGS = [
-    "block-network",
-    "integration-test",
-    "manual",
 ]
 
 py_itf_test(

@@ -1,0 +1,15 @@
+Mio 1.2.0's poll selector clears readable interest after delivery. Use
+IoSource::do_io like TcpListener so WouldBlock rearms the Unix listener.
+Without this, only the first client is served on QNX. Remove when the
+pinned Mio UnixListener handles re-registration itself.
+
+diff --git a/src/net/uds/listener.rs b/src/net/uds/listener.rs
+--- a/src/net/uds/listener.rs
++++ b/src/net/uds/listener.rs
+@@ -41,5 +41,5 @@
+     /// The call is responsible for ensuring that the listening socket is in
+     /// non-blocking mode.
+     pub fn accept(&self) -> io::Result<(UnixStream, SocketAddr)> {
+-        sys::uds::listener::accept(&self.inner)
++        self.inner.do_io(sys::uds::listener::accept)
+     }

@@ -30,7 +30,7 @@ The QNX application and ImageFS toolchains share one pinned QNX SDP 8.0.5 reposi
 
 ## Local vision diagnostics
 
-The optional [Linux observer](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) runs independently of the three vision processes. With `--diagnostics`, the standalone generator reserves one extra four-sample subscription on Camera and Pose and assigns the observer application ID 11007. Managed deployments and QNX images omit it.
+The optional observer runs independently of the three vision processes on [Linux](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) and in a [standalone QNX x86_64 test guest](testing.md#sovd-build-verification). With `--diagnostics`, the standalone generator reserves one extra four-sample subscription on Camera and Pose and assigns the observer application ID 11007. The QNX test stages those manifests in a fresh guest. Managed deployments and Pi images omit the observer.
 
 The [C++ observer](../apps/vision_diagnostics/observer.cpp) polls typed LoLa proxies every 20 ms and retains only identifiers and timestamps. The [OpenSOVD app](../apps/vision_diagnostics/main.rs) reads one snapshot after both polls have released their samples. A single read of `pipeline.status` returns the latest camera and pose metadata together. HTTP clients cannot hold middleware samples or request inference. The app embeds the OpenSOVD server pinned by S-CORE Diagnostics 0.6.1. The [upstream example gateway](testing.md#sovd-build-verification) remains a separate build.
 

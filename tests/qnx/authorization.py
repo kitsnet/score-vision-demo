@@ -113,6 +113,8 @@ class Authorization:
         self.run(viewer, "create", scenario.output.with_name("probe.tmp"), evidence=("UNIX_ALLOWED create",))
         self.run(viewer, "signal", scenario.latest_pids()[viewer], evidence=("UNIX_ALLOWED signal",))
         for role in self.identities:
+            if role == "vision_diagnostics":
+                continue  # Only present in the separate SOVD image.
             for path in (
                 ETC / "launch_manager_config.bin",
                 ETC / "logging" / f"{role}.json",

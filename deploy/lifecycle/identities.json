@@ -4,5 +4,6 @@
   "pose_viewer": {"log_app_id": "VIEW", "uid": 21003, "gid": 21003, "security_type": "vision_viewer_t", "managed": true},
   "vision_state_manager": {"log_app_id": "VSM", "uid": 21004, "gid": 21004, "security_type": "vision_state_manager_t", "managed": true},
   "vision_control": {"log_app_id": "CTRL", "uid": 21005, "gid": 21005, "security_type": "vision_control_t", "managed": false},
-  "datarouter": {"log_app_id": "DR", "uid": 21006, "gid": 21006, "security_type": "vision_datarouter_t", "managed": false}
+  "datarouter": {"log_app_id": "DR", "uid": 21006, "gid": 21006, "security_type": "vision_datarouter_t", "managed": false},
+  "vision_diagnostics": {"log_app_id": "SOVD", "uid": 21007, "gid": 21007, "security_type": "vision_diagnostics_t", "managed": false}
 }

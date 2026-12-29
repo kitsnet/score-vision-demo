@@ -93,16 +93,23 @@ py_test(
 )
 
 py_library(
+    name = "sovd_resource",
+    testonly = True,
+    srcs = ["support/sovd.py"],
+    visibility = ["//tests/qnx:__pkg__"],
+)
+
+py_library(
     name = "sovd_scenario",
     testonly = True,
     srcs = ["sovd.py"],
     data = [
-        "//apps/vision_diagnostics:logging.json",
         "//deploy/lifecycle:standalone_logging_config",
     ],
     visibility = ["//tests/qnx:__pkg__"],
     deps = [
         ":restart_scenario",
+        ":sovd_resource",
         "//:manifests",
     ],
 )

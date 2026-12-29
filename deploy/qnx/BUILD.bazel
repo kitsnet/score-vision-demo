@@ -15,6 +15,11 @@ exports_files(
     visibility = ["//deploy/qnx/rpi5:__pkg__"],
 )
 
+exports_files(
+    ["x86_64/sovd.build"],
+    visibility = ["//tests/qnx:__pkg__"],
+)
+
 _COMMUNICATION_QEMU = "@score_communication//quality/integration_testing/environments/qnx8_qemu"
 
 _QNX_X86_64 = [
@@ -22,13 +27,19 @@ _QNX_X86_64 = [
     "@platforms//os:qnx",
 ]
 
-genrule(
-    name = "platform_init",
-    srcs = [_COMMUNICATION_QEMU + ":init_build"],
-    outs = ["init.build"],
-    cmd = "$(execpath :adapt_init) $(location " + _COMMUNICATION_QEMU + ":init_build) $@",
-    tools = [":adapt_init"],
-)
+[
+    genrule(
+        name = prefix + "platform_init",
+        srcs = [_COMMUNICATION_QEMU + ":init_build"],
+        outs = [prefix + "init.build"],
+        cmd = "$(execpath :adapt_init) $< $@" + (" --diagnostics" if prefix else ""),
+        tools = [":adapt_init"],
+    )
+    for prefix in [
+        "",
+        "sovd_",
+    ]
+]
 
 py_binary(
     name = "adapt_init",
@@ -131,14 +142,55 @@ qnx_ifs(
     visibility = ["//tests/qnx:__pkg__"],
 )
 
+pkg_files(
+    name = "sovd_binaries",
+    srcs = [
+        "x86_64/start-sovd",
+        "//apps/vision_diagnostics",
+    ],
+    attributes = pkg_attributes(mode = "0555"),
+    prefix = "/opt/score-vision/lifecycle/bin",
+    strip_prefix = strip_prefix.files_only(),
+    tags = ["manual"],
+    target_compatible_with = _QNX_X86_64,
+)
+
+_SHARED_RUNTIME = [
+    ":runtime_identities",
+    ":startup",
+    "//deploy/lifecycle:qnx_logging_config",
+]
+
+_SYNTHETIC_LIFECYCLE = [
+    "//deploy/lifecycle:qnx_autonomous_config",
+    "//deploy/lifecycle:qnx_binaries",
+    "//deploy/qnx/security:enforced_startup",
+]
+
+qnx_ifs(
+    name = "sovd_image",
+    srcs = _SHARED_RUNTIME + _SYNTHETIC_LIFECYCLE + [
+        ":runtime_config",
+        ":sovd_binaries",
+        "//deploy/lifecycle:qnx_sovd_logging",
+        "//deploy/lifecycle:qnx_sovd_manifests",
+        "//deploy/qnx/security:sovd_image_policy",
+        _COMMUNICATION_QEMU + ":qnx_config",
+    ],
+    out = "vision_sovd_deployment_x86_64.ifs",
+    build_file = ":sovd_platform_init",
+    extra_build_files = [
+        "x86_64/deployment.build",
+        "x86_64/sovd.build",
+    ],
+    tags = ["manual"],
+    target_compatible_with = _QNX_X86_64,
+    visibility = ["//tests/qnx:__pkg__"],
+)
+
 pkg_filegroup(
     name = "common_runtime",
-    srcs = [
-        ":runtime_identities",
-        ":startup",
-        "//deploy/lifecycle:qnx_logging_config",
-        "//deploy/lifecycle:qnx_manifests",
-    ],
+    srcs = _SHARED_RUNTIME + ["//deploy/lifecycle:qnx_manifests"],
 )
 
 pkg_filegroup(
@@ -151,12 +203,7 @@ pkg_filegroup(
 
 pkg_filegroup(
     name = "autonomous_payload",
-    srcs = [
-        ":shared_payload",
-        "//deploy/lifecycle:qnx_autonomous_config",
-        "//deploy/lifecycle:qnx_binaries",
-        "//deploy/qnx/security:enforced_startup",
-    ],
+    srcs = [":shared_payload"] + _SYNTHETIC_LIFECYCLE,
     visibility = ["//deploy/qnx/rpi5:__pkg__"],
 )
 

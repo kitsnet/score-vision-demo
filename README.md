@@ -40,7 +40,7 @@ flowchart LR
 
 **Logging.** Applications use Baselibs `mw::log`. The optional S-CORE DataRouter sends verbose DLTv1 records over UDP multicast. The vision processes start and recover independently of Ethernet. [Logging profiles](docs/deployment.md#logging-profiles-and-datarouter) · [Watch remote diagnostics](docs/quickstart/raspberry-pi-5.md#watch-remote-diagnostics)
 
-**Local diagnostics.** The optional [Linux OpenSOVD observer](docs/quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) reports camera and estimator epochs, frame sequences, sample ages and inference duration over a private Unix socket. A [standalone QNX KVM test](docs/testing.md#sovd-build-verification) exercises the same observer through provider restarts.
+**Local diagnostics.** The optional [Linux OpenSOVD observer](docs/quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) reports camera and estimator epochs, frame sequences, sample ages and inference duration over a private Unix socket. [QNX KVM tests](docs/testing.md#sovd-build-verification) exercise provider restarts both standalone and under Lifecycle with an enforced security policy.
 
 ## What ran on the board
 

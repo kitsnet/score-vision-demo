@@ -16,11 +16,12 @@ def main():
     parser.add_argument("control_template", type=Path)
     parser.add_argument("identities", type=Path)
     parser.add_argument("output_directory", type=Path)
+    parser.add_argument("--diagnostics", action="store_true")
     args = parser.parse_args()
     args.output_directory.mkdir(parents=True, exist_ok=True)
     identities = json.loads(args.identities.read_text())
     for role, content in lifecycle_manifests(
-        args.vision_template, args.control_template, identities, deterministic=True
+        args.vision_template, args.control_template, identities, deterministic=True, diagnostics=args.diagnostics
     ):
         (args.output_directory / f"{role}.json").write_text(content)
 

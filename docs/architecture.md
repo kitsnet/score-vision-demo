@@ -30,7 +30,9 @@ The QNX application and ImageFS toolchains share one pinned QNX SDP 8.0.5 reposi
 
 ## Local vision diagnostics
 
-The optional observer runs independently of the three vision processes on [Linux](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) and in a [standalone QNX x86_64 test guest](testing.md#sovd-build-verification). With `--diagnostics`, the standalone generator reserves one extra four-sample subscription on Camera and Pose and assigns the observer application ID 11007. The QNX test stages those manifests in a fresh guest. Managed deployments and Pi images omit the observer.
+The optional observer runs independently of the three vision processes on [Linux](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) and [QNX x86_64](testing.md#sovd-build-verification). Both manifest generators accept `--diagnostics` to reserve one extra four-sample subscription on Camera and Pose and assign the observer application ID 11007. Standalone runs share the invoking UID.
+
+The separate [autonomous SOVD image](deployment.md#local-opensovd-on-qnx-x86_64) builds all seven manifests together. After Launch Manager starts and QNX provides `/dev/socket`, the guest starts the observer with its [own credentials and policy type](security.md#identities-and-service-access). The observer has no Lifecycle Control or managed Status subscription. Its lifetime is independent of Run Targets, Alive Supervision and the State Manager's recovery budget. The standard images, including the Pi images, omit it.
 
 The [C++ observer](../apps/vision_diagnostics/observer.cpp) polls typed LoLa proxies every 20 ms and retains only identifiers and timestamps. The [OpenSOVD app](../apps/vision_diagnostics/main.rs) reads one snapshot after both polls have released their samples. A single read of `pipeline.status` returns the latest camera and pose metadata together. HTTP clients cannot hold middleware samples or request inference. The app embeds the OpenSOVD server pinned by S-CORE Diagnostics 0.6.1. The [upstream example gateway](testing.md#sovd-build-verification) remains a separate build.
 

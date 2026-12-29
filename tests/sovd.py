@@ -9,8 +9,7 @@ import stat
 
 from generate_manifests import SERVICE_TEMPLATE
 from tests.restart import RestartScenario
-
-RESOURCE = "/sovd/v1/apps/vision/data/pipeline.status"
+from tests.support.sovd import RESOURCE, pipeline_status
 
 
 def verify_diagnostics(target, executables, directory, runfiles, service_ids, request, file_mode):
@@ -26,7 +25,6 @@ def verify_diagnostics(target, executables, directory, runfiles, service_ids, re
     log = directory / "observer.log"
     socket = directory / "private/vision.sock"
     logging = demo.logging_path("vision_diagnostics")
-    target.write(logging, (runfiles / "apps/vision_diagnostics/logging.json").read_text())
     observer = target.start(
         [str(executables["vision_diagnostics"]), str(demo.configs["vision_diagnostics"]), str(socket.parent)],
         log,
@@ -62,23 +60,7 @@ def check_pipeline(demo, request):
         return json.loads(content)
 
     def status():
-        result = get(RESOURCE)
-        assert result["id"] == "pipeline.status"
-        data = result["data"]
-        assert set(data) == {"camera", "pose"}
-        camera, pose = data["camera"], data["pose"]
-        if camera is not None:
-            assert set(camera) == {"epoch", "sequence", "age_ms"}
-            assert isinstance(camera["epoch"], str) and isinstance(camera["sequence"], str)
-            assert 0 <= camera["age_ms"] < 1000
-        if pose is not None:
-            assert camera is not None
-            assert set(pose) == {"estimator_epoch", "sequence", "age_ms", "inference_us"}
-            assert isinstance(pose["estimator_epoch"], str) and isinstance(pose["sequence"], str)
-            assert int(pose["sequence"]) <= int(camera["sequence"])
-            assert 0 <= pose["age_ms"] < 1000
-            assert pose["inference_us"] > 0
-        return camera, pose
+        return pipeline_status(get(RESOURCE))
 
     # Separate connections also check that the listener rearms after the first accept.
     assert [app["id"] for app in get("/sovd/v1/apps")["items"]] == ["vision"]

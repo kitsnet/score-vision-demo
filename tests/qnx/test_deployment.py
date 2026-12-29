@@ -9,7 +9,9 @@ import logging
 import os
 from pathlib import Path
 import re
+import shlex
 import signal
+import stat
 import threading
 import time
 
@@ -17,7 +19,7 @@ import pytest
 from score.itf.plugins.qemu.qemu_target import qemu_target
 
 from tests.dlt import diagnostic_records
-from tests.qnx.authorization import Authorization
+from tests.qnx.authorization import Authorization, CANNOT_OPEN_SHM, ETC
 from tests.lifecycle import (
     CAMERA,
     ESTIMATOR,
@@ -27,6 +29,8 @@ from tests.lifecycle import (
     observed_lifecycle,
     verify_recovery,
 )
+from tests.support.sovd import RESOURCE, pipeline_status
+from tests.qnx.sovd_client import curl_command, request
 from tests.qnx.guest_target import BootProcess, GuestTarget
 from tests.qnx.qemu_diagnostics import require_qemu_acceleration as require_qemu_acceleration
 
@@ -226,3 +230,107 @@ def test_autonomous_supervision(autonomous_scenario):
         scenario.fault_and_recover(STATE_MANAGER, overlay, "SIGSTOP")
         scenario.update()
         assert sum("switched to EXPIRED" in line for line in scenario.lines) == 5, "unexpected supervision expiry"
+
+
+def check_sovd_snapshot(scenario, socket, identity, expected):
+    def snapshot():
+        code, body = request(scenario.target, socket, RESOURCE, "GET", identity=identity)
+        assert code == 200, (code, body)
+        camera, pose = pipeline_status(json.loads(body))
+        if not pose:
+            return None
+        epoch = int(camera["epoch"])
+        estimator = int(pose["estimator_epoch"])
+        if (epoch, estimator) == (expected.camera_epoch, expected.estimator_epoch):
+            return (epoch, int(camera["sequence"]), 0), (epoch, int(pose["sequence"]), estimator)
+
+    frame, result = scenario.wait(snapshot, "SOVD reports the active FullVision epochs", timeout=10)
+    scenario.wait(
+        lambda: (
+            any(record == frame for _, record in scenario.frames["FRAME"])
+            and any(record == result for _, record in scenario.frames["POSE"])
+        ),
+        "SOVD frame and pose match the managed LoLa publishers",
+        timeout=5,
+    )
+
+
+def test_autonomous_managed_sovd(autonomous_scenario, boot_console):
+    scenario, guest, identities, pid, boot_started = autonomous_scenario
+    role = "vision_diagnostics"
+    identity = identities[role]
+    socket = RUNTIME / "diagnostics/private/vision.sock"
+    with observed_lifecycle(scenario):
+        overlay = observe_full_vision(scenario, guest, pid, boot_started)
+        processes = guest.command("pidin -F '%a %e %n'")
+        observers = [
+            (int(child), int(parent)) for child, parent, exe in PROCESS.findall(processes) if Path(exe).name == role
+        ]
+        assert len(observers) == 1, (processes, boot_console[0][-40:])
+        observer, parent = observers[0]
+        assert parent != pid
+        guest.verify_credentials(observer, identity)
+        for directory in (socket.parent.parent, socket.parent):
+            attrs = guest.sftp.stat(str(directory))
+            assert (attrs.st_uid, attrs.st_gid) == (identity["uid"], identity["gid"])
+            assert stat.S_IMODE(attrs.st_mode) == 0o700
+        assert stat.S_ISSOCK(guest.sftp.stat(str(socket)).st_mode)
+
+        check_sovd_snapshot(scenario, socket, identity, overlay)
+        code, body = request(guest, socket, RESOURCE, "PUT", identity=identity)
+        assert code == 405, (code, body)
+
+        # Keep the same socket permissions in secpol, varying only Unix credentials.
+        other = dict(identities[VIEWER], security_type=identity["security_type"])
+        command = guest.identity_command(curl_command(socket, RESOURCE), other)
+        status, output, errors = guest.command_result(shlex.join(command))
+        assert status == 7 and output.strip() == "000", (status, output, errors)
+        print("PASS: observer rejected PUT and the viewer UID could not connect", flush=True)
+
+        runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
+        probe = Authorization(guest, identities, runfiles / "tests/qnx/authorization_probe")
+        probe.run(
+            role,
+            "receive",
+            ETC / "pose_viewer.json",
+            "Status",
+            status=3,
+            evidence=("DISCOVERED Status", CANNOT_OPEN_SHM, "PROXY_REJECTED Status"),
+        )
+        probe.run(
+            role,
+            "control",
+            ETC / "vision_control.json",
+            "read",
+            status=3,
+            evidence=(CANNOT_OPEN_SHM, "CONTROL_PROXY_REJECTED"),
+        )
+        probe.run(role, "signal", pid, status=3, evidence=("UNIX_ERROR signal",))
+        probe.run(
+            role,
+            "transition",
+            "vision_development_t",
+            status=3,
+            evidence=("SECPOL_RESULT transition vision_development_t Operation not permitted",),
+        )
+        probe.run(VIEWER, "create", socket.parent / "probe.tmp", status=3, evidence=("UNIX_ERROR create",))
+        for provider in (ESTIMATOR, CAMERA):
+            overlay = scenario.fault_and_recover(provider, overlay)
+            check_sovd_snapshot(scenario, socket, identity, overlay)
+            guest.verify_credentials(observer, identity)
+
+        pids = scenario.latest_pids()
+        guest.send_signal(observer, signal.SIGTERM)
+        scenario.wait(lambda: not guest.alive(observer), "observer stops independently", timeout=5)
+        guest.command(f"test ! -e {socket.parent}")
+        for service in ("Camera", "Pose"):
+            assert sum(line.rstrip().endswith(f" SUBSCRIBED {service} {observer}") for line in boot_console[0]) == 1, (
+                boot_console[0][-40:]
+            )
+        after = len(scenario.lines)
+        scenario.wait(
+            lambda: scenario.rendered_overlay(after, lambda frame: True),
+            "FullVision continues without the observer",
+            timeout=5,
+        )
+        assert scenario.latest_pids() == pids

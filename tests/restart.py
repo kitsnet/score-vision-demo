@@ -39,8 +39,7 @@ class RestartScenario:
             path = directory / f"{role}.json"
             target.write(path, content)
             self.configs[role] = path
-            if role in APPLICATION_IDS:
-                target.write(self.logging_path(role), (logging_config / f"{role}.json").read_text())
+            target.write(self.logging_path(role), (logging_config / f"{role}.json").read_text())
 
     def logging_path(self, role):
         return self.directory / f"logging-{role}.json"

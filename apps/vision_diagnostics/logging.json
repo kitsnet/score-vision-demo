@@ -1,9 +1,0 @@
-{
-  "appId": "SOVD",
-  "appDesc": "Vision diagnostics",
-  "logLevel": "kWarn",
-  "logMode": "kConsole",
-  "contextConfigs": [
-    {"name": "DIAG", "logLevel": "kInfo"}
-  ]
-}

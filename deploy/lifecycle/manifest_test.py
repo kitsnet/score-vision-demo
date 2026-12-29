@@ -94,6 +94,32 @@ class ManifestTest(unittest.TestCase):
         for role, content in manifests.items():
             self.assertEqual((DIRECTORY / "manifests" / f"{role}.json").read_text(), content)
 
+    def test_managed_diagnostics_only_extends_camera_and_pose(self):
+        uid = self.identities["vision_diagnostics"]["uid"]
+        self.assertFalse(self.identities["vision_diagnostics"]["managed"])
+        directory = DIRECTORY / "sovd_manifests"
+        self.assertEqual({path.stem for path in directory.glob("*.json")}, {*ROLES, "vision_diagnostics"})
+        observer = json.loads((directory / "vision_diagnostics.json").read_text())
+        self.assertEqual(observer["global"], {"asil-level": "QM", "applicationID": 11007})
+        self.assertEqual([entry["instanceSpecifier"] for entry in observer["serviceInstances"]], [CAMERA, POSE])
+        self.assertEqual(
+            [entry["serviceTypeName"] for entry in observer["serviceTypes"]], ["/Vision/Camera", "/Vision/Pose"]
+        )
+        for role in ROLES:
+            with self.subTest(role=role):
+                expected = json.loads((DIRECTORY / "manifests" / f"{role}.json").read_text())
+                for service in expected["serviceInstances"]:
+                    if service["instanceSpecifier"] not in (CAMERA, POSE):
+                        continue
+                    (instance,) = service["instances"]
+                    allowed = instance["allowedConsumer"]["QM"]
+                    instance["allowedConsumer"]["QM"] = sorted([*allowed, uid])
+                    (event,) = instance["events"]
+                    event["maxSubscribers"] += 1
+                    event["numberOfSampleSlots"] += 4
+                    self.assertIn(service, observer["serviceInstances"])
+                self.assertEqual(json.loads((directory / f"{role}.json").read_text()), expected)
+
     def test_isolated_managed_mode_rejects_retained_ids(self):
         for service_id in (50001, 50002, 50003, 50006):
             with self.subTest(service_id=service_id), self.assertRaisesRegex(ValueError, "already in use"):
@@ -177,6 +203,7 @@ class ManifestTest(unittest.TestCase):
             "vision_control": "CTRL",
             "launch_manager": "LCLM",
             "datarouter": "DR",
+            "vision_diagnostics": "SOVD",
         }
         directory = DIRECTORY / "logging"
         self.assertEqual({path.stem for path in directory.glob("*.json")}, set(expected_ids))
@@ -191,7 +218,7 @@ class ManifestTest(unittest.TestCase):
                     self.assertFalse(config["dynamicDatarouterIdentifiers"])
 
     def test_launch_config(self):
-        self.assertEqual(set(self.identities), (set(ROLES) - {"mw_com_config"}) | {"datarouter"})
+        self.assertEqual(set(self.identities), (set(ROLES) - {"mw_com_config"}) | {"datarouter", "vision_diagnostics"})
         for key in ("uid", "gid"):
             ids = [identity[key] for identity in self.identities.values()]
             self.assertTrue(all(1024 <= value < 65534 for value in ids), ids)

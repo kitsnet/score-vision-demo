@@ -113,7 +113,7 @@ qnx_ifs(
     ],
     out = "vision_sovd_qnx.ifs",
     build_file = _ENVIRONMENT + ":init_build",
-    extra_build_files = ["sovd.build"],
+    extra_build_files = ["//deploy/qnx:x86_64/sovd.build"],
     tags = ["manual"],
     target_compatible_with = _QNX_X86_64,
 )
@@ -122,7 +122,10 @@ py_itf_test(
     name = "sovd",
     size = "enormous",
     timeout = "long",
-    srcs = ["test_sovd.py"],
+    srcs = [
+        "sovd_client.py",
+        "test_sovd.py",
+    ],
     args = [
         "-s",
         "--qemu-config=$(location " + _ENVIRONMENT + ":qemu_config)",
@@ -238,7 +241,7 @@ cc_binary(
     target_compatible_with = _QNX_X86_64,
 )
 
-# Both scenarios boot the same autonomous image in independent guests.
+# Each scenario boots a fresh guest. Only managed_sovd needs the observer and Rust.
 [
     py_itf_test(
         name = name,
@@ -246,12 +249,13 @@ cc_binary(
         timeout = "long",
         srcs = [
             "authorization.py",
+            "sovd_client.py",
             "test_deployment.py",
         ],
         args = [
             "-s",
             "--qemu-config=$(location " + _ENVIRONMENT + ":qemu_config)",
-            "--qemu-kernel=$(location //deploy/qnx:image)",
+            "--qemu-kernel=$(location " + image + ")",
             "-k",
             "test_autonomous_" + name,
         ],
@@ -259,17 +263,21 @@ cc_binary(
             ":authorization_probe",
             ":multicast_capture",
             "//deploy/lifecycle:identities.json",
-            "//deploy/qnx:image",
+            image,
             _ENVIRONMENT + ":qemu_config",
         ],
         plugins = ["@score_itf//score/itf/plugins:qemu_plugin"],
         tags = _QNX_TEST_TAGS,
         target_compatible_with = _QNX_X86_64,
-        deps = _LIFECYCLE_DEPS + ["//tests:dlt"],
+        deps = _LIFECYCLE_DEPS + [
+            "//tests:dlt",
+            "//tests:sovd_resource",
+        ],
     )
-    for name in [
-        "deployment",
-        "supervision",
+    for name, image in [
+        ("deployment", "//deploy/qnx:image"),
+        ("supervision", "//deploy/qnx:image"),
+        ("managed_sovd", "//deploy/qnx:sovd_image"),
     ]
 ]
 

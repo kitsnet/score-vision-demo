@@ -25,8 +25,7 @@ _IDENTITIES = "//deploy/lifecycle:identities.json"
 
 _RPI5_CREDENTIALS = "processes/rpi5_credentials.txt.in"
 
-_POLICY_SOURCES = [
-    "types.txt",
+_COMMON_RULES = [
     "platform.txt",
     "lola.txt",
     "processes/datarouter.txt",
@@ -35,6 +34,8 @@ _POLICY_SOURCES = [
     "processes/rpi5_ssh.txt",
     ":roles",
 ]
+
+_POLICY_SOURCES = ["types.txt"] + _COMMON_RULES
 
 _RPI5_POLICY_SOURCES = [
     "processes/rpi5_board.txt",
@@ -120,6 +121,33 @@ pkg_files(
     attributes = pkg_attributes(mode = "0444"),
     prefix = "/proc/boot",
     strip_prefix = strip_prefix.files_only(),
+    visibility = ["//deploy/qnx:__pkg__"],
+)
+
+genrule(
+    name = "sovd_policy",
+    # Declare all members of vision_lola before compiling its shared rules.
+    srcs = [
+        "types.txt",
+        "sovd/types.txt",
+    ] + _COMMON_RULES + ["processes/vision_diagnostics.txt"],
+    outs = ["secpol-sovd.bin"],
+    cmd = _COMPILE_POLICY,
+    exec_compatible_with = _POLICY_EXEC_PLATFORM,
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//os:qnx",
+        "@platforms//cpu:x86_64",
+    ],
+    tools = _POLICY_COMPILER_TOOLS,
+)
+
+pkg_files(
+    name = "sovd_image_policy",
+    srcs = [":sovd_policy"],
+    attributes = pkg_attributes(mode = "0444"),
+    prefix = "/proc/boot",
+    renames = {":sovd_policy": "secpol.bin"},
     visibility = ["//deploy/qnx:__pkg__"],
 )
 

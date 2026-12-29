@@ -50,7 +50,7 @@ def random_vision_ids(template, *, managed, occupied_service_ids=()):
     return {name: base_id + index for index, name in enumerate(names)}
 
 
-def vision_manifests(template, service_ids, role_uids, *, managed):
+def vision_manifests(template, service_ids, role_uids, *, managed, diagnostics=False):
     """Build role documents without modifying the caller's template."""
     deployment = deepcopy(template)
     status_type = "/Vision/Status"
@@ -61,12 +61,22 @@ def vision_manifests(template, service_ids, role_uids, *, managed):
                 binding["serviceId"] = service_ids[service["serviceTypeName"]]
     instances = deployment.pop("serviceInstances")
     application_ids = {**APPLICATION_IDS, "vision_state_manager": 11005} if managed else APPLICATION_IDS
+    if diagnostics:
+        application_ids = {**application_ids, "vision_diagnostics": 11007}
     role_instances = {role: [] for role in application_ids}
     for service in instances:
         if not managed and service["serviceTypeName"] == status_type:
             continue
         provider, consumers = VISION_ACCESS[service["instanceSpecifier"]]
+        observed = diagnostics and service["instanceSpecifier"] in ("Vision/Camera", "Vision/Pose")
+        if observed:
+            consumers = (*consumers, "vision_diagnostics")
         for instance in service["instances"]:
+            if observed:
+                # The observer reserves one four-sample subscription per service.
+                for event in instance["events"]:
+                    event["maxSubscribers"] += 1
+                    event["numberOfSampleSlots"] += 4
             authorize(instance, role_uids[provider], (role_uids[role] for role in consumers))
         for role in (provider, *consumers):
             role_instances[role].append(service)
@@ -97,21 +107,10 @@ def role_manifests(template, uid, *, service_ids=None, diagnostics=False):
     vision = json.loads(template.read_text())
     if service_ids is None:
         service_ids = random_vision_ids(vision, managed=False)
+    uids = dict.fromkeys(APPLICATION_IDS, uid)
     if diagnostics:
-        # Reserve one more four-sample subscription on each standalone service.
-        for service in vision["serviceInstances"]:
-            if service["instanceSpecifier"] in ("Vision/Camera", "Vision/Pose"):
-                for instance in service["instances"]:
-                    for event in instance["events"]:
-                        event["maxSubscribers"] += 1
-                        event["numberOfSampleSlots"] += 4
-    roles = vision_manifests(vision, service_ids, dict.fromkeys(APPLICATION_IDS, uid), managed=False)
-    if diagnostics:
-        # Both standalone observers consume Camera and Pose under the invoking UID.
-        roles["vision_diagnostics"] = {
-            **roles["pose_viewer"],
-            "global": {"asil-level": "QM", "applicationID": 11007},
-        }
+        uids["vision_diagnostics"] = uid
+    roles = vision_manifests(vision, service_ids, uids, managed=False, diagnostics=diagnostics)
     return serialize_manifests(roles)
 
 

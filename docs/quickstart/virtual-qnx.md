@@ -35,6 +35,6 @@ bazel test --lockfile_mode=error --distdir=/path/to/qnx-distdir \
 
 ITF (the S-CORE Integration Test Framework) boots a fresh guest for each target, observes readiness and injects faults from outside the application. The deployment case covers process exits and authorization. The supervision case verifies native Alive expiry, manager-initiated termination and recovery. Triage failures against the serial startup records first, then compare the running identities, LoLa observations and Lifecycle events. [Autonomous test assertions](../testing.md#autonomous-boot)
 
-To read Camera and Pose metadata over a Unix socket during provider restarts, run the [separate standalone OpenSOVD test](../testing.md#sovd-build-verification).
+The optional [OpenSOVD tests](../testing.md#sovd-build-verification) read Camera and Pose metadata through a Unix socket during provider restarts. Choose the standalone guest for direct process launches or the autonomous guest to check service permissions and Lifecycle recovery.
 
 Continue with [physical Raspberry Pi 5 integration](raspberry-pi-5.md) or [hosted QNX validation](qnx-ci.md).

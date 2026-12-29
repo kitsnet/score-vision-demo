@@ -33,6 +33,8 @@ def main():
         }
         if role == "vision_control":
             config["contextConfigs"] = [{"name": "CTRL", "logLevel": "kInfo"}]
+        if role == "vision_diagnostics":
+            config["contextConfigs"] = [{"name": "DIAG", "logLevel": "kInfo"}]
         if managed:
             config["contextConfigs"] = [
                 {"name": "DIAG", "logLevel": "kDebug" if diagnostic or remote else "kInfo"},

@@ -173,7 +173,14 @@ bazel test --lockfile_mode=error --distdir=/path/to/qnx-distdir --config=sovd-qn
   --nocache_test_results --test_output=errors //tests/qnx:sovd
 ```
 
-This configuration selects Ferrocene for QNX 8 x86_64 and Linux build tools. Cargo build scripts run in their crate directories. The `experimental_symlink_execroot` setting makes the SDK available there at the working-directory-relative path that the QNX compiler expects. The five required QNX checks keep their existing images and toolchains.
+For the [autonomous image](deployment.md#local-opensovd-on-qnx-x86_64), use the same SDK and KVM setup. ITF observes the booted processes and uses a test probe for denied operations. The test compares SOVD reads with the publishers' DIAG records before and after Launch Manager replaces a killed estimator and then a killed camera. It checks the original observer PID and subscriptions, stops the observer with SIGTERM and requires further rendered overlays from the surviving processes.
+
+```sh
+bazel test --lockfile_mode=error --distdir=/path/to/qnx-distdir --config=sovd-qnx-x86_64 \
+  --nocache_test_results --test_output=errors //tests/qnx:managed_sovd
+```
+
+This configuration selects Ferrocene for QNX 8 x86_64 and Linux build tools. Tests enable diagnostic console logging for per-frame comparisons. Cargo build scripts run in their crate directories. The `experimental_symlink_execroot` setting makes the SDK available there at the working-directory-relative path that the QNX compiler expects. The five required QNX checks keep their existing images and toolchains.
 
 Each HTTP request opens a fresh connection. This catches a failure in Mio 1.2.0 on QNX where only the first connection completed. The [listener patch](../third_party/diagnostics/mio_unix_accept.patch) routes Unix socket accepts through Mio’s existing I/O wrapper. When `accept` returns `WouldBlock`, the wrapper restores the poll selector’s interest in incoming connections. [Core crate patch registration](../third_party/diagnostics/core_mio.patch)
 

@@ -9,6 +9,7 @@ load("@score_rules_imagefs//rules/qnx:ifs.bzl", "qnx_ifs")
 exports_files(
     [
         "common/start-datarouter",
+        "common/start-sovd",
         "common/startup.sh",
         "common/vision-control",
     ],
@@ -157,7 +158,7 @@ qnx_ifs(
 pkg_files(
     name = "sovd_binaries",
     srcs = [
-        "x86_64/start-sovd",
+        "common/start-sovd",
         "//apps/sovd_gateway",
         "//apps/vision_diagnostics",
     ],
@@ -165,7 +166,7 @@ pkg_files(
     prefix = "/opt/score-vision/lifecycle/bin",
     strip_prefix = strip_prefix.files_only(),
     tags = ["manual"],
-    target_compatible_with = _QNX_X86_64,
+    target_compatible_with = ["@platforms//os:qnx"],
 )
 
 _SHARED_RUNTIME = [
@@ -179,15 +180,23 @@ _SYNTHETIC_LIFECYCLE = [
     "//deploy/qnx/security:enforced_startup",
 ]
 
-qnx_ifs(
-    name = "sovd_image",
-    srcs = _SHARED_RUNTIME + _SYNTHETIC_LIFECYCLE + [
-        ":runtime_config",
+pkg_filegroup(
+    name = "sovd_runtime",
+    srcs = _SHARED_RUNTIME + [
         ":sovd_binaries",
         ":sovd_runtime_identities",
         "//deploy/lifecycle:qnx_sovd_logging",
         "//deploy/lifecycle:qnx_sovd_manifests",
         "//deploy/qnx/security:sovd_image_policy",
+    ],
+    tags = ["manual"],
+)
+
+qnx_ifs(
+    name = "sovd_image",
+    srcs = _SYNTHETIC_LIFECYCLE + [
+        ":runtime_config",
+        ":sovd_runtime",
         _COMMUNICATION_QEMU + ":qnx_config",
     ],
     out = "vision_sovd_deployment_x86_64.ifs",
@@ -223,17 +232,28 @@ pkg_filegroup(
     visibility = ["//deploy/qnx/rpi5:__pkg__"],
 )
 
+_MULTIMEDIA = [
+    "//deploy/lifecycle:qnx_multimedia_binaries",
+    "//deploy/lifecycle:qnx_multimedia_config",
+] + select({
+    "//deploy/lifecycle:dummy_estimator": [],
+    "//conditions:default": ["//third_party/tflite:inference_payload"],
+})
+
 pkg_filegroup(
     name = "multimedia_payload",
-    srcs = [
-        ":shared_payload",
-        "//deploy/lifecycle:qnx_multimedia_binaries",
-        "//deploy/lifecycle:qnx_multimedia_config",
-    ] + select({
-        "//deploy/lifecycle:dummy_estimator": [],
-        "//conditions:default": ["//third_party/tflite:inference_payload"],
-    }),
+    srcs = [":shared_payload"] + _MULTIMEDIA,
     tags = ["manual"],
+)
+
+pkg_filegroup(
+    name = "sovd_multimedia_payload",
+    srcs = [
+        ":sovd_runtime",
+        "//deploy/qnx/security:enforced_startup",
+    ] + _MULTIMEDIA,
+    tags = ["manual"],
+    visibility = ["//deploy/qnx/rpi5:__pkg__"],
 )
 
 pkg_filegroup(

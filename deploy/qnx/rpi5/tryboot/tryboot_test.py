@@ -147,6 +147,16 @@ class MoveNetTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             run.build(None, "movenet-headless", authorization=True)
 
+    @patch.object(run.subprocess, "run")
+    def test_only_sovd_selects_ferrocene(self, invoke):
+        run.build(None, "movenet-headless")
+        self.assertIn("--config=qnx-aarch64", invoke.call_args.args[0])
+        self.assertEqual(run.build(None, "movenet-headless", sovd=True).name, "ifs-rpi5-multimedia-sovd.bin")
+        self.assertIn("--config=sovd-qnx-aarch64", invoke.call_args.args[0])
+        self.assertEqual(invoke.call_args.args[0][-1], "//deploy/qnx/rpi5:multimedia_sovd_image")
+        with self.assertRaises(ValueError):
+            run.build(None, "synthetic", sovd=True)
+
     def test_headless_allows_empty_scene_but_display_requires_posts(self):
         samples = [live_sample(1), live_sample(2)]
         self.assertIn("MoveNet 1 to 2", movenet.check(STARTUP, samples, True))

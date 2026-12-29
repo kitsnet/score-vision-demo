@@ -28,13 +28,19 @@ PROFILES = {
 }
 
 
-def build(distdir, profile, *, authorization=False):
+def build(distdir, profile, *, authorization=False, sovd=False):
     target, filename = PROFILES[profile]
+    config = "qnx-aarch64"
+    if sovd:
+        if profile != "movenet-headless" or authorization:
+            raise ValueError("the SOVD image requires the headless MoveNet profile")
+        target, filename = "multimedia_sovd_image", "ifs-rpi5-multimedia-sovd.bin"
+        config = "sovd-qnx-aarch64"
     if authorization:
         if profile != "synthetic":
             raise ValueError("the authorization image requires the synthetic profile")
         target, filename = "authorization_image", "ifs-rpi5-authorization.bin"
-    command = ["bazel", "build", "--lockfile_mode=error", "--config=qnx-aarch64", "--define=vision_logging=diagnostic"]
+    command = ["bazel", "build", "--lockfile_mode=error", f"--config={config}", "--define=vision_logging=diagnostic"]
     if distdir:
         command.append(f"--distdir={distdir.resolve()}")
     subprocess.run([*command, f"//deploy/qnx/rpi5:{target}"], check=True)
@@ -155,7 +161,7 @@ def card_id(value):
 
 def argument_parser():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.set_defaults(authorization=False)
+    parser.set_defaults(authorization=False, sovd=False)
     parser.add_argument(
         "--profile",
         choices=PROFILES,
@@ -192,7 +198,7 @@ def main(*, observer=None, args=None):
     os.umask(0o077)
     board = Board(args)
     if not args.check:
-        image = build(args.distdir, args.profile, authorization=args.authorization)
+        image = build(args.distdir, args.profile, authorization=args.authorization, sovd=args.sovd)
         sha = install.digest(image)
         print(f"Audited {image} SHA-256 {sha}", flush=True)
     boot_id = board.preflight()

@@ -49,6 +49,7 @@ py_test(
         "shell-dependencies.json",
         "trial-return.sh",
         "//deploy/qnx:common/start-datarouter",
+        "//deploy/qnx:common/start-sovd",
         "//deploy/qnx:common/startup.sh",
         "//deploy/qnx:common/vision-control",
         "//deploy/qnx/rpi5/multimedia:rpi5-probe",
@@ -350,6 +351,17 @@ rpi5_image(
     multimedia_inventory = _MULTIMEDIA_INVENTORY,
     policy = _POLICY,
     uboot = ("multimedia_uboot_image", "ifs-rpi5-multimedia.raw"),
+)
+
+rpi5_image(
+    name = "multimedia_sovd_image",
+    srcs = _MULTIMEDIA_INPUTS + ["//deploy/qnx:sovd_multimedia_payload"],
+    out = "ifs-rpi5-multimedia-sovd.bin",
+    extra_build_files = _MULTIMEDIA_BUILD_FILES + ["sovd.build"],
+    movenet = _MOVENET,
+    multimedia_inventory = _MULTIMEDIA_INVENTORY,
+    policy = "//deploy/qnx/security:sovd_policy",
+    sovd = True,
 )
 
 rpi5_image(

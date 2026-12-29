@@ -1,0 +1,5 @@
+# The UART observer runs the SDK client locally. system.build supplies libz.
+curl
+libcurl.so.12
+libcares.so.8
+libssl.so.3

@@ -26,6 +26,7 @@ class ShellDependenciesTest(unittest.TestCase):
             "/proc/boot/start-multimedia.sh": PI / "multimedia/start-multimedia.sh",
             "/usr/bin/rpi5-probe": PI / "multimedia/rpi5-probe",
             f"{LIFECYCLE}/start-datarouter": QNX / "common/start-datarouter",
+            f"{LIFECYCLE}/start-sovd": QNX / "common/start-sovd",
             f"{LIFECYCLE}/startup.sh": QNX / "common/startup.sh",
             f"{LIFECYCLE}/vision-control": QNX / "common/vision-control",
             f"{LIFECYCLE}/activate-policy.sh": QNX / "security/activate-policy.sh",

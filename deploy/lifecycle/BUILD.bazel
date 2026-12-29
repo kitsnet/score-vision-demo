@@ -24,6 +24,11 @@ _MULTIMEDIA_BINARIES = _SHARED_BINARIES + [
     "//apps/pose_viewer:pose_viewer_multimedia",
 ]
 
+_SOVD_ROLES = [
+    "sovd_gateway",
+    "vision_diagnostics",
+]
+
 _LOGGING_ROLES = [
     "camera_provider",
     "datarouter",
@@ -31,11 +36,10 @@ _LOGGING_ROLES = [
     "pose_estimator",
     "pose_viewer",
     "vision_control",
-    "vision_diagnostics",
     "vision_state_manager",
-]
+] + _SOVD_ROLES
 
-_DEFAULT_LOGGING = ["logging/" + role + ".json" for role in _LOGGING_ROLES if role != "vision_diagnostics"]
+_DEFAULT_LOGGING = ["logging/" + role + ".json" for role in _LOGGING_ROLES if role not in _SOVD_ROLES]
 
 _MANIFESTS = [
     "manifests/camera_provider.json",
@@ -342,7 +346,7 @@ pkg_files(
             "identities.json",
             "//:vision_manifest_template",
         ],
-        outs = [prefix + path for path in _MANIFESTS] + (["sovd_manifests/vision_diagnostics.json"] if prefix else []),
+        outs = [prefix + path for path in _MANIFESTS] + (["sovd_manifests/" + role + ".json" for role in _SOVD_ROLES] if prefix else []),
         cmd = "$(execpath :generate_deployment_manifests) " +
               "$(location //:vision_manifest_template) $(location :control_manifest_template) " +
               "$(location identities.json) $(RULEDIR)/" + prefix + "manifests" + (" --diagnostics" if prefix else ""),
@@ -372,7 +376,7 @@ pkg_files(
 
 pkg_files(
     name = "qnx_sovd_logging",
-    srcs = ["logging/vision_diagnostics.json"],
+    srcs = ["logging/" + role + ".json" for role in _SOVD_ROLES],
     attributes = pkg_attributes(mode = "0444"),
     prefix = "/opt/score-vision/lifecycle/etc/logging",
     strip_prefix = strip_prefix.files_only(),

@@ -6,13 +6,23 @@ set -eu
 
 deployment=/opt/score-vision/lifecycle
 . "$deployment/etc/identities.sh"
-export MW_LOG_CONFIG_FILE="$deployment/etc/logging/vision_diagnostics.json"
-test -r "$MW_LOG_CONFIG_FILE"
 cd /var/score-vision
 umask 077
-if [ ! -d diagnostics ]; then
-    mkdir diagnostics
-    chown "$vision_diagnostics_credentials" diagnostics
-fi
-exec on -T "$vision_diagnostics_type" -u "$vision_diagnostics_credentials" \
-    "$deployment/bin/vision_diagnostics" etc/vision_diagnostics.json /var/score-vision/diagnostics/private
+case "$1" in
+    diagnostics)
+        export MW_LOG_CONFIG_FILE="$deployment/etc/logging/vision_diagnostics.json"
+        exec on -T "$vision_diagnostics_type" -u "$vision_diagnostics_credentials" \
+            "$deployment/bin/vision_diagnostics" etc/vision_diagnostics.json
+        ;;
+    gateway)
+        export MW_LOG_CONFIG_FILE="$deployment/etc/logging/sovd_gateway.json"
+        test -r "$MW_LOG_CONFIG_FILE"
+        if [ ! -d diagnostics ]; then
+            mkdir diagnostics
+            chown "$sovd_gateway_credentials" diagnostics
+        fi
+        exec on -T "$sovd_gateway_type" -u "$sovd_gateway_credentials" \
+            "$deployment/bin/sovd_gateway" etc/sovd_gateway.json /var/score-vision/diagnostics/private
+        ;;
+    *) exit 2 ;;
+esac

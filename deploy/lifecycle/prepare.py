@@ -37,8 +37,9 @@ def main():
         parser.error("run as root to provision the managed bundle")
     directory = args.directory
     identities = json.loads((directory / "identities.json").read_text())
-    # The Linux bundle omits the optional QNX observer.
+    # The Linux bundle omits the optional diagnostics processes.
     identities.pop("vision_diagnostics", None)
+    identities.pop("sovd_gateway", None)
     for role, identity in identities.items():
         for number, lookup in ((identity["uid"], pwd.getpwuid), (identity["gid"], grp.getgrgid)):
             try:

@@ -5,5 +5,6 @@
   "vision_state_manager": {"log_app_id": "VSM", "uid": 21004, "gid": 21004, "security_type": "vision_state_manager_t", "managed": true},
   "vision_control": {"log_app_id": "CTRL", "uid": 21005, "gid": 21005, "security_type": "vision_control_t", "managed": false},
   "datarouter": {"log_app_id": "DR", "uid": 21006, "gid": 21006, "security_type": "vision_datarouter_t", "managed": false},
-  "vision_diagnostics": {"log_app_id": "SOVD", "uid": 21007, "gid": 21007, "security_type": "vision_diagnostics_t", "managed": false}
+  "sovd_gateway": {"log_app_id": "SOVD", "uid": 21008, "gid": 21008, "security_type": "sovd_gateway_t", "managed": false},
+  "vision_diagnostics": {"log_app_id": "VDIA", "uid": 21007, "gid": 21007, "security_type": "vision_diagnostics_t", "managed": false}
 }

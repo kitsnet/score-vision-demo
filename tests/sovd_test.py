@@ -9,7 +9,7 @@ import socket
 import tempfile
 import unittest
 
-from generate_manifests import APPLICATION_IDS
+from generate_manifests import APPLICATION_IDS, DIAGNOSTIC_IDS
 from tests.sovd import verify_diagnostics
 from tests.support.local_target import LocalTarget
 
@@ -47,7 +47,7 @@ class VisionDiagnosticsTest(unittest.TestCase):
     def test_standalone_recovery(self):
         self.assertNotEqual(LocalTarget.uid, 0)
         with tempfile.TemporaryDirectory(dir="/tmp") as work:
-            executables = {role: Path("apps") / role / role for role in (*APPLICATION_IDS, "vision_diagnostics")}
+            executables = {role: Path("apps") / role / role for role in (*APPLICATION_IDS, *DIAGNOSTIC_IDS)}
             verify_diagnostics(LocalTarget(), executables, Path(work), Path("."), None, request, file_mode)
 
 

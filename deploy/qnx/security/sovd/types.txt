@@ -1,2 +1,3 @@
-# Only the optional x86_64 observer participates in LoLa under this type.
+# Only the optional image includes these two LoLa participants.
 type vision_diagnostics_t, vision_lola;
+type sovd_gateway_t, vision_lola;

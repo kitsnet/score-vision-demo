@@ -1,13 +1,13 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Query the standalone observer through a local Unix socket inside QNX."""
+"""Query the standalone gateway through a local Unix socket inside QNX."""
 
 from functools import partial
 import os
 from pathlib import Path
 
-from generate_manifests import APPLICATION_IDS, DEPLOYMENT_VISION_IDS
+from generate_manifests import APPLICATION_IDS, DIAGNOSTIC_IDS, SOVD_VISION_IDS
 from tests.qnx.guest_target import GuestTarget
 from tests.qnx.qemu_diagnostics import require_qemu_acceleration as require_qemu_acceleration
 from tests.qnx.sovd_client import request
@@ -17,7 +17,7 @@ from tests.sovd import verify_diagnostics
 def test_sovd_recovery(target):
     runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
     directory = Path("/tmp_discovery/vision-sovd")
-    executables = {role: Path("/opt/score-vision/bin") / role for role in (*APPLICATION_IDS, "vision_diagnostics")}
+    executables = {role: Path("/opt/score-vision/bin") / role for role in (*APPLICATION_IDS, *DIAGNOSTIC_IDS)}
     with target.ssh() as ssh, ssh.get_paramiko_client().open_sftp() as sftp:
         sftp.get_channel().settimeout(10)
         guest = GuestTarget(target, ssh, sftp)
@@ -30,6 +30,4 @@ def test_sovd_recovery(target):
             except FileNotFoundError:
                 return 0
 
-        verify_diagnostics(
-            guest, executables, directory, runfiles, DEPLOYMENT_VISION_IDS, partial(request, guest), file_mode
-        )
+        verify_diagnostics(guest, executables, directory, runfiles, SOVD_VISION_IDS, partial(request, guest), file_mode)

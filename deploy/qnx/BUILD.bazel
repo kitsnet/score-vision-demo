@@ -54,17 +54,23 @@ py_binary(
     deps = ["//deploy/lifecycle:manifests"],
 )
 
-genrule(
-    name = "identity_settings",
-    srcs = ["//deploy/lifecycle:identities.json"],
-    outs = ["identities.sh"],
-    cmd = "$(execpath :generate_identity_settings) $< $@ " + select({
-        "//deploy/lifecycle:remote_diagnostic_logging": "1",
-        "//deploy/lifecycle:remote_logging": "1",
-        "//conditions:default": "0",
-    }),
-    tools = [":generate_identity_settings"],
-)
+[
+    genrule(
+        name = prefix + "identity_settings",
+        srcs = ["//deploy/lifecycle:identities.json"],
+        outs = ["sovd_settings/identities.sh" if prefix else "identities.sh"],
+        cmd = "$(execpath :generate_identity_settings) $< $@ " + select({
+            "//deploy/lifecycle:remote_diagnostic_logging": "1",
+            "//deploy/lifecycle:remote_logging": "1",
+            "//conditions:default": "0",
+        }) + (" --diagnostics" if prefix else ""),
+        tools = [":generate_identity_settings"],
+    )
+    for prefix in [
+        "",
+        "sovd_",
+    ]
+]
 
 # QEMU's SSH network has no default route. Select its guest interface for DLT.
 genrule(
@@ -82,13 +88,19 @@ pkg_files(
     strip_prefix = strip_prefix.files_only(),
 )
 
-pkg_files(
-    name = "runtime_identities",
-    srcs = [":identity_settings"],
-    attributes = pkg_attributes(mode = "0444"),
-    prefix = "/opt/score-vision/lifecycle/etc",
-    strip_prefix = strip_prefix.files_only(),
-)
+[
+    pkg_files(
+        name = prefix + "runtime_identities",
+        srcs = [":" + prefix + "identity_settings"],
+        attributes = pkg_attributes(mode = "0444"),
+        prefix = "/opt/score-vision/lifecycle/etc",
+        strip_prefix = strip_prefix.files_only(),
+    )
+    for prefix in [
+        "",
+        "sovd_",
+    ]
+]
 
 cc_binary(
     name = "bounded_log",
@@ -146,6 +158,7 @@ pkg_files(
     name = "sovd_binaries",
     srcs = [
         "x86_64/start-sovd",
+        "//apps/sovd_gateway",
         "//apps/vision_diagnostics",
     ],
     attributes = pkg_attributes(mode = "0555"),
@@ -156,7 +169,6 @@ pkg_files(
 )
 
 _SHARED_RUNTIME = [
-    ":runtime_identities",
     ":startup",
     "//deploy/lifecycle:qnx_logging_config",
 ]
@@ -172,6 +184,7 @@ qnx_ifs(
     srcs = _SHARED_RUNTIME + _SYNTHETIC_LIFECYCLE + [
         ":runtime_config",
         ":sovd_binaries",
+        ":sovd_runtime_identities",
         "//deploy/lifecycle:qnx_sovd_logging",
         "//deploy/lifecycle:qnx_sovd_manifests",
         "//deploy/qnx/security:sovd_image_policy",
@@ -190,7 +203,10 @@ qnx_ifs(
 
 pkg_filegroup(
     name = "common_runtime",
-    srcs = _SHARED_RUNTIME + ["//deploy/lifecycle:qnx_manifests"],
+    srcs = _SHARED_RUNTIME + [
+        ":runtime_identities",
+        "//deploy/lifecycle:qnx_manifests",
+    ],
 )
 
 pkg_filegroup(

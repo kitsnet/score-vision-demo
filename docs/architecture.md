@@ -20,7 +20,7 @@ The viewer subscribes to the camera itself so that losing the estimator only cos
 
 ## Component dependencies
 
-Applications share the Camera, Pose and Status contracts without depending on each other’s implementations. As long as the Pose contract stays stable, the estimator can switch inference backends without requiring changes to the viewer. See the [directory map](repository-layout.md#directory-map) for package ownership.
+Applications share the Camera, Pose, Status and PipelineStatus contracts without depending on each other’s implementations. As long as the Pose contract stays stable, the estimator can switch inference backends without requiring changes to the viewer. See the [directory map](repository-layout.md#directory-map) for package ownership.
 
 The contracts have no project dependencies. Shared libraries can use the contracts and each other while remaining independent of application code. For example, the [synthetic scene](../libs/synthetic_scene/BUILD.bazel) depends directly on the [frame timing target](../libs/application/BUILD.bazel), so it can generate test frames without linking the LoLa transport.
 
@@ -30,11 +30,21 @@ The QNX application and ImageFS toolchains share one pinned QNX SDP 8.0.5 reposi
 
 ## Local vision diagnostics
 
-The optional observer runs independently of the three vision processes on [Linux](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) and [QNX x86_64](testing.md#sovd-build-verification). Both manifest generators accept `--diagnostics` to reserve one extra four-sample subscription on Camera and Pose and assign the observer application ID 11007. Standalone runs share the invoking UID.
+The optional diagnostics path runs on [Linux](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) and [QNX x86_64](testing.md#sovd-build-verification). All communication between the five applications uses typed `mw::com` events over LoLa.
 
-The separate [autonomous SOVD image](deployment.md#local-opensovd-on-qnx-x86_64) builds all seven manifests together. After Launch Manager starts and QNX provides `/dev/socket`, the guest starts the observer with its [own credentials and policy type](security.md#identities-and-service-access). The observer has no Lifecycle Control or managed Status subscription. Its lifetime is independent of Run Targets, Alive Supervision and the State Manager's recovery budget. The standard images, including the Pi images, omit it.
+```mermaid
+flowchart LR
+    C[camera_provider] -->|Vision/Camera| D[vision_diagnostics]
+    E[pose_estimator] -->|Vision/Pose| D
+    D -->|Vision/PipelineStatus| G[sovd_gateway]
+    Client[Local HTTP client] <-->|Unix domain socket| G
+```
 
-The [C++ observer](../apps/vision_diagnostics/observer.cpp) polls typed LoLa proxies every 20 ms and retains only identifiers and timestamps. The [OpenSOVD app](../apps/vision_diagnostics/main.rs) reads one snapshot after both polls have released their samples. A single read of `pipeline.status` returns the latest camera and pose metadata together. HTTP clients cannot hold middleware samples or request inference. The app embeds the OpenSOVD server pinned by S-CORE Diagnostics 0.6.1. The [upstream example gateway](testing.md#sovd-build-verification) remains a separate build.
+The [diagnostics publisher](../apps/vision_diagnostics/main.cpp) polls Camera and Pose every 20 ms. After releasing both services' samples, it publishes one [PipelineSnapshot](../interfaces/types.h) with source epochs, sequences, monotonic capture timestamps and inference duration. No pixels or keypoints enter this event. `Vision/PipelineStatus` is separate from the State Manager's `Vision/Status` recovery HUD event.
+
+The gateway's [only LoLa subscription](../apps/sovd_gateway/subscriber.cpp) is PipelineStatus. Every 20 ms it copies the latest metadata and recalculates both ages from the original capture times, even when no new event arrives. The [OpenSOVD server](../apps/sovd_gateway/main.rs) reads the result through an in-process C ABI and serves `pipeline.status` over a private Unix socket. HTTP clients cannot hold middleware samples or request inference. The gateway embeds the server pinned by S-CORE Diagnostics 0.6.1. The [upstream example gateway](testing.md#sovd-build-verification) remains a separate build.
+
+Both manifest generators accept `--diagnostics` to reserve one extra four-sample subscription on Camera and Pose, plus one four-sample subscription on PipelineStatus. Standalone runs share the invoking UID. The [autonomous SOVD image](deployment.md#local-opensovd-on-qnx-x86_64) builds all eight manifests together and gives the two optional processes [distinct credentials and policy types](security.md#identities-and-service-access). Both run independently of Run Targets, Alive Supervision and the State Manager's recovery budget. The standard images, including the Pi images, omit both processes.
 
 Epochs and sequences are decimal strings to preserve 64-bit values. The pose sequence refers to a source frame in the reported camera epoch and can lag behind video. Both ages measure time from source capture to the last poll. Inference duration measures estimator start to completion. A sample expires at one second. A new camera epoch clears the old pose immediately. An empty scene can still have a fresh pose result. A null value means no qualifying sample was observed and says nothing about whether a process is running.
 

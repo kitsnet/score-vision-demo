@@ -19,6 +19,7 @@ ROLES = ("camera_provider", "pose_estimator", "pose_viewer", "mw_com_config", "v
 CAMERA = "Vision/Camera"
 POSE = "Vision/Pose"
 STATUS = "Vision/Status"
+PIPELINE = "Vision/PipelineStatus"
 OFFER_CONTROL = "LaunchManager/StateManager/Instance"
 USE_CONTROL = "StateManager/LaunchManager/Instance"
 
@@ -94,17 +95,33 @@ class ManifestTest(unittest.TestCase):
         for role, content in manifests.items():
             self.assertEqual((DIRECTORY / "manifests" / f"{role}.json").read_text(), content)
 
-    def test_managed_diagnostics_only_extends_camera_and_pose(self):
+    def test_managed_diagnostics_isolates_gateway(self):
         uid = self.identities["vision_diagnostics"]["uid"]
+        gateway_uid = self.identities["sovd_gateway"]["uid"]
         self.assertFalse(self.identities["vision_diagnostics"]["managed"])
+        self.assertFalse(self.identities["sovd_gateway"]["managed"])
         directory = DIRECTORY / "sovd_manifests"
-        self.assertEqual({path.stem for path in directory.glob("*.json")}, {*ROLES, "vision_diagnostics"})
+        self.assertEqual(
+            {path.stem for path in directory.glob("*.json")}, {*ROLES, "vision_diagnostics", "sovd_gateway"}
+        )
         observer = json.loads((directory / "vision_diagnostics.json").read_text())
         self.assertEqual(observer["global"], {"asil-level": "QM", "applicationID": 11007})
-        self.assertEqual([entry["instanceSpecifier"] for entry in observer["serviceInstances"]], [CAMERA, POSE])
         self.assertEqual(
-            [entry["serviceTypeName"] for entry in observer["serviceTypes"]], ["/Vision/Camera", "/Vision/Pose"]
+            [entry["instanceSpecifier"] for entry in observer["serviceInstances"]], [CAMERA, POSE, PIPELINE]
         )
+        self.assertEqual(
+            [entry["serviceTypeName"] for entry in observer["serviceTypes"]],
+            ["/Vision/Camera", "/Vision/Pose", "/Vision/PipelineStatus"],
+        )
+        gateway = json.loads((directory / "sovd_gateway.json").read_text())
+        self.assertEqual(gateway["global"], {"asil-level": "QM", "applicationID": 11008})
+        self.assertEqual(gateway["serviceTypes"], observer["serviceTypes"][-1:])
+        self.assertEqual(gateway["serviceInstances"], observer["serviceInstances"][-1:])
+        self.assertEqual(gateway["serviceTypes"][0]["bindings"][0]["serviceId"], 50007)
+        (pipeline,) = gateway["serviceInstances"][0]["instances"]
+        self.assertEqual(pipeline["permission-checks"], "strict")
+        self.assertEqual(pipeline["allowedProvider"], {"QM": [uid]})
+        self.assertEqual(pipeline["allowedConsumer"], {"QM": [gateway_uid]})
         for role in ROLES:
             with self.subTest(role=role):
                 expected = json.loads((DIRECTORY / "manifests" / f"{role}.json").read_text())
@@ -133,6 +150,23 @@ class ManifestTest(unittest.TestCase):
                     )
                 )
 
+    def test_pipeline_service_id_is_reserved_only_with_diagnostics(self):
+        def generate(diagnostics):
+            return dict(
+                lifecycle_manifests(
+                    SERVICE_TEMPLATE,
+                    CONTROL_TEMPLATE,
+                    self.identities,
+                    deterministic=True,
+                    diagnostics=diagnostics,
+                    occupied_service_ids={50007},
+                )
+            )
+
+        self.assertEqual(set(generate(False)), set(ROLES))
+        with self.assertRaisesRegex(ValueError, "already in use"):
+            generate(True)
+
     def test_randomized_managed_mode(self):
         with patch("secrets.randbelow", side_effect=[13, 57]):
             manifests = dict(lifecycle_manifests(SERVICE_TEMPLATE, CONTROL_TEMPLATE, self.identities))
@@ -155,19 +189,25 @@ class ManifestTest(unittest.TestCase):
         for manifest in manifests.values():
             self.assertNotIn(STATUS, manifest)
 
-    def test_standalone_diagnostics_reserves_only_camera_and_pose(self):
+    def test_standalone_diagnostics_gateway_receives_only_pipeline_status(self):
         roles = {role: json.loads(data) for role, data in role_manifests(SERVICE_TEMPLATE, 1000, diagnostics=True)}
         observer = roles["vision_diagnostics"]
         self.assertEqual(observer["global"]["applicationID"], 11007)
-        self.assertEqual(len({role["global"]["applicationID"] for role in roles.values()}), 4)
-        self.assertEqual(observer["serviceTypes"], roles["pose_viewer"]["serviceTypes"])
-        self.assertEqual([entry["instanceSpecifier"] for entry in observer["serviceInstances"]], [CAMERA, POSE])
+        self.assertEqual(len({role["global"]["applicationID"] for role in roles.values()}), 5)
+        gateway = roles["sovd_gateway"]
+        self.assertEqual(gateway["global"]["applicationID"], 11008)
+        self.assertEqual(observer["serviceTypes"], roles["pose_viewer"]["serviceTypes"] + gateway["serviceTypes"])
+        self.assertEqual(gateway["serviceInstances"], observer["serviceInstances"][-1:])
+        self.assertEqual(len({t["bindings"][0]["serviceId"] for t in observer["serviceTypes"]}), 3)
+        self.assertEqual(
+            [entry["instanceSpecifier"] for entry in observer["serviceInstances"]], [CAMERA, POSE, PIPELINE]
+        )
         for role in roles.values():
             for service in role["serviceInstances"]:
                 (instance,) = service["instances"]
                 self.assertEqual(instance["allowedConsumer"], {"QM": [1000]})
                 (event,) = instance["events"]
-                expected = (3, 16) if service["instanceSpecifier"] == CAMERA else (2, 12)
+                expected = {CAMERA: (3, 16), POSE: (2, 12), PIPELINE: (1, 8)}[service["instanceSpecifier"]]
                 self.assertEqual((event["maxSubscribers"], event["numberOfSampleSlots"]), expected)
 
     def test_linux_managed_mode_avoids_retained_lola_ids(self):
@@ -203,7 +243,8 @@ class ManifestTest(unittest.TestCase):
             "vision_control": "CTRL",
             "launch_manager": "LCLM",
             "datarouter": "DR",
-            "vision_diagnostics": "SOVD",
+            "vision_diagnostics": "VDIA",
+            "sovd_gateway": "SOVD",
         }
         directory = DIRECTORY / "logging"
         self.assertEqual({path.stem for path in directory.glob("*.json")}, set(expected_ids))
@@ -218,7 +259,10 @@ class ManifestTest(unittest.TestCase):
                     self.assertFalse(config["dynamicDatarouterIdentifiers"])
 
     def test_launch_config(self):
-        self.assertEqual(set(self.identities), (set(ROLES) - {"mw_com_config"}) | {"datarouter", "vision_diagnostics"})
+        self.assertEqual(
+            set(self.identities),
+            (set(ROLES) - {"mw_com_config"}) | {"datarouter", "vision_diagnostics", "sovd_gateway"},
+        )
         for key in ("uid", "gid"):
             ids = [identity[key] for identity in self.identities.values()]
             self.assertTrue(all(1024 <= value < 65534 for value in ids), ids)

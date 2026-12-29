@@ -272,6 +272,8 @@ int main(int argc, char** argv)
     const std::string_view service(argv[5]);
     if (service == "Camera")
         return probe_vision<vision::Camera>(operation);
+    if (service == "PipelineStatus")
+        return probe_vision<vision::PipelineStatus>(operation);
     if (service == "Status")
         return probe_vision<vision::Status>(operation);
     if (service != "Pose")

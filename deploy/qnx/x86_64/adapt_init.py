@@ -78,9 +78,16 @@ def main():
     if args.diagnostics:
         build = replace_once(
             build,
+            "    /opt/score-vision/lifecycle/bin/startup.sh\n",
+            """    /opt/score-vision/lifecycle/bin/startup.sh
+    /opt/score-vision/lifecycle/bin/start-sovd diagnostics </dev/null &
+""",
+        )
+        build = replace_once(
+            build,
             "    waitfor /dev/socket\n",
             """    waitfor /dev/socket
-    /opt/score-vision/lifecycle/bin/start-sovd </dev/null &
+    /opt/score-vision/lifecycle/bin/start-sovd gateway </dev/null &
 """,
         )
     # io-sock's credential-only privilege drop is for systems without secpol.

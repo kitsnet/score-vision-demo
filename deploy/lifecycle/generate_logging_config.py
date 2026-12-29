@@ -33,7 +33,7 @@ def main():
         }
         if role == "vision_control":
             config["contextConfigs"] = [{"name": "CTRL", "logLevel": "kInfo"}]
-        if role == "vision_diagnostics":
+        if role in ("vision_diagnostics", "sovd_gateway"):
             config["contextConfigs"] = [{"name": "DIAG", "logLevel": "kInfo"}]
         if managed:
             config["contextConfigs"] = [

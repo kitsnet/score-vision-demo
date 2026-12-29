@@ -41,10 +41,10 @@ TEST_F(SnapshotFixture, EmptySceneIsFreshAndExpiresIndependentlyOfVideo)
     const auto sample = pipeline.read(start + 105 * ms);
     EXPECT_EQ(sample.camera_epoch, 1);
     EXPECT_EQ(sample.camera_sequence, 4);
-    EXPECT_EQ(sample.camera_age_ms, 5);
+    EXPECT_EQ(sample.camera_capture_ns, source->capture_ns);
     EXPECT_EQ(sample.estimator_epoch, 7);
     EXPECT_EQ(sample.pose_sequence, 1);
-    EXPECT_EQ(sample.pose_age_ms, 105);
+    EXPECT_EQ(sample.pose_capture_ns, start);
     EXPECT_EQ(sample.inference_us, 65'000);
     EXPECT_EQ(pipeline.read(start + 1000 * ms).estimator_epoch, 0);
     EXPECT_EQ(pipeline.read(start + 1000 * ms).camera_epoch, 1);
@@ -91,7 +91,7 @@ TEST_F(SnapshotFixture, RejectsInvalidAndOutOfOrderSamples)
     EXPECT_EQ(pipeline.read(finish).estimator_epoch, 0);
     source->capture_ns += ms;
     pipeline.observe(*source, finish);
-    EXPECT_EQ(pipeline.read(finish).camera_age_ms, 75);
+    EXPECT_EQ(pipeline.read(finish).camera_capture_ns, start);
 }
 }  // namespace
 }  // namespace vision

@@ -16,7 +16,7 @@ use std::time::Duration;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
 
-// Matches Snapshot in snapshot.h. No LoLa pointers cross this boundary.
+// Matches Snapshot in reading.h. No LoLa pointers cross this boundary.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct Snapshot {
@@ -30,17 +30,17 @@ struct Snapshot {
 }
 
 extern "C" {
-    fn vision_open(manifest: *const c_char) -> *mut c_void;
-    fn vision_poll(observer: *mut c_void) -> Snapshot;
-    fn vision_close(observer: *mut c_void);
+    fn pipeline_open(manifest: *const c_char) -> *mut c_void;
+    fn pipeline_poll(subscriber: *mut c_void) -> Snapshot;
+    fn pipeline_close(subscriber: *mut c_void);
 }
 
-struct Observer(*mut c_void);
+struct Subscriber(*mut c_void);
 
-impl Drop for Observer {
+impl Drop for Subscriber {
     fn drop(&mut self) {
         // The current-thread runtime owns the only handle. All polls have returned.
-        unsafe { vision_close(self.0) };
+        unsafe { pipeline_close(self.0) };
     }
 }
 
@@ -109,7 +109,7 @@ impl Drop for SocketDirectory {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let (Some(manifest), Some(directory), None) = (args.next(), args.next(), args.next()) else {
-        return Err("usage: vision_diagnostics <manifest.json> <new-socket-directory>".into());
+        return Err("usage: sovd_gateway <manifest.json> <new-socket-directory>".into());
     };
     let manifest = CString::new(manifest.as_bytes())?;
     let (tx, rx) = watch::channel(Snapshot::default());
@@ -133,7 +133,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // C++ copies the manifest path during initialization. Only this task polls.
-    let observer = Observer(unsafe { vision_open(manifest.as_ptr()) });
+    let subscriber = Subscriber(unsafe { pipeline_open(manifest.as_ptr()) });
 
     // Only the local user may connect. Never reuse an existing directory.
     std::fs::DirBuilder::new().mode(0o700).create(&directory)?;
@@ -153,7 +153,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tokio::select! {
             result = &mut serve => return Ok(result?),
             _ = interval.tick() => {
-                tx.send_replace(unsafe { vision_poll(observer.0) });
+                tx.send_replace(unsafe { pipeline_poll(subscriber.0) });
             }
         }
     }

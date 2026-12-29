@@ -2,7 +2,7 @@
 
 Use these attended tests to check startup identities, effective authorization and recovery on the board. You can crash the camera, estimator or viewer, suspend any of the four managed applications, or stall the estimator loop. Start with the read-only [startup checks](#observe-startup).
 
-The observer runs on your workstation. It reads the QNX boot record, process table and selected log lines over the Debug Probe. The Pi needs no QNX SSH service. Only the authorization trial includes a test executable, which the workstation invokes over UART. Launch Manager and the Vision State Manager own recovery.
+The observer runs on your workstation. It reads the QNX boot record, process table and selected log lines over the Debug Probe. The Pi needs no QNX SSH service. The authorization trial adds a test probe. The local OpenSOVD trial adds the SDK curl client. Launch Manager and the Vision State Manager own recovery.
 
 ## Prepare the board
 
@@ -25,6 +25,18 @@ python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --pr
 ```
 
 The runner checks FullVision, all four Alive monitors and workload progress. The observer then matches the immutable policy and Launch Manager from boot to the running system. Each role must start and report ready once, with the expected parent, executable, credentials and QNX security type. The estimator must report one Camera subscription and the viewer one each to Camera and Pose. This is a startup snapshot. It does not test which operations the policy denies.
+
+## Check local OpenSOVD
+
+Attach the IMX708 camera and stage the [multimedia dependencies](../../deploy/qnx/rpi5/README.md#managed-multimedia-image). The following command selects the [SOVD firmware image](../../deploy/qnx/rpi5/README.md#local-opensovd-image). It runs without a display and injects no fault.
+
+```sh
+python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --profile movenet-headless --sovd
+```
+
+The [observer](../../tests/qnx/pi5_sovd.py) checks managed vision first. It then starts the diagnostics publisher and gateway under separate credentials, reads `pipeline.status` through the private Unix socket as the gateway user and matches both readings to Camera and Pose log records. Look for advancing camera and pose sequences, a single subscription to each service and continued pose publication after both processes stop.
+
+With permission to crash the estimator once, add `--kill-estimator`. The observer waits for the first successful read before sending SIGKILL. It checks automatic recovery, the same camera epoch, a fresh estimator epoch and unchanged diagnostics PIDs and subscriptions. No other fault or authorization scenario can be combined with `--sovd`. The image remains in the scratch slot after the [return to Pi OS](#read-the-result). [Recorded Pi 5 results](../verification/pi5-bring-up.md#local-opensovd-with-live-movenet)
 
 ## Check effective authorization
 

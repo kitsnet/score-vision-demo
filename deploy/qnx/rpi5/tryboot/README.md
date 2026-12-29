@@ -55,6 +55,8 @@ A pass requires the trial partition and expected IFS size on UART, immutable pol
 
 For additional checks of manager and child identity, security types and LoLa subscriptions, use the [Pi 5 Lifecycle observer](../../../../docs/quickstart/pi5-lifecycle.md). On a synthetic or headless MoveNet trial you can explicitly authorize a crash of the camera, estimator or viewer, suspend any of the four managed applications, or stall the estimator loop. Choose one scenario per boot. Only the [recovery budget test](../../../../docs/quickstart/pi5-lifecycle.md#exhaust-the-recovery-budget) authorizes five successive estimator crashes.
 
+The [local OpenSOVD trial](../../../../docs/quickstart/pi5-lifecycle.md#check-local-opensovd) uses the observer's `--sovd` flag with `movenet-headless`. It selects the SOVD image, checks vision progress before launching diagnostics and reads the gateway through its private Unix socket.
+
 The observer's [authorization test](../../../../docs/quickstart/pi5-lifecycle.md#check-effective-authorization) selects a separate synthetic image with the AArch64 probe. It can repeat checks after a single estimator crash. The base trial command never selects this image.
 
 ## Local return by button or timeout

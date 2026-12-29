@@ -19,7 +19,7 @@ The common startup script invokes `secpolpush` and verifies the kernel reports a
 | --- | --- |
 | `/proc/boot/secpol.bin` | Immutable policy compiled from the reviewed sources with SDP 8.0.5 |
 | `/opt/score-vision/lifecycle/bin` | Read-only managed executables, boot script and console log writer |
-| `/opt/score-vision/lifecycle/etc` | Read-only compiled Launch Manager configuration, logging configuration and six LoLa manifests |
+| `/opt/score-vision/lifecycle/etc` | Read-only compiled Launch Manager configuration, logging configuration and six LoLa manifests (eight with SOVD) |
 | `/tmp_discovery` | Root-owned QNX6 mount point with writable LoLa discovery leaves and partial-restart markers |
 | `/var/score-vision` | Link to the runtime directory on QNX6. Its `etc` link resolves the existing relative configuration paths to the IFS. |
 | `/var/score-vision/render/latest.ppm` | Atomically replaced viewer output. The live PPM and its temporary replacement each need about 900 KiB. |
@@ -32,7 +32,9 @@ The IFS rules consume the same lifecycle packaging targets and generated manifes
 
 ## Local OpenSOVD on QNX x86_64
 
-The optional `//deploy/qnx:sovd_image` adds two LoLa manifests, a [startup wrapper](../deploy/qnx/x86_64/start-sovd), both diagnostic executables, the SDK curl client and a [dedicated policy variant](../deploy/qnx/security/README.md). The [managed KVM test](testing.md#sovd-build-verification) boots this image. After Launch Manager starts, `vision_diagnostics` publishes `Vision/PipelineStatus` on service ID **50007** independently of networking. Once `io-sock` creates `/dev/socket`, the guest starts `sovd_gateway`. Both processes write DIAG subscription records to the console.
+The optional `//deploy/qnx:sovd_image` adds two LoLa manifests, a [startup wrapper](../deploy/qnx/common/start-sovd), both diagnostic executables, the SDK curl client and a [dedicated policy variant](../deploy/qnx/security/README.md). The [managed KVM test](testing.md#sovd-build-verification) boots this image. After Launch Manager starts, `vision_diagnostics` publishes `Vision/PipelineStatus` on service ID **50007** independently of networking. Once `io-sock` creates `/dev/socket`, the guest starts `sovd_gateway`. Both processes write DIAG subscription records to the console.
+
+The [Pi 5 variant](../deploy/qnx/rpi5/README.md#local-opensovd-image) uses the same launcher and credentials. It leaves both processes off until the UART observer starts them.
 
 From the trusted guest shell, use the gateway identity to query the local endpoint.
 

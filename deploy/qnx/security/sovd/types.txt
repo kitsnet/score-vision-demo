@@ -1,0 +1,2 @@
+# Only the optional x86_64 observer participates in LoLa under this type.
+type vision_diagnostics_t, vision_lola;

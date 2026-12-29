@@ -39,6 +39,7 @@ rust_binary(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     visibility = [
+        "//deploy/qnx:__pkg__",
         "//tests:__pkg__",
         "//tests/qnx:__pkg__",
     ],
@@ -52,11 +53,6 @@ rust_binary(
         "@score_diagnostics//score/opensovd-core:serde",
         "@score_diagnostics//score/opensovd-core:tokio",
     ],
-)
-
-exports_files(
-    ["logging.json"],
-    visibility = ["//tests:__pkg__"],
 )
 
 cc_test(

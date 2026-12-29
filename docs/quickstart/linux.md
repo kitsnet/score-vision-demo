@@ -34,7 +34,7 @@ For this optional Linux x86_64 run, use a fresh directory. The extra LoLa subscr
 bazel build --lockfile_mode=error --config=sovd-linux //apps/vision_diagnostics \
   //apps/camera_provider //apps/pose_estimator //apps/pose_viewer //deploy/lifecycle:standalone_logging_config
 python3 generate_manifests.py --diagnostics build/observed
-MW_LOG_CONFIG_FILE=apps/vision_diagnostics/logging.json \
+MW_LOG_CONFIG_FILE=bazel-bin/deploy/lifecycle/standalone_logging/vision_diagnostics.json \
   bazel-bin/apps/vision_diagnostics/vision_diagnostics build/observed/vision_diagnostics.json build/observed/sovd
 ```
 

@@ -17,6 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--diagnostics", action="store_true")
     args = parser.parse_args()
     build = args.upstream.read_text()
     build = replace_once(build, "startup.sh = {\n", "startup.sh = {\n    set -e\n")
@@ -74,6 +75,14 @@ def main():
     fi
 """,
     )
+    if args.diagnostics:
+        build = replace_once(
+            build,
+            "    waitfor /dev/socket\n",
+            """    waitfor /dev/socket
+    /opt/score-vision/lifecycle/bin/start-sovd </dev/null &
+""",
+        )
     # io-sock's credential-only privilege drop is for systems without secpol.
     build = replace_once(build, "    sysctl -w qnx.sec.droproot=33:33\n", "")
     args.output.write_text(build)

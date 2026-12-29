@@ -12,6 +12,10 @@ bazel build --lockfile_mode=error --config=qnx-aarch64 //deploy/qnx/security:pol
 
 A focused check of the public S-CORE integration and pinned modules found no reusable policy fragment composer. The x86_64 and AArch64 configurations resolve the same multiarch SDK archive. The Linux-host tool produces a binary policy for the selected SDP format without taking a guest CPU option. Both autonomous IFS deployments include this policy. [QNX secpolcompile](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/s/secpolcompile.html) · [SDK and licensing](../../../docs/testing.md#qnx-8-with-lola-in-qemu)
 
+## Optional QNX x86_64 observer
+
+Only `//deploy/qnx:sovd_image` uses `:sovd_policy`. It extends the reviewed x86_64 sources with the [observer type and LoLa membership](sovd/types.txt) and [io-sock permissions](processes/vision_diagnostics.txt). Declare the observer before `lola.txt`. With the opposite order, the policy compiled but the observer could not start its LoLa endpoint. The policy stays immutable. Launch Manager receives no additional transition or credential grants. The [managed observer scenario](../../../docs/testing.md#sovd-build-verification) checks credentials, authorization and recovery in a fresh KVM guest.
+
 ## Pi 5 policy composition
 
 [BUILD.bazel](BUILD.bazel) adds the [board services](processes/rpi5_board.txt), [I²C](processes/rpi5_i2c.txt), [DRM](processes/rpi5_drm.txt), [Screen](processes/rpi5_screen.txt) and [Sensor](processes/rpi5_sensor.txt) rules to the common inputs. The three multimedia services share a [RAM mapping rule](processes/rpi5_multimedia.txt) and [credential transitions](processes/rpi5_credentials.txt.in) rendered from the role identities.

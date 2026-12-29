@@ -19,10 +19,10 @@ DEPLOYMENT_CONTROL_ID = 50003
 DEPLOYMENT_SERVICE_IDS = (*DEPLOYMENT_VISION_IDS.values(), DEPLOYMENT_CONTROL_ID)
 
 
-def managed_manifests(vision, control, identities, vision_ids, control_id):
-    """Compose the six role documents from parsed templates and explicit IDs."""
+def managed_manifests(vision, control, identities, vision_ids, control_id, *, diagnostics=False):
+    """Compose the role documents from parsed templates and explicit IDs."""
     uids = {role: credentials["uid"] for role, credentials in identities.items()}
-    roles = vision_manifests(vision, vision_ids, uids, managed=True)
+    roles = vision_manifests(vision, vision_ids, uids, managed=True, diagnostics=diagnostics)
     state_manager = roles.pop("vision_state_manager")
     deployment = deepcopy(control)
     deployment["serviceTypes"][0]["bindings"][0]["serviceId"] = control_id
@@ -45,7 +45,9 @@ def managed_manifests(vision, control, identities, vision_ids, control_id):
     return roles
 
 
-def lifecycle_manifests(vision_template, control_template, identities, *, deterministic=False, occupied_service_ids=()):
+def lifecycle_manifests(
+    vision_template, control_template, identities, *, deterministic=False, diagnostics=False, occupied_service_ids=()
+):
     """Select IDs once per deployment and serialize each completed role once."""
     if deterministic and set(occupied_service_ids).intersection(DEPLOYMENT_SERVICE_IDS):
         raise ValueError("fixed service IDs are already in use on this target")
@@ -56,4 +58,6 @@ def lifecycle_manifests(vision_template, control_template, identities, *, determ
     else:
         vision_ids = random_vision_ids(vision, managed=True, occupied_service_ids=occupied_service_ids)
         control_id = 51000 + secrets.randbelow(8000)
-    return serialize_manifests(managed_manifests(vision, control, identities, vision_ids, control_id))
+    return serialize_manifests(
+        managed_manifests(vision, control, identities, vision_ids, control_id, diagnostics=diagnostics)
+    )

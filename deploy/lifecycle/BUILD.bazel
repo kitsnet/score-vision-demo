@@ -31,8 +31,11 @@ _LOGGING_ROLES = [
     "pose_estimator",
     "pose_viewer",
     "vision_control",
+    "vision_diagnostics",
     "vision_state_manager",
 ]
+
+_DEFAULT_LOGGING = ["logging/" + role + ".json" for role in _LOGGING_ROLES if role != "vision_diagnostics"]
 
 _MANIFESTS = [
     "manifests/camera_provider.json",
@@ -90,7 +93,7 @@ genrule(
 
 pkg_files(
     name = "bundle_logging_config",
-    srcs = [":logging_config"],
+    srcs = _DEFAULT_LOGGING,
     attributes = pkg_attributes(mode = "0444"),
     prefix = "etc/logging",
     strip_prefix = strip_prefix.files_only(),
@@ -98,7 +101,7 @@ pkg_files(
 
 pkg_files(
     name = "qnx_logging_config",
-    srcs = [":logging_config"],
+    srcs = _DEFAULT_LOGGING,
     attributes = pkg_attributes(mode = "0444"),
     prefix = "/opt/score-vision/lifecycle/etc/logging",
     strip_prefix = strip_prefix.files_only(),
@@ -331,27 +334,48 @@ pkg_files(
     ],
 )
 
-genrule(
-    name = "deployment_manifests",
-    srcs = [
-        ":control_manifest_template",
-        "identities.json",
-        "//:vision_manifest_template",
-    ],
-    outs = _MANIFESTS,
-    cmd = "$(execpath :generate_deployment_manifests) " +
-          "$(location //:vision_manifest_template) $(location :control_manifest_template) " +
-          "$(location identities.json) $(RULEDIR)/manifests",
-    tools = [":generate_deployment_manifests"],
-)
+[
+    genrule(
+        name = prefix + "deployment_manifests",
+        srcs = [
+            ":control_manifest_template",
+            "identities.json",
+            "//:vision_manifest_template",
+        ],
+        outs = [prefix + path for path in _MANIFESTS] + (["sovd_manifests/vision_diagnostics.json"] if prefix else []),
+        cmd = "$(execpath :generate_deployment_manifests) " +
+              "$(location //:vision_manifest_template) $(location :control_manifest_template) " +
+              "$(location identities.json) $(RULEDIR)/" + prefix + "manifests" + (" --diagnostics" if prefix else ""),
+        tools = [":generate_deployment_manifests"],
+    )
+    for prefix in [
+        "",
+        "sovd_",
+    ]
+]
+
+[
+    pkg_files(
+        name = "qnx_" + prefix + "manifests",
+        srcs = [":" + prefix + "deployment_manifests"],
+        attributes = pkg_attributes(mode = "0444"),
+        prefix = "/opt/score-vision/lifecycle/etc",
+        strip_prefix = strip_prefix.files_only(),
+        target_compatible_with = ["@platforms//os:qnx"],
+        visibility = ["//deploy/qnx:__pkg__"],
+    )
+    for prefix in [
+        "",
+        "sovd_",
+    ]
+]
 
 pkg_files(
-    name = "qnx_manifests",
-    srcs = [":deployment_manifests"],
+    name = "qnx_sovd_logging",
+    srcs = ["logging/vision_diagnostics.json"],
     attributes = pkg_attributes(mode = "0444"),
-    prefix = "/opt/score-vision/lifecycle/etc",
+    prefix = "/opt/score-vision/lifecycle/etc/logging",
     strip_prefix = strip_prefix.files_only(),
-    target_compatible_with = ["@platforms//os:qnx"],
     visibility = ["//deploy/qnx:__pkg__"],
 )
 
@@ -374,6 +398,7 @@ py_test(
         ":logging_config",
         ":multimedia_platform_config",
         ":platform_config",
+        ":sovd_deployment_manifests",
     ],
     deps = [
         ":manifests",

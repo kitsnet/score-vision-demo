@@ -1,0 +1,18 @@
+#!/bin/sh
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+set -eu
+
+deployment=/opt/score-vision/lifecycle
+. "$deployment/etc/identities.sh"
+export MW_LOG_CONFIG_FILE="$deployment/etc/logging/vision_diagnostics.json"
+test -r "$MW_LOG_CONFIG_FILE"
+cd /var/score-vision
+umask 077
+if [ ! -d diagnostics ]; then
+    mkdir diagnostics
+    chown "$vision_diagnostics_credentials" diagnostics
+fi
+exec on -T "$vision_diagnostics_type" -u "$vision_diagnostics_credentials" \
+    "$deployment/bin/vision_diagnostics" etc/vision_diagnostics.json /var/score-vision/diagnostics/private

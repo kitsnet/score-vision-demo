@@ -30,6 +30,21 @@ Bazel generates the deployment manifests from the same Vision and Lifecycle Cont
 
 The IFS rules consume the same lifecycle packaging targets and generated manifests. `deploy/qnx/x86_64/` supplies the QEMU adaptation and `deploy/qnx/rpi5/` contains the BCM2712 board setup. `deploy/qnx/common/` owns the lifecycle bootstrap and log retention. The policy source and compilation instructions are shared across architectures. [Policy maintenance](../deploy/qnx/security/README.md)
 
+## Local OpenSOVD on QNX x86_64
+
+The optional `//deploy/qnx:sovd_image` adds a seventh LoLa manifest, a [startup wrapper](../deploy/qnx/x86_64/start-sovd), the observer, the SDK curl client and a [dedicated policy variant](../deploy/qnx/security/README.md). The [managed KVM test](testing.md#sovd-build-verification) boots this image. The wrapper starts after `io-sock` creates `/dev/socket`, before the guest waits for its Ethernet interface. The observer writes its DIAG subscription records to the console and opens only a Unix socket.
+
+From the trusted guest shell, use the deployed identity to query the observer.
+
+```sh
+. /opt/score-vision/lifecycle/etc/identities.sh
+on -T "$vision_diagnostics_type" -u "$vision_diagnostics_credentials" \
+  curl --fail --max-time 3 --unix-socket /var/score-vision/diagnostics/private/vision.sock \
+  http://localhost/sovd/v1/apps/vision/data/pipeline.status
+```
+
+The [response](architecture.md#local-vision-diagnostics) describes recent samples. An observer failure leaves vision running. There is no automatic observer restart. SIGTERM removes the socket and its private directory. If a crash leaves that directory behind, boot a fresh guest.
+
 ## Inspect and control the guest
 
 Run these commands from the QNX serial shell or an interactive development SSH session.

@@ -21,7 +21,14 @@ def main():
         f"vision_service_ids='{' '.join(map(str, DEPLOYMENT_SERVICE_IDS))}'",
         f"remote_logging={args.remote_logging}",
     ]
-    for role in ("camera_provider", "pose_estimator", "pose_viewer", "vision_control", "datarouter"):
+    for role in (
+        "camera_provider",
+        "pose_estimator",
+        "pose_viewer",
+        "vision_control",
+        "datarouter",
+        "vision_diagnostics",
+    ):
         uid, gid = (identities[role][field] for field in ("uid", "gid"))
         lines.append(f"{role}_credentials={uid}:{gid}")
         lines.append(f"{role}_type={identities[role]['security_type']}")

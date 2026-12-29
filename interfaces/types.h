@@ -70,6 +70,21 @@ struct Pose
     static constexpr const char* name = "Pose";
 };
 
+// All times are CLOCK_MONOTONIC. Zero epochs indicate absent samples.
+// The gateway must still expire cached samples if publication stops.
+struct PipelineSnapshot
+{
+    uint64_t camera_epoch{}, camera_sequence{}, camera_capture_ns{};
+    uint64_t estimator_epoch{}, pose_sequence{}, pose_capture_ns{}, inference_us{};
+};
+static_assert(std::is_trivially_copyable_v<PipelineSnapshot>);
+
+struct PipelineStatus
+{
+    using Sample = PipelineSnapshot;
+    static constexpr const char* name = "PipelineStatus";
+};
+
 enum class VisionTarget : uint8_t
 {
     unknown,

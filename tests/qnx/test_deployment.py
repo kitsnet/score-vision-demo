@@ -257,19 +257,24 @@ def check_sovd_snapshot(scenario, socket, identity, expected):
 
 def test_autonomous_managed_sovd(autonomous_scenario, boot_console):
     scenario, guest, identities, pid, boot_started = autonomous_scenario
-    role = "vision_diagnostics"
-    identity = identities[role]
+    identity = identities["sovd_gateway"]
     socket = RUNTIME / "diagnostics/private/vision.sock"
     with observed_lifecycle(scenario):
         overlay = observe_full_vision(scenario, guest, pid, boot_started)
         processes = guest.command("pidin -F '%a %e %n'")
-        observers = [
-            (int(child), int(parent)) for child, parent, exe in PROCESS.findall(processes) if Path(exe).name == role
-        ]
-        assert len(observers) == 1, (processes, boot_console[0][-40:])
-        observer, parent = observers[0]
-        assert parent != pid
-        guest.verify_credentials(observer, identity)
+
+        def independent_process(role):
+            matches = [
+                (int(child), int(parent)) for child, parent, exe in PROCESS.findall(processes) if Path(exe).name == role
+            ]
+            assert len(matches) == 1, (processes, boot_console[0][-40:])
+            child, parent = matches[0]
+            assert parent != pid
+            guest.verify_credentials(child, identities[role])
+            return child
+
+        observer = independent_process("vision_diagnostics")
+        gateway = independent_process("sovd_gateway")
         for directory in (socket.parent.parent, socket.parent):
             attrs = guest.sftp.stat(str(directory))
             assert (attrs.st_uid, attrs.st_gid) == (identity["uid"], identity["gid"])
@@ -285,52 +290,73 @@ def test_autonomous_managed_sovd(autonomous_scenario, boot_console):
         command = guest.identity_command(curl_command(socket, RESOURCE), other)
         status, output, errors = guest.command_result(shlex.join(command))
         assert status == 7 and output.strip() == "000", (status, output, errors)
-        print("PASS: observer rejected PUT and the viewer UID could not connect", flush=True)
+        print("PASS: gateway rejected PUT and the viewer UID could not connect", flush=True)
 
         runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
         probe = Authorization(guest, identities, runfiles / "tests/qnx/authorization_probe")
+        probe.security_policy("diagnostics", role="vision_diagnostics")
+        for role, service in (
+            ("sovd_gateway", "Camera"),
+            ("sovd_gateway", "Pose"),
+            ("sovd_gateway", "Status"),
+            ("vision_diagnostics", "Status"),
+            (VIEWER, "PipelineStatus"),
+        ):
+            manifest = "sovd_gateway.json" if service == "PipelineStatus" else "pose_viewer.json"
+            probe.run(
+                role,
+                "receive",
+                ETC / manifest,
+                service,
+                status=3,
+                evidence=(f"DISCOVERED {service}", CANNOT_OPEN_SHM, f"PROXY_REJECTED {service}"),
+            )
+        for role in ("vision_diagnostics", "sovd_gateway"):
+            probe.run(
+                role,
+                "control",
+                ETC / "vision_control.json",
+                "read",
+                status=3,
+                evidence=(CANNOT_OPEN_SHM, "CONTROL_PROXY_REJECTED"),
+            )
+            probe.run(role, "signal", pid, status=3, evidence=("UNIX_ERROR signal",))
         probe.run(
-            role,
-            "receive",
-            ETC / "pose_viewer.json",
-            "Status",
-            status=3,
-            evidence=("DISCOVERED Status", CANNOT_OPEN_SHM, "PROXY_REJECTED Status"),
-        )
-        probe.run(
-            role,
-            "control",
-            ETC / "vision_control.json",
-            "read",
-            status=3,
-            evidence=(CANNOT_OPEN_SHM, "CONTROL_PROXY_REJECTED"),
-        )
-        probe.run(role, "signal", pid, status=3, evidence=("UNIX_ERROR signal",))
-        probe.run(
-            role,
+            "sovd_gateway",
             "transition",
             "vision_development_t",
             status=3,
             evidence=("SECPOL_RESULT transition vision_development_t Operation not permitted",),
         )
-        probe.run(VIEWER, "create", socket.parent / "probe.tmp", status=3, evidence=("UNIX_ERROR create",))
+        for role in (VIEWER, "vision_diagnostics"):
+            probe.run(role, "create", socket.parent / "probe.tmp", status=3, evidence=("UNIX_ERROR create",))
         for provider in (ESTIMATOR, CAMERA):
             overlay = scenario.fault_and_recover(provider, overlay)
             check_sovd_snapshot(scenario, socket, identity, overlay)
-            guest.verify_credentials(observer, identity)
+            guest.verify_credentials(observer, identities["vision_diagnostics"])
+            guest.verify_credentials(gateway, identity)
 
         pids = scenario.latest_pids()
-        guest.send_signal(observer, signal.SIGTERM)
-        scenario.wait(lambda: not guest.alive(observer), "observer stops independently", timeout=5)
-        guest.command(f"test ! -e {socket.parent}")
-        for service in ("Camera", "Pose"):
-            assert sum(line.rstrip().endswith(f" SUBSCRIBED {service} {observer}") for line in boot_console[0]) == 1, (
+        for service, child in (("Camera", observer), ("Pose", observer), ("PipelineStatus", gateway)):
+            assert sum(line.rstrip().endswith(f" SUBSCRIBED {service} {child}") for line in boot_console[0]) == 1, (
                 boot_console[0][-40:]
             )
+        guest.send_signal(observer, signal.SIGKILL)
+        scenario.wait(lambda: not guest.alive(observer), "diagnostics publisher exits", timeout=5)
+
+        def expired():
+            code, body = request(guest, socket, RESOURCE, "GET", identity=identity)
+            assert code == 200, (code, body)
+            return pipeline_status(json.loads(body)) == (None, None)
+
+        scenario.wait(expired, "gateway expires both samples after diagnostics SIGKILL", timeout=5)
+        guest.send_signal(gateway, signal.SIGTERM)
+        scenario.wait(lambda: not guest.alive(gateway), "gateway stops independently", timeout=5)
+        guest.command(f"test ! -e {socket.parent}")
         after = len(scenario.lines)
         scenario.wait(
             lambda: scenario.rendered_overlay(after, lambda frame: True),
-            "FullVision continues without the observer",
+            "FullVision continues without either diagnostic process",
             timeout=5,
         )
         assert scenario.latest_pids() == pids

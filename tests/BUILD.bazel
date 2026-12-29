@@ -122,6 +122,7 @@ py_test(
         "//apps/camera_provider",
         "//apps/pose_estimator",
         "//apps/pose_viewer",
+        "//apps/sovd_gateway",
         "//apps/vision_diagnostics",
     ],
     tags = [

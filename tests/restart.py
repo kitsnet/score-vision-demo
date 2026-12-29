@@ -31,7 +31,7 @@ class RestartScenario:
         self.directory = directory
         self.output = directory / "latest.ppm"
         self.processes = {}
-        self.logs = {role: [] for role in APPLICATION_IDS}
+        self.logs = {role: [] for role in executables}
         self.configs = {}
         for role, content in role_manifests(
             manifest_path, target.uid, service_ids=service_ids, diagnostics=diagnostics
@@ -44,10 +44,10 @@ class RestartScenario:
     def logging_path(self, role):
         return self.directory / f"logging-{role}.json"
 
-    def start(self, role):
+    def start(self, role, *args):
         log = self.directory / f"{role}-{len(self.logs[role])}.log"
         self.logs[role].append(log)
-        argv = [str(self.executables[role]), str(self.configs[role])]
+        argv = [str(self.executables[role]), str(self.configs[role]), *map(str, args)]
         if role == "pose_viewer":
             argv.append(str(self.output))
         self.processes[role] = self.target.start(argv, log, env={"MW_LOG_CONFIG_FILE": str(self.logging_path(role))})
@@ -97,7 +97,7 @@ class RestartScenario:
         assert status == -signal.SIGKILL, f"{role} exited with status {status} after SIGKILL"
 
     def close(self):
-        for role in ("pose_viewer", "pose_estimator", "camera_provider"):
+        for role in ("sovd_gateway", "vision_diagnostics", "pose_viewer", "pose_estimator", "camera_provider"):
             process = self.processes.pop(role, None)
             if process is None:
                 continue

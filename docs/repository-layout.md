@@ -29,11 +29,12 @@ Paths are relative to the repository root. Use this table to choose the package 
 
 | Path | What belongs here |
 | --- | --- |
-| [interfaces/](../interfaces/) | Event payloads, validation and service types for Camera, Pose and managed Status. |
+| [interfaces/](../interfaces/) | Event payloads, validation and service types for Camera, Pose, managed Status and optional PipelineStatus. |
 | [apps/camera_provider/](../apps/camera_provider/) | Synthetic and replay sources, plus [IMX708 capture](../apps/camera_provider/imx708.cpp) on the Pi. |
 | [apps/pose_estimator/](../apps/pose_estimator/) | Dummy inference, [MoveNet and runtime loading](../apps/pose_estimator/movenet.cpp), and the [Hailo client](../apps/pose_estimator/hailo_client.h), [worker](../apps/pose_estimator/hailo_worker.cpp) and [YOLO decoder](../apps/pose_estimator/yolo_pose.cpp). |
 | [apps/pose_viewer/](../apps/pose_viewer/) | Matching, rendering, PPM files, QNX Screen output and the recovery HUD. |
-| [apps/vision_diagnostics/](../apps/vision_diagnostics/) | Optional observer for Linux and QNX x86_64, including a separate autonomous QNX image. C++ reads LoLa metadata and Rust serves the read-only OpenSOVD resource over a Unix socket. |
+| [apps/vision_diagnostics/](../apps/vision_diagnostics/) | Optional C++ subscriber to Camera and Pose that publishes metadata on Vision/PipelineStatus over LoLa. |
+| [apps/sovd_gateway/](../apps/sovd_gateway/) | C++ PipelineStatus subscriber and Rust OpenSOVD server for local HTTP clients on Linux and QNX x86_64. |
 | [apps/vision_state_manager/](../apps/vision_state_manager/) | Lifecycle calls and Status publication in [main.cpp](../apps/vision_state_manager/main.cpp), bounded retry decisions in [recovery_policy.cpp](../apps/vision_state_manager/recovery_policy.cpp). |
 | [apps/rpi5_camera_probe/](../apps/rpi5_camera_probe/) and [apps/rpi5_screen_probe/](../apps/rpi5_screen_probe/) | Standalone hardware diagnostics for board bring-up. |
 | [libs/application/](../libs/application/) | Command-line startup, signal handling, errors and logging. [Frame timing and epoch generation](../libs/application/BUILD.bazel) have separate targets. |

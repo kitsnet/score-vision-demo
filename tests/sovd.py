@@ -22,40 +22,40 @@ def verify_diagnostics(target, executables, directory, runfiles, service_ids, re
         service_ids,
         diagnostics=True,
     )
-    log = directory / "observer.log"
-    socket = directory / "private/vision.sock"
-    logging = demo.logging_path("vision_diagnostics")
-    observer = target.start(
-        [str(executables["vision_diagnostics"]), str(demo.configs["vision_diagnostics"]), str(socket.parent)],
-        log,
-        env={"MW_LOG_CONFIG_FILE": str(logging)},
-    )
-    demo.processes["vision_diagnostics"] = observer
     try:
-        demo.wait_for(lambda: stat.S_ISSOCK(file_mode(socket)), "local socket created before any provider starts")
-        assert stat.S_IMODE(file_mode(socket.parent)) == 0o700
-        check_pipeline(demo, lambda path, method: request(socket, path, method))
-        observer.send_signal(signal.SIGTERM)
-        exit_code = observer.wait(timeout=5)
-        assert exit_code == 0, exit_code
-        del demo.processes["vision_diagnostics"]
-        assert not file_mode(socket.parent)
-        lines = demo.lines(log)
-        for service in ("Camera", "Pose"):
-            assert sum(line.rstrip().endswith(f" SUBSCRIBED {service} {observer.pid}") for line in lines) == 1, lines
-        before = len(demo.viewer_records("OVERLAY"))
-        demo.wait_for(lambda: demo.overlay_after(before), "vision continues after diagnostics exits")
+        check_pipeline(demo, request, file_mode)
     finally:
-        if observer.poll() is None:
-            observer.send_signal(signal.SIGKILL)
-            observer.wait(timeout=5)
         demo.close()
-        print("\n".join(demo.lines(log)))
+        for role in ("vision_diagnostics", "sovd_gateway"):
+            for log in demo.logs[role]:
+                print("\n".join(demo.lines(log)))
 
 
-def check_pipeline(demo, request):
+def check_pipeline(demo, request, file_mode):
+    def start_gateway(directory):
+        socket = directory / "vision.sock"
+        demo.start("sovd_gateway", directory)
+        demo.wait_for(lambda: stat.S_ISSOCK(file_mode(socket)), "gateway creates a local socket")
+        assert stat.S_IMODE(file_mode(directory)) == 0o700
+        return socket
+
+    def subscriptions(role, *services):
+        lines = demo.lines(demo.logs[role][-1])
+        pid = demo.processes[role].pid
+        for service in services:
+            assert sum(line.rstrip().endswith(f" SUBSCRIBED {service} {pid}") for line in lines) == 1, lines
+
+    def stop(role):
+        process = demo.processes[role]
+        process.send_signal(signal.SIGTERM)
+        exit_code = process.wait(timeout=5)
+        assert exit_code == 0, exit_code
+        del demo.processes[role]
+
+    socket = start_gateway(demo.directory / "private")
+
     def get(path):
-        code, content = request(path, "GET")
+        code, content = request(socket, path, "GET")
         assert code == 200, (code, content)
         return json.loads(content)
 
@@ -67,7 +67,7 @@ def check_pipeline(demo, request):
     assert status() == (None, None)
     schema = get(RESOURCE + "?include-schema=true")["schema"]
     assert set(schema["properties"]["data"]["properties"]) == {"camera", "pose"}
-    code, content = request(RESOURCE, "PUT")
+    code, content = request(socket, RESOURCE, "PUT")
     assert code == 405, (code, content)
 
     def active():
@@ -82,6 +82,7 @@ def check_pipeline(demo, request):
             demo.logs["pose_estimator"][-1], "POSE"
         )
 
+    demo.start("vision_diagnostics")
     demo.start("pose_viewer")
     demo.start("pose_estimator")
     demo.start("camera_provider")
@@ -111,3 +112,34 @@ def check_pipeline(demo, request):
         lambda: demo.overlay_after(0, lambda frame: frame.camera_epoch == int(third[0]["epoch"])),
         "viewer recovers alongside diagnostics",
     )
+
+    subscriptions("vision_diagnostics", "Camera", "Pose")
+    demo.kill("vision_diagnostics")
+    demo.wait_for(lambda: status() == (None, None), "gateway expires cached samples without a publisher")
+    demo.start("vision_diagnostics")
+
+    def advanced(previous):
+        current = active()
+        if not current:
+            return None
+        camera, pose = current
+        assert camera["epoch"] == previous[0]["epoch"]
+        assert pose["estimator_epoch"] == previous[1]["estimator_epoch"]
+        return current if int(pose["sequence"]) > int(previous[1]["sequence"]) else None
+
+    fourth = demo.wait_for(lambda: advanced(third), "existing gateway recovers after diagnostics SIGKILL")
+    demo.wait_for(lambda: published(*fourth), "recovered diagnostics match both publishers")
+    subscriptions("sovd_gateway", "PipelineStatus")
+    demo.kill("sovd_gateway")
+    # SIGKILL leaves a socket behind. Never reuse that directory.
+    socket = start_gateway(demo.directory / "replacement")
+    fifth = demo.wait_for(lambda: advanced(fourth), "replacement gateway receives new PipelineStatus events")
+    demo.wait_for(lambda: published(*fifth), "replacement gateway matches both publishers")
+
+    subscriptions("vision_diagnostics", "Camera", "Pose")
+    subscriptions("sovd_gateway", "PipelineStatus")
+    stop("sovd_gateway")
+    assert not file_mode(socket.parent)
+    stop("vision_diagnostics")
+    before = len(demo.viewer_records("OVERLAY"))
+    demo.wait_for(lambda: demo.overlay_after(before), "vision continues after diagnostics exits")

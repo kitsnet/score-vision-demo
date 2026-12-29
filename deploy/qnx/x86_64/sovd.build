@@ -1,4 +1,4 @@
-# The test client runs inside the guest, using the observer's Unix socket.
+# The test client runs inside the guest, using the gateway's Unix socket.
 curl
 libcurl.so.12
 libcares.so.8

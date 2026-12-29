@@ -8,13 +8,6 @@
 
 namespace vision
 {
-// Plain C ABI shared with main.rs. A zero epoch means there is no fresh sample.
-struct Snapshot
-{
-    uint64_t camera_epoch{}, camera_sequence{}, camera_age_ms{};
-    uint64_t estimator_epoch{}, pose_sequence{}, pose_age_ms{}, inference_us{};
-};
-
 class Pipeline
 {
   public:
@@ -54,16 +47,16 @@ class Pipeline
         pose_ = {pose.estimator_epoch, pose.id.sequence, pose.capture_ns, pose.start_ns, pose.end_ns};
     }
 
-    Snapshot read(uint64_t now) const
+    PipelineSnapshot read(uint64_t now) const
     {
         if (!fresh(camera_ns_, now))
             return {};
-        Snapshot result{camera_.epoch, camera_.sequence, (now - camera_ns_) / 1'000'000};
+        PipelineSnapshot result{camera_.epoch, camera_.sequence, camera_ns_};
         if (fresh(pose_.capture, now))
         {
             result.estimator_epoch = pose_.epoch;
             result.pose_sequence = pose_.sequence;
-            result.pose_age_ms = (now - pose_.capture) / 1'000'000;
+            result.pose_capture_ns = pose_.capture;
             result.inference_us = (pose_.end - pose_.start) / 1'000;
         }
         return result;

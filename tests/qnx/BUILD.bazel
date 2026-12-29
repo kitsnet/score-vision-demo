@@ -95,8 +95,11 @@ py_itf_test(
 )
 
 pkg_files(
-    name = "sovd_observer",
-    srcs = ["//apps/vision_diagnostics"],
+    name = "sovd_processes",
+    srcs = [
+        "//apps/sovd_gateway",
+        "//apps/vision_diagnostics",
+    ],
     attributes = pkg_attributes(mode = "0755"),
     prefix = "/opt/score-vision/bin",
     strip_prefix = strip_prefix.files_only(),
@@ -108,7 +111,7 @@ qnx_ifs(
     name = "sovd_image",
     srcs = [
         ":applications",
-        ":sovd_observer",
+        ":sovd_processes",
         _ENVIRONMENT + ":qnx_config",
     ],
     out = "vision_sovd_qnx.ifs",
@@ -241,7 +244,7 @@ cc_binary(
     target_compatible_with = _QNX_X86_64,
 )
 
-# Each scenario boots a fresh guest. Only managed_sovd needs the observer and Rust.
+# Each scenario boots a fresh guest. Only managed_sovd needs the diagnostics publisher and Rust gateway.
 [
     py_itf_test(
         name = name,

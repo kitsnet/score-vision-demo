@@ -9,6 +9,7 @@ import secrets
 
 from generate_manifests import (
     DEPLOYMENT_VISION_IDS,
+    SOVD_VISION_IDS,
     authorize,
     random_vision_ids,
     serialize_manifests,
@@ -16,7 +17,11 @@ from generate_manifests import (
 )
 
 DEPLOYMENT_CONTROL_ID = 50003
-DEPLOYMENT_SERVICE_IDS = (*DEPLOYMENT_VISION_IDS.values(), DEPLOYMENT_CONTROL_ID)
+
+
+def deployment_service_ids(diagnostics):
+    ids = SOVD_VISION_IDS if diagnostics else DEPLOYMENT_VISION_IDS
+    return (*ids.values(), DEPLOYMENT_CONTROL_ID)
 
 
 def managed_manifests(vision, control, identities, vision_ids, control_id, *, diagnostics=False):
@@ -49,14 +54,17 @@ def lifecycle_manifests(
     vision_template, control_template, identities, *, deterministic=False, diagnostics=False, occupied_service_ids=()
 ):
     """Select IDs once per deployment and serialize each completed role once."""
-    if deterministic and set(occupied_service_ids).intersection(DEPLOYMENT_SERVICE_IDS):
+    if deterministic and set(occupied_service_ids).intersection(deployment_service_ids(diagnostics)):
         raise ValueError("fixed service IDs are already in use on this target")
     vision = json.loads(vision_template.read_text())
     control = json.loads(control_template.read_text())
     if deterministic:
-        vision_ids, control_id = DEPLOYMENT_VISION_IDS, DEPLOYMENT_CONTROL_ID
+        vision_ids = SOVD_VISION_IDS if diagnostics else DEPLOYMENT_VISION_IDS
+        control_id = DEPLOYMENT_CONTROL_ID
     else:
-        vision_ids = random_vision_ids(vision, managed=True, occupied_service_ids=occupied_service_ids)
+        vision_ids = random_vision_ids(
+            vision, managed=True, diagnostics=diagnostics, occupied_service_ids=occupied_service_ids
+        )
         control_id = 51000 + secrets.randbelow(8000)
     return serialize_manifests(
         managed_manifests(vision, control, identities, vision_ids, control_id, diagnostics=diagnostics)

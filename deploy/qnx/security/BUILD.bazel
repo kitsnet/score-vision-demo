@@ -130,7 +130,7 @@ genrule(
     srcs = [
         "types.txt",
         "sovd/types.txt",
-    ] + _COMMON_RULES + ["processes/vision_diagnostics.txt"],
+    ] + _COMMON_RULES + ["processes/sovd_gateway.txt"],
     outs = ["secpol-sovd.bin"],
     cmd = _COMPILE_POLICY,
     exec_compatible_with = _POLICY_EXEC_PLATFORM,

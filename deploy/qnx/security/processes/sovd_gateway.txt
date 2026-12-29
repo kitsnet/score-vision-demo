@@ -1,8 +1,8 @@
 # QEMU's io-sock hosts AF_UNIX sockets and shares its type with PCI and SSH.
-allow vision_diagnostics_t vision_development_t:channel connect;
+allow sovd_gateway_t vision_development_t:channel connect;
 
 # The guest uses the root network stack even for Tokio's local socket pair.
-allow vision_diagnostics_t self:ability {
+allow sovd_gateway_t self:ability {
     nonroot
     network/jailroot
 };

@@ -158,7 +158,7 @@ The QNX standalone test starts individual processes in the upstream-based image.
 
 ## SOVD build verification
 
-The [shared vision observer test](../tests/sovd.py) starts the observer before the three standalone processes, discovers the app over a private Unix socket, reads its schema and checks that PUT returns 405. It compares identifiers with genuine LoLa publisher records, kills and relaunches the estimator and camera separately, and checks that the observer subscribed once per service. The viewer must continue after the observer exits. The same checks run on both platforms with synthetic frames and dummy inference.
+The [shared standalone test](../tests/sovd.py) starts the gateway first, discovers the app over a private Unix socket, reads its schema and checks that PUT returns 405. After the diagnostics publisher and three vision processes start, it compares identifiers with genuine LoLa publisher records. It kills and relaunches the estimator, camera, diagnostics publisher and gateway separately. The gateway must expire cached samples during publisher loss and retain its PipelineStatus subscription through recovery. The replacement gateway uses a fresh socket directory. The viewer must continue after both diagnostic processes exit. Both platforms use synthetic frames and dummy inference.
 
 Run the [Linux test](../tests/sovd_test.py) as an unprivileged user on x86_64 with local IPC and shared memory available. [Manual walkthrough](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket)
 
@@ -166,14 +166,14 @@ Run the [Linux test](../tests/sovd_test.py) as an unprivileged user on x86_64 wi
 bazel test --lockfile_mode=error --config=sovd-linux --nocache_test_results --test_output=errors //tests:sovd_test
 ```
 
-For the [QNX test](../tests/qnx/test_sovd.py), complete the [SDK and KVM setup](#qnx-8-with-lola-in-qemu). The optional target boots its own standalone image in the same isolated network namespace as the restart test. ITF starts the four processes over SSH. The SDK's curl runs inside the guest and sends requests through the Unix socket. The observer opens no TCP port.
+For the [QNX test](../tests/qnx/test_sovd.py), complete the [SDK and KVM setup](#qnx-8-with-lola-in-qemu). The optional target boots its own standalone image in the same isolated network namespace as the restart test. ITF starts the five processes over SSH. The SDK's curl runs inside the guest and sends requests through the Unix socket. The gateway opens no TCP port.
 
 ```sh
 bazel test --lockfile_mode=error --distdir=/path/to/qnx-distdir --config=sovd-qnx-x86_64 \
   --nocache_test_results --test_output=errors //tests/qnx:sovd
 ```
 
-For the [autonomous image](deployment.md#local-opensovd-on-qnx-x86_64), use the same SDK and KVM setup. ITF observes the booted processes and uses a test probe for denied operations. The test compares SOVD reads with the publishers' DIAG records before and after Launch Manager replaces a killed estimator and then a killed camera. It checks the original observer PID and subscriptions, stops the observer with SIGTERM and requires further rendered overlays from the surviving processes.
+For the [autonomous image](deployment.md#local-opensovd-on-qnx-x86_64), use the same SDK and KVM setup. ITF observes the booted processes and uses a test probe for denied operations. The test compares SOVD reads with the publishers' DIAG records before and after Launch Manager replaces a killed estimator and then a killed camera. It verifies both diagnostic PIDs and their subscriptions, checks [denied access to raw data and development channels](security.md#tested-access-under-immutable-qnx-policy), kills the diagnostics publisher and waits for both readings to expire. It stops the gateway with SIGTERM and requires further rendered overlays from the surviving processes.
 
 ```sh
 bazel test --lockfile_mode=error --distdir=/path/to/qnx-distdir --config=sovd-qnx-x86_64 \
@@ -184,7 +184,7 @@ This configuration selects Ferrocene for QNX 8 x86_64 and Linux build tools. Tes
 
 Each HTTP request opens a fresh connection. This catches a failure in Mio 1.2.0 on QNX where only the first connection completed. The [listener patch](../third_party/diagnostics/mio_unix_accept.patch) routes Unix socket accepts through Mio’s existing I/O wrapper. When `accept` returns `WouldBlock`, the wrapper restores the poll selector’s interest in incoming connections. [Core crate patch registration](../third_party/diagnostics/core_mio.patch)
 
-The [snapshot tests](../apps/vision_diagnostics/snapshot_test.cpp) run in the portable suite without middleware. A [Bazel patch](../third_party/diagnostics/core_libraries.patch) exposes the server libraries and schema dependencies from the existing Diagnostics module.
+The [publisher snapshot tests](../apps/vision_diagnostics/snapshot_test.cpp) and [gateway expiry tests](../apps/sovd_gateway/reading_test.cpp) run in the portable suite without middleware. A [Bazel patch](../third_party/diagnostics/core_libraries.patch) exposes the server libraries and schema dependencies from the existing Diagnostics module.
 
 Separately, build the S-CORE OpenSOVD gateway and example client. The upstream tests exercise client requests, gateway authentication and application registration, including reads through the C++ diagnostic bridge.
 

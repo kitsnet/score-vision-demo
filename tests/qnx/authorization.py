@@ -52,8 +52,7 @@ class Authorization:
             assert line.search(log) if isinstance(line, re.Pattern) else line in log, log
         print(f"PASS: {role} {operation} {argument} {service}, status {result}\n{log.strip()}", flush=True)
 
-    def security_policy(self, phase):
-        role = "camera_provider"
+    def security_policy(self, phase, role="camera_provider"):
         development = "vision_development_t"
         unrelated_path = "/dev/vision-secpol-probe"
         self.run(
@@ -113,7 +112,7 @@ class Authorization:
         self.run(viewer, "create", scenario.output.with_name("probe.tmp"), evidence=("UNIX_ALLOWED create",))
         self.run(viewer, "signal", scenario.latest_pids()[viewer], evidence=("UNIX_ALLOWED signal",))
         for role in self.identities:
-            if role == "vision_diagnostics":
+            if role in ("vision_diagnostics", "sovd_gateway"):
                 continue  # Only present in the separate SOVD image.
             for path in (
                 ETC / "launch_manager_config.bin",

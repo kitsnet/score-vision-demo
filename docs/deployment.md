@@ -32,18 +32,18 @@ The IFS rules consume the same lifecycle packaging targets and generated manifes
 
 ## Local OpenSOVD on QNX x86_64
 
-The optional `//deploy/qnx:sovd_image` adds a seventh LoLa manifest, a [startup wrapper](../deploy/qnx/x86_64/start-sovd), the observer, the SDK curl client and a [dedicated policy variant](../deploy/qnx/security/README.md). The [managed KVM test](testing.md#sovd-build-verification) boots this image. The wrapper starts after `io-sock` creates `/dev/socket`, before the guest waits for its Ethernet interface. The observer writes its DIAG subscription records to the console and opens only a Unix socket.
+The optional `//deploy/qnx:sovd_image` adds two LoLa manifests, a [startup wrapper](../deploy/qnx/x86_64/start-sovd), both diagnostic executables, the SDK curl client and a [dedicated policy variant](../deploy/qnx/security/README.md). The [managed KVM test](testing.md#sovd-build-verification) boots this image. After Launch Manager starts, `vision_diagnostics` publishes `Vision/PipelineStatus` on service ID **50007** independently of networking. Once `io-sock` creates `/dev/socket`, the guest starts `sovd_gateway`. Both processes write DIAG subscription records to the console.
 
-From the trusted guest shell, use the deployed identity to query the observer.
+From the trusted guest shell, use the gateway identity to query the local endpoint.
 
 ```sh
 . /opt/score-vision/lifecycle/etc/identities.sh
-on -T "$vision_diagnostics_type" -u "$vision_diagnostics_credentials" \
+on -T "$sovd_gateway_type" -u "$sovd_gateway_credentials" \
   curl --fail --max-time 3 --unix-socket /var/score-vision/diagnostics/private/vision.sock \
   http://localhost/sovd/v1/apps/vision/data/pipeline.status
 ```
 
-The [response](architecture.md#local-vision-diagnostics) describes recent samples. An observer failure leaves vision running. There is no automatic observer restart. SIGTERM removes the socket and its private directory. If a crash leaves that directory behind, boot a fresh guest.
+The [response](architecture.md#local-vision-diagnostics) describes recent samples. If the diagnostics publisher exits, the gateway expires cached samples. Vision continues if either process exits. Neither has automatic restart. SIGTERM to the gateway removes the socket and its private directory. If a crash leaves that directory behind, boot a fresh guest.
 
 ## Inspect and control the guest
 

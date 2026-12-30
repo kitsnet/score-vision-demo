@@ -63,7 +63,27 @@ bazel build --lockfile_mode=error --config=sovd-qnx-aarch64 --define=vision_logg
 
 The audited output is `bazel-bin/deploy/qnx/rpi5/ifs-rpi5-multimedia-sovd.bin`. It includes the [shared launcher](../common/start-sovd), eight LoLa manifests, the diagnostics publisher, the OpenSOVD gateway and the SDK curl client. The audit checks the executables and AArch64 library dependencies and compares the packed policy with the immutable SOVD policy. Other Pi images exclude the launcher, both applications, their manifests and curl.
 
-The image boots into ordinary managed vision. Use the [attended UART trial](../../../docs/quickstart/pi5-lifecycle.md#check-local-opensovd) to start and stop diagnostics around local reads. The gateway needs the existing `io-sock` service for Unix sockets. It opens no TCP port.
+The image boots into ordinary managed vision. Use the [attended UART trial](../../../docs/quickstart/pi5-lifecycle.md#check-local-opensovd) to start and stop diagnostics around local reads. The gateway needs the existing `io-sock` service for Unix sockets. The UART trial opens no TCP port.
+
+### Read OpenSOVD from the host
+
+For a manual demo, boot the SOVD image with the [firmware boot files](#firmware-boot-files) on a trusted, isolated development link. The gateway uses plaintext HTTP. Any client that can reach the selected Pi address can read the metadata. The host needs only Python 3. SSH and host port forwarding are unnecessary.
+
+On the **Pi serial console**, check FullVision and the [Ethernet configuration](#first-boot-and-development-network). Replace `192.0.2.2` below with the IPv4 address assigned to `cgem0`. Use a fresh boot with neither diagnostics process running.
+
+```sh
+ifconfig cgem0
+/opt/score-vision/lifecycle/bin/start-sovd diagnostics </dev/null &
+/opt/score-vision/lifecycle/bin/start-sovd http 192.0.2.2 </dev/null &
+```
+
+On the **host**, use that same Pi address from the repository root.
+
+```sh
+python3 -m apps.sovd_client.main --host 192.0.2.2 --watch
+```
+
+The gateway listens on the selected address at port 8080. [Reading the display](../../../docs/quickstart/virtual-qnx.md#watch-vision-from-the-host) is the same as in QEMU. Stop the client with Ctrl-C. On serial, use `pidin ar` to identify the two executables. Send `kill -TERM` to the verified `sovd_gateway` PID and then the `vision_diagnostics` PID. The managed vision processes continue running.
 
 ## Firmware boot files
 

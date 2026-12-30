@@ -40,7 +40,7 @@ flowchart LR
 
 **Logging.** Applications use Baselibs `mw::log`. The optional S-CORE DataRouter sends verbose DLTv1 records over UDP multicast. The vision processes start and recover independently of Ethernet. [Logging profiles](docs/deployment.md#logging-profiles-and-datarouter) · [Watch remote diagnostics](docs/quickstart/raspberry-pi-5.md#watch-remote-diagnostics)
 
-**Local diagnostics.** The optional diagnostics process publishes frame identities and timing through LoLa. A separate [OpenSOVD gateway](docs/quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) subscribes to this metadata and serves it over a private Unix socket. [QNX KVM tests](docs/testing.md#sovd-build-verification) exercise provider restarts both standalone and under Lifecycle with an enforced security policy. The [Pi 5 trial](docs/quickstart/pi5-lifecycle.md#check-local-opensovd) checks local readings against live IMX708 and MoveNet data.
+**Vision diagnostics.** [Watch live samples from the host](docs/quickstart/virtual-qnx.md#watch-vision-from-the-host) with a Python client. It shows when pose data expires and when the estimator restarts. The OpenSOVD gateway receives frame identities and timing through LoLa and serves them over a [private Unix socket](docs/quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) or opt-in HTTP over TCP. [QNX KVM tests](docs/testing.md#sovd-build-verification) exercise provider restarts both standalone and under Lifecycle with an enforced security policy. On a Pi 5, [read live IMX708 and MoveNet data over Ethernet](deploy/qnx/rpi5/README.md#read-opensovd-from-the-host) on a trusted development link.
 
 ## What ran on the board
 

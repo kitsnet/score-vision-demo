@@ -4,6 +4,12 @@
 
 The Ubuntu 24.04 probes used genuine LoLa and Lifecycle 0.11.0. The dated tables retain the original Linux and QNX comparisons, including Lifecycle 0.10.1 and the retired file transport. For the current setup, use the [Linux quick start](../quickstart/linux.md).
 
+## Host OpenSOVD client on Linux
+
+On 30 December 2026 an unprivileged x86_64 run at `7e198f6` used the [loopback gateway](../quickstart/linux.md#watch-through-host-loopback), five standalone LoLa processes, synthetic frames and dummy inference. The Bazel-built host client reported live camera sequence 8 and pose source 6. After estimator SIGTERM it reported camera sequence 37 with no fresh pose. Relaunching the estimator restored both readings at camera sequence 42 and pose source 40. The JSON check confirmed the replacement estimator epoch. The camera epoch stayed fixed throughout.
+
+The separate Unix socket test passed all four standalone SIGKILL and relaunch cycles. The final portable suite passed 25 of 25 checks uncached, including the host client, Pi observer, launcher dependencies and formatting.
+
 ## Linux recovery on 24 December 2026
 
 With the application code at `96cf18c`, all 19 [portable checks](../testing.md#middleware-independent-unit-tests) passed with test caching disabled. The host applications and Logging client built with the locked dependencies.

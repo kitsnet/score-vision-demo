@@ -34,6 +34,8 @@ The IFS rules consume the same lifecycle packaging targets and generated manifes
 
 The optional `//deploy/qnx:sovd_image` adds two LoLa manifests, a [startup wrapper](../deploy/qnx/common/start-sovd), both diagnostic executables, the SDK curl client and a [dedicated policy variant](../deploy/qnx/security/README.md). The [managed KVM test](testing.md#sovd-build-verification) boots this image. After Launch Manager starts, `vision_diagnostics` publishes `Vision/PipelineStatus` on service ID **50007** independently of networking. Once `io-sock` creates `/dev/socket`, the guest starts `sovd_gateway`. Both processes write DIAG subscription records to the console.
 
+For the [host demo](quickstart/virtual-qnx.md#watch-vision-from-the-host), `//deploy/qnx:sovd_http_image` uses the same policy, roles and manifests. It starts the gateway on the guest IPv4 address after `vtnet0` is configured. The `--sovd PORT` launcher option enables a restricted user network and forwards the selected port from host loopback to guest port 8080. SSH forwarding remains a separate option.
+
 The [Pi 5 variant](../deploy/qnx/rpi5/README.md#local-opensovd-image) uses the same launcher and credentials. It leaves both processes off until the UART observer starts them.
 
 From the trusted guest shell, use the gateway identity to query the local endpoint.
@@ -68,7 +70,7 @@ waitfor /var/score-vision/launch_manager.exit 40
 cat launch_manager.exit
 ```
 
-Optional SSH and SFTP use the inherited development configuration, which includes a public fixture host key and passwordless root login. Keep this image off untrusted networks. The launcher defaults to no NIC. With `--ssh`, QEMU restricts guest network access and forwards only the selected host loopback port. ITF confines its forwarding to a loopback-only network namespace.
+Optional SSH and SFTP use the inherited development configuration, which includes a public fixture host key and passwordless root login. Keep this image off untrusted networks. The launcher defaults to no NIC. With `--ssh` or `--sovd`, QEMU restricts guest network access and forwards only the selected host loopback ports. ITF confines its forwarding to a loopback-only network namespace.
 
 ```sh
 ./deploy/qnx/run_qemu.sh bazel-bin/deploy/qnx/vision_deployment_x86_64.ifs --ssh 2222

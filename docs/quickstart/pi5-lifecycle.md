@@ -38,6 +38,16 @@ The [observer](../../tests/qnx/pi5_sovd.py) checks managed vision first. It then
 
 With permission to crash the estimator once, add `--kill-estimator`. The observer waits for the first successful read before sending SIGKILL. It checks automatic recovery, the same camera epoch, a fresh estimator epoch and unchanged diagnostics PIDs and subscriptions. No other fault or authorization scenario can be combined with `--sovd`. The image remains in the scratch slot after the [return to Pi OS](#read-the-result). [Recorded Pi 5 results](../verification/pi5-bring-up.md#local-opensovd-with-live-movenet)
 
+## Check direct HTTP from the host
+
+On a trusted, isolated development link, use `--sovd-http` in place of `--sovd`. This opens a plaintext listener on the Pi's Ethernet address for the duration of the checks. Any client with network access to that port can read the sample metadata. Leave off both flags to keep diagnostics disabled.
+
+```sh
+python3 -m tests.qnx.pi5 --card "$CARD" --port "$PORT" --distdir "$DISTDIR" --profile movenet-headless --sovd-http
+```
+
+The observer reads the single IPv4 address of `cgem0` over UART. It starts the gateway there on port 8080, queries it twice with the [host HTTP client](../../apps/sovd_client/http_client.py) and matches both readings against the Camera and Pose records on serial. It stops the gateway and publisher and checks that poses keep advancing before returning to Pi OS. The host needs a route to the Pi's QNX address. The transfer to Pi OS still uses SSH, and QNX diagnostics use direct HTTP. For an interactive session, follow the [manual Pi demo](../../deploy/qnx/rpi5/README.md#read-opensovd-from-the-host).
+
 ## Check effective authorization
 
 Use a scratch card and the synthetic profile. This opt-in test builds `//deploy/qnx/rpi5:authorization_image` with the usual immutable policy and an AArch64 [probe](../../tests/qnx/authorization_probe.cpp). The probe runs as the role under test. It attempts operations that should be denied, including requests to change the Run Target. A faulty permission could disrupt the workload. No extra network service is needed.

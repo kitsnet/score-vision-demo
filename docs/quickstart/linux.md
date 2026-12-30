@@ -57,6 +57,21 @@ Before the providers start, both `data.camera` and `data.pose` are null. Start t
 
 Stop the diagnostics publisher to see both readings expire within about a second while video continues. Restart it with the same manifest. The gateway keeps its subscription and resumes reporting fresh data. Ctrl-C in the gateway terminal removes its socket directory. If a crash leaves the directory behind, supply a new directory name on the next launch. [Data semantics](../architecture.md#local-vision-diagnostics) · [Automated recovery test](../testing.md#sovd-build-verification)
 
+### Watch through host loopback
+
+To run the [host client](virtual-qnx.md#watch-vision-from-the-host) alongside the Linux demo, stop the Unix socket gateway first. Keep the same publisher, providers and manifests. Launch the gateway in TCP mode and run the client in another terminal.
+
+```sh
+MW_LOG_CONFIG_FILE=bazel-bin/deploy/lifecycle/standalone_logging/sovd_gateway.json \
+  bazel-bin/apps/sovd_gateway/sovd_gateway build/observed/sovd_gateway.json --http 127.0.0.1:8080
+```
+
+```sh
+python3 -m apps.sovd_client.main --watch
+```
+
+For the Bazel entry point, use `bazel run --config=host //apps/sovd_client -- --watch`. The Linux gateway accepts only loopback addresses. This mode allows other local users to read the metadata. Use the private socket for per-user access.
+
 ## Check crash recovery
 
 After the standalone Linux build, run the following in a shell that permits local IPC and shared memory. This test relaunches each role after SIGKILL and verifies LoLa reconnection. The [separate lifecycle test](../testing.md#lifecycle-and-lola) exercises automatic recovery managed by Launch Manager.

@@ -211,7 +211,10 @@ pkg_filegroup(
         target_compatible_with = _QNX_X86_64,
         visibility = ["//tests/qnx:__pkg__"],
     )
-    for prefix in ["sovd_", "sovd_http_"]
+    for prefix in [
+        "sovd_",
+        "sovd_http_",
+    ]
 ]
 
 pkg_filegroup(

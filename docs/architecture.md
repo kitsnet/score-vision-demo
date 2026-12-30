@@ -37,12 +37,15 @@ flowchart LR
     C[camera_provider] -->|Vision/Camera| D[vision_diagnostics]
     E[pose_estimator] -->|Vision/Pose| D
     D -->|Vision/PipelineStatus| G[sovd_gateway]
-    Client[Local HTTP client] <-->|Unix domain socket| G
+    Client[Local HTTP client] <-->|Private Unix socket| G
+    Host[Host client] <-->|Optional HTTP over TCP| G
 ```
 
 The [diagnostics publisher](../apps/vision_diagnostics/main.cpp) polls Camera and Pose every 20 ms. After releasing both services' samples, it publishes one [PipelineSnapshot](../interfaces/types.h) with source epochs, sequences, monotonic capture timestamps and inference duration. No pixels or keypoints enter this event. `Vision/PipelineStatus` is separate from the State Manager's `Vision/Status` recovery HUD event.
 
-The gateway's [only LoLa subscription](../apps/sovd_gateway/subscriber.cpp) is PipelineStatus. Every 20 ms it copies the latest metadata and recalculates both ages from the original capture times, even when no new event arrives. The [OpenSOVD server](../apps/sovd_gateway/main.rs) reads the result through an in-process C ABI and serves `pipeline.status` over a private Unix socket. HTTP clients cannot hold middleware samples or request inference. The gateway embeds the server pinned by S-CORE Diagnostics 0.6.1. The [upstream example gateway](testing.md#sovd-build-verification) remains a separate build.
+The gateway's [only LoLa subscription](../apps/sovd_gateway/subscriber.cpp) is PipelineStatus. Every 20 ms it copies the latest metadata and recalculates both ages from the original capture times, even when no new event arrives. The [OpenSOVD server](../apps/sovd_gateway/main.rs) reads the result through an in-process C ABI and serves `pipeline.status` over one listener per gateway process. HTTP clients cannot hold middleware samples or request inference. The gateway embeds the server pinned by S-CORE Diagnostics 0.6.1. The [upstream example gateway](testing.md#sovd-build-verification) remains a separate build.
+
+The private Unix socket uses directory permissions to limit local access. The [host client](../apps/sovd_client/main.py) can also read the same resource directly over TCP. The [QEMU HTTP image](quickstart/virtual-qnx.md#watch-vision-from-the-host) starts the gateway after the guest configures its IPv4 address. The launcher forwards only a host loopback port. On [Pi 5](../deploy/qnx/rpi5/README.md#read-opensovd-from-the-host) a serial operator explicitly selects the board address. The client makes outbound GET requests and keeps only the last seen epochs between readings. [HTTP trust boundary](security.md#direct-http-for-development)
 
 Both manifest generators accept `--diagnostics` to reserve one extra four-sample subscription on Camera and Pose, plus one four-sample subscription on PipelineStatus. Standalone runs share the invoking UID. The [autonomous SOVD image](deployment.md#local-opensovd-on-qnx-x86_64) builds all eight manifests together and gives the two optional processes [distinct credentials and policy types](security.md#identities-and-service-access). Both run independently of Run Targets, Alive Supervision and the State Manager's recovery budget. The [Pi 5 SOVD image](../deploy/qnx/rpi5/README.md#local-opensovd-image) packages the same diagnostics components alongside the multimedia stack. The workstation starts them over UART after verifying the IMX708 and MoveNet baseline. Standard images omit both processes.
 

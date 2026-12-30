@@ -1,0 +1,28 @@
+# Copyright 2026 Nikita Belenkiy and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+
+py_library(
+    name = "http_client",
+    srcs = ["http_client.py"],
+    visibility = ["//tests/qnx:__pkg__"],
+)
+
+py_binary(
+    name = "sovd_client",
+    srcs = ["main.py"],
+    main = "main.py",
+    deps = [":http_client"],
+)
+
+py_test(
+    name = "client_test",
+    size = "small",
+    srcs = [
+        "client_test.py",
+        "main.py",
+    ],
+    visibility = ["//:__pkg__"],
+    deps = [":http_client"],
+)

@@ -84,7 +84,7 @@
       "sources": "/opt/score-vision/lifecycle/etc/identities.sh"
     },
     "/opt/score-vision/lifecycle/bin/start-sovd": {
-      "sha256": "23d8ff137395ea74b2572d6ff420af7aecaa850190bbe88a2db69e0b7a981654",
+      "sha256": "8269175466b0422f7cb19bf73408860bcbeba919bd030a055f352f31213fa829",
       "optional": true,
       "commands": "on mkdir chown /opt/score-vision/lifecycle/bin/vision_diagnostics /opt/score-vision/lifecycle/bin/sovd_gateway",
       "builtins": ". [ cd exec exit export set test umask",

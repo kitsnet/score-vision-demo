@@ -158,6 +158,8 @@ The QNX standalone test starts individual processes in the upstream-based image.
 
 ## SOVD build verification
 
+The portable suite includes `//apps/sovd_client:client_test` for the [host client](../apps/sovd_client/main.py). To check the HTTP path end to end, [boot the HTTP image](quickstart/virtual-qnx.md#watch-vision-from-the-host) and watch a FullVision → RawVision → FullVision transition from the host. Check that the camera stream continues, the pose expires and a replacement estimator reports fresh samples. The following automated scenarios exercise the private socket path separately.
+
 The [shared standalone test](../tests/sovd.py) starts the gateway first, discovers the app over a private Unix socket, reads its schema and checks that PUT returns 405. After the diagnostics publisher and three vision processes start, it compares identifiers with genuine LoLa publisher records. It kills and relaunches the estimator, camera, diagnostics publisher and gateway separately. The gateway must expire cached samples during publisher loss and retain its PipelineStatus subscription through recovery. The replacement gateway uses a fresh socket directory. The viewer must continue after both diagnostic processes exit. Both platforms use synthetic frames and dummy inference.
 
 Run the [Linux test](../tests/sovd_test.py) as an unprivileged user on x86_64 with local IPC and shared memory available. [Manual walkthrough](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket)
@@ -180,7 +182,7 @@ bazel test --lockfile_mode=error --distdir=/path/to/qnx-distdir --config=sovd-qn
   --nocache_test_results --test_output=errors //tests/qnx:managed_sovd
 ```
 
-For AArch64, build the [Pi 5 SOVD image](../deploy/qnx/rpi5/README.md#local-opensovd-image) on demand with `--config=sovd-qnx-aarch64`. The [attended board trial](quickstart/pi5-lifecycle.md#check-local-opensovd) checks live IMX708 and MoveNet samples over UART.
+For AArch64, build the [Pi 5 SOVD image](../deploy/qnx/rpi5/README.md#local-opensovd-image) on demand with `--config=sovd-qnx-aarch64`. The attended board trial checks live IMX708 and MoveNet samples through the [local socket](quickstart/pi5-lifecycle.md#check-local-opensovd) or [direct HTTP](quickstart/pi5-lifecycle.md#check-direct-http-from-the-host). Both modes use UART for independent verification.
 
 Both QNX SOVD configurations select Ferrocene for the target and Linux build tools. Tests enable diagnostic console logging for per-frame comparisons. Cargo build scripts run in their crate directories. The `experimental_symlink_execroot` setting makes the SDK available there at the working-directory-relative path that the QNX compiler expects. The five required QNX checks keep their existing images and toolchains.
 

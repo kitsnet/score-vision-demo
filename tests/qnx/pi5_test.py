@@ -164,6 +164,29 @@ class ObserverTest(unittest.TestCase):
                 main()
         cli.assert_not_called()
 
+    @patch("tests.qnx.pi5.run.cli")
+    def test_sovd_http_selects_host_reads(self, cli):
+        base = ["pi5", "--card", "aabbccdd", "--port", "COM5", "--profile", "movenet-headless", "--sovd-http"]
+        with patch("sys.argv", base):
+            main()
+        self.assertEqual(cli.call_args.kwargs["observer"].keywords["sovd"], "http")
+        self.assertIsNone(cli.call_args.kwargs["args"].fault)
+        for option in ("--sovd", "--authorization", "--check", "--kill-camera"):
+            with patch("sys.argv", base + [option]), patch("sys.stderr"), self.assertRaises(SystemExit):
+                main()
+        cli.assert_called_once()
+
+    def test_sovd_http_uses_one_board_address(self):
+        self.uart.shell.side_effect = None
+        row = "    inet 192.0.2.2 netmask 0xffffff00 broadcast 192.0.2.255\n"
+        self.uart.shell.return_value = "cgem0: flags=8843\n" + row
+        self.assertEqual(pi5_sovd.ethernet_address(self.uart), "192.0.2.2")
+        self.uart.shell.assert_called_once_with("ifconfig cgem0")
+        for value in ("", row * 2, row.replace("192.0.2.2 ", "127.0.0.1 ")):
+            self.uart.shell.return_value = value
+            with self.assertRaises(ValueError):
+                pi5_sovd.ethernet_address(self.uart)
+
     def test_sovd_requires_both_publisher_records(self):
         scenario = Mock(log="/var/score-vision/lifecycle.log")
         scenario.identities = json.loads(Path("deploy/lifecycle/identities.json").read_text())
@@ -182,6 +205,10 @@ class ObserverTest(unittest.TestCase):
         request = self.uart.shell.call_args_list[0].args[0]
         self.assertIn("--unix-socket " + str(pi5_sovd.SOCKET), request)
         self.assertIn("on -T sovd_gateway_t -u 21008:21008", request)
+        with patch.object(pi5_sovd, "read_status", return_value=response) as get:
+            self.uart.shell.side_effect = [pose + frame]
+            self.assertEqual(pi5_sovd.reading(self.uart, scenario, "192.0.2.2"), (10, 120, 20, 117))
+            get.assert_called_once_with("192.0.2.2", 8080)
         for records in (frame, pose, pose + frame + frame, pose.replace("117", "116") + frame):
             self.uart.shell.side_effect = [body, records]
             with self.assertRaises(AssertionError):

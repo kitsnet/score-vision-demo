@@ -68,7 +68,7 @@ def observe(console, boot, manager, *, fault=None, profile=None, authorization=F
     if sovd:
         if authorization or profile != "movenet-headless" or fault not in (None, (ESTIMATOR, "SIGKILL")):
             raise ValueError("invalid SOVD trial")
-        return result + "\n" + verify_sovd(console, manager, initial, inspect, fault)
+        return result + "\n" + verify_sovd(console, manager, initial, inspect, fault, http=sovd == "http")
     if authorization:
         if profile != "synthetic" or fault not in (None, (ESTIMATOR, "SIGKILL")):
             raise ValueError("invalid authorization trial")
@@ -188,10 +188,19 @@ def main():
         action="store_true",
         help="run test-only authorization probes on synthetic QNX, optionally around --kill-estimator",
     )
-    parser.add_argument(
+    diagnostics = parser.add_mutually_exclusive_group()
+    diagnostics.add_argument(
         "--sovd",
-        action="store_true",
+        action="store_const",
+        const="unix",
         help="start local diagnostics after the headless MoveNet baseline, optionally around --kill-estimator",
+    )
+    diagnostics.add_argument(
+        "--sovd-http",
+        dest="sovd",
+        action="store_const",
+        const="http",
+        help="allow plaintext HTTP on the Pi Ethernet address and read MoveNet status from this host",
     )
     faults = parser.add_mutually_exclusive_group()
     faults.add_argument(
@@ -266,8 +275,8 @@ def main():
             or args.profile != "movenet-headless"
             or args.fault not in (None, (ESTIMATOR, "SIGKILL"))
         ):
-            parser.error("--sovd requires a movenet-headless trial and allows only --kill-estimator")
-        observer = partial(observe, fault=args.fault, profile=args.profile, sovd=True)
+            parser.error("SOVD requires a movenet-headless trial and allows only --kill-estimator")
+        observer = partial(observe, fault=args.fault, profile=args.profile, sovd=args.sovd)
     elif args.authorization:
         if args.check or args.profile != "synthetic" or args.fault not in (None, (ESTIMATOR, "SIGKILL")):
             parser.error("--authorization requires a synthetic trial without --check and allows only --kill-estimator")

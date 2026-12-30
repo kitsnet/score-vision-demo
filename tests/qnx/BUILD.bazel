@@ -303,6 +303,7 @@ py_test(
     ],
     deps = [
         ":guest_target",
+        "//apps/sovd_client:http_client",
         "//deploy/qnx/rpi5:tryboot",
         "//tests:diagnostics",
         "//tests:frames",

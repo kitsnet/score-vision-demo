@@ -33,12 +33,13 @@ _QNX_X86_64 = [
         name = prefix + "platform_init",
         srcs = [_COMMUNICATION_QEMU + ":init_build"],
         outs = [prefix + "init.build"],
-        cmd = "$(execpath :adapt_init) $< $@" + (" --diagnostics" if prefix else ""),
+        cmd = "$(execpath :adapt_init) $< $@" + flags,
         tools = [":adapt_init"],
     )
-    for prefix in [
-        "",
-        "sovd_",
+    for prefix, flags in [
+        ("", ""),
+        ("sovd_", " --diagnostics unix"),
+        ("sovd_http_", " --diagnostics http"),
     ]
 ]
 
@@ -192,23 +193,29 @@ pkg_filegroup(
     tags = ["manual"],
 )
 
-qnx_ifs(
-    name = "sovd_image",
-    srcs = _SYNTHETIC_LIFECYCLE + [
-        ":runtime_config",
-        ":sovd_runtime",
-        _COMMUNICATION_QEMU + ":qnx_config",
-    ],
-    out = "vision_sovd_deployment_x86_64.ifs",
-    build_file = ":sovd_platform_init",
-    extra_build_files = [
-        "x86_64/deployment.build",
-        "x86_64/sovd.build",
-    ],
-    tags = ["manual"],
-    target_compatible_with = _QNX_X86_64,
-    visibility = ["//tests/qnx:__pkg__"],
-)
+[
+    qnx_ifs(
+        name = prefix + "image",
+        srcs = _SYNTHETIC_LIFECYCLE + [
+            ":runtime_config",
+            ":sovd_runtime",
+            _COMMUNICATION_QEMU + ":qnx_config",
+        ],
+        out = "vision_" + prefix + "deployment_x86_64.ifs",
+        build_file = ":" + prefix + "platform_init",
+        extra_build_files = [
+            "x86_64/deployment.build",
+            "x86_64/sovd.build",
+        ],
+        tags = ["manual"],
+        target_compatible_with = _QNX_X86_64,
+        visibility = ["//tests/qnx:__pkg__"],
+    )
+    for prefix in [
+        "sovd_",
+        "sovd_http_",
+    ]
+]
 
 pkg_filegroup(
     name = "common_runtime",

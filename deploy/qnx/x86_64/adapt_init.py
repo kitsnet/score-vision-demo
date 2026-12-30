@@ -17,7 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--diagnostics", action="store_true")
+    parser.add_argument("--diagnostics", choices=("unix", "http"))
     args = parser.parse_args()
     build = args.upstream.read_text()
     build = replace_once(build, "startup.sh = {\n", "startup.sh = {\n    set -e\n")
@@ -83,12 +83,14 @@ def main():
     /opt/score-vision/lifecycle/bin/start-sovd diagnostics </dev/null &
 """,
         )
+        if args.diagnostics == "http":
+            ready = "    ifconfig vtnet0 10.0.2.15 netmask 255.255.255.0\n"
+            endpoint = "http 10.0.2.15"
+        else:
+            ready = "    waitfor /dev/socket\n"
+            endpoint = "gateway"
         build = replace_once(
-            build,
-            "    waitfor /dev/socket\n",
-            """    waitfor /dev/socket
-    /opt/score-vision/lifecycle/bin/start-sovd gateway </dev/null &
-""",
+            build, ready, ready + f"    /opt/score-vision/lifecycle/bin/start-sovd {endpoint} </dev/null &\n"
         )
     # io-sock's credential-only privilege drop is for systems without secpol.
     build = replace_once(build, "    sysctl -w qnx.sec.droproot=33:33\n", "")

@@ -354,6 +354,21 @@ At 22:46:44 UTC a second trial restored the [ordinary synthetic image](#physical
 
 The authorization result covers the synthetic test image. QNX SSH, multimedia-specific permissions, successful operator-initiated transitions and remote diagnostics remain outside the measured scope.
 
+### Direct OpenSOVD from the host
+
+On 30 December 2026 at 00:20:19 UTC the [attended HTTP trial](../quickstart/pi5-lifecycle.md#check-direct-http-from-the-host) ran on a physical Pi 5 with source `7e198f6`. Both standard and SOVD AArch64 multimedia images passed the packed-image audit. The board booted the SOVD firmware image from partition 3, 95,376,756 bytes, SHA-256 `a3324fcc7535e2006d635f310ba0f9953e587fe8c63ac01e02113b7536583fdb`. QNX SDP 8.0.5 enforced immutable policy `3632558180`. The test used `--profile movenet-headless --sovd-http` with local diagnostic logging and no fault injection.
+
+All four managed roles reached Alive OK in FullVision before diagnostics started. IMX708 frame sequences advanced from 126 to 582, MoveNet source sequences from 123 to 580 and Screen posts from 127 to 584. Both baseline samples contained zero people. Visible tracking and HDMI output were outside this headless trial.
+
+The workstation obtained the board's `cgem0` address from UART. The [host client](../../apps/sovd_client/http_client.py) made two direct HTTP requests to port 8080. Both returned HTTP 200. Each camera and pose identifier matched the corresponding LoLa publication record on serial. Camera epoch `1939243723341931657` and estimator epoch `14829852384975116651` stayed constant.
+
+| Host read | Camera sequence | Camera age | Pose source sequence | Pose age | Inference time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First | 756 | 56 ms | 752 | 190 ms | 66,351 µs |
+| Second | 829 | 45 ms | 825 | 179 ms | 66,499 µs |
+
+The diagnostics publisher and gateway retained their identities and one subscription per service. Both exited on SIGTERM. Poses advanced to 920 after shutdown of diagnostics. Launch Manager exited with status zero and Sensor, I²C4, I²C6, Screen and DRM stopped in order. The host confirmed a fresh Pi OS boot on partition 1 with `tryboot=0`, unchanged selector and a clean UART close. The scratch slot retains the image. Its gateway requires an explicit start on each boot.
+
 ### Local OpenSOVD with live MoveNet
 
 On 29 December 2026 at 14:55:24 UTC the physical Pi 5 ran the [attended trial](../quickstart/pi5-lifecycle.md#check-local-opensovd) with `--profile movenet-headless --sovd --kill-estimator`. The tested source is recorded in `cb622e1`. The firmware image used QNX SDP 8.0.5, BSP 0.3.0 at `573dda1`, local diagnostic logging and immutable policy `3632558180`. The installer verified SHA-256 `70f6f4b229458c9672d494d16eb806577efb5fc34a36966b5f106af3de84af9e` on partition 3 and firmware loaded 95,405,280 bytes. Both the standard MoveNet and SOVD images passed the packed-image audit. Only the SOVD image booted in this trial.

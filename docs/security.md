@@ -28,7 +28,15 @@ The autonomous QNX image uses security policy to limit interference from acciden
 
 Autonomous QNX, standalone QNX tests and isolated Linux Docker tests use fixed service IDs. Native Linux runs and manually staged QNX Lifecycle tests use randomized IDs. Direct Linux development uses the shell user’s UID. The standalone Docker test uses UID 22000. LoLa application IDs remain stable across both modes and independent of Unix credentials. Role manifests include only the instances each role needs. A process can supply its own manifest, so service authorization depends on the IPC objects and provider identity checks.
 
-The [standalone diagnostics processes](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) share the same UID as the three vision applications. Their manifests select different services, but that shared UID does not isolate the gateway from raw data. The gateway binds a Unix socket in a new mode-0700 directory under a trusted parent. Any process running as that user can query it. There is no token check or TCP listener. The unprivileged Linux and [standalone QNX tests](testing.md#sovd-build-verification) check the directory mode and rejection of PUT. In the standalone QNX guest, ITF starts all five processes and curl under the guest’s root SSH account.
+The [standalone diagnostics processes](quickstart/linux.md#read-vision-diagnostics-over-a-local-socket) share the same UID as the three vision applications. Their manifests select different services, but that shared UID does not isolate the gateway from raw data. In private mode the gateway binds a Unix socket in a new mode-0700 directory under a trusted parent. Any process running as that user can query it. This mode uses no tokens and opens no TCP port. The unprivileged Linux and [standalone QNX tests](testing.md#sovd-build-verification) check the directory mode and rejection of PUT. In the standalone QNX guest, ITF starts all five processes and curl under the guest’s root SSH account.
+
+### Direct HTTP for development
+
+The [vision gateway](../apps/sovd_gateway/main.rs) configures neither TLS nor client authentication. The optional TCP listener exposes OpenSOVD discovery and read-only pipeline metadata to anyone who can reach it. It has no provider for images, keypoints or lifecycle commands. LoLa authorization still controls which events the gateway can subscribe to. It does not authenticate HTTP clients.
+
+- The Linux gateway accepts loopback addresses only. The [QEMU launcher](../deploy/qnx/run_qemu.sh) forwards a selected host loopback port to the HTTP guest at `10.0.2.15:8080`. Other local users can connect.
+- The [Pi operator](../deploy/qnx/rpi5/README.md#read-opensovd-from-the-host) starts the gateway on a specific board IPv4 address. Use a dedicated cable or isolated test network. Every machine with a route to that port can read the data.
+- The [host client](../apps/sovd_client/main.py) opens outbound connections directly, with no proxy or SSH dependency. It trusts the endpoint. Protect both peer identity and transport before using this outside a trusted development setup.
 
 ### Linux check with separate identities
 
@@ -36,7 +44,7 @@ On 29 December 2026 a manual check in an offline Docker container ran Camera, Po
 
 ### Configured access in the autonomous SOVD image
 
-The optional [QEMU](deployment.md#local-opensovd-on-qnx-x86_64) and [Pi 5](../deploy/qnx/rpi5/README.md#local-opensovd-image) images grant UID 21007 access to complete Camera and Pose events. Its only output event contains identifiers and timing. UID 21008 receives that event through a separate LoLa subscription. Both roles have the shared LoLa rules. The [gateway policy](../deploy/qnx/security/processes/sovd_gateway.txt) grants access to `vision_development_t`. The publisher lacks that grant. The grant reaches all channels of the development type, including `io-sock` on both platforms and PCI and SSH in QEMU. The Pi uses a separate PCI type. Tokio's local socket pair also requires `network/jailroot` for the guest's root network stack. These grants do not enforce a Unix-only protocol restriction. The gateway owns the runtime parent and socket directory, both mode 0700. Trusted guest root can still access them.
+The optional [QEMU](deployment.md#local-opensovd-on-qnx-x86_64) and [Pi 5](../deploy/qnx/rpi5/README.md#local-opensovd-image) images grant UID 21007 access to complete Camera and Pose events. Its only output event contains identifiers and timing. UID 21008 receives that event through a separate LoLa subscription. Both roles have the shared LoLa rules. The [gateway policy](../deploy/qnx/security/processes/sovd_gateway.txt) grants access to `vision_development_t`. The publisher lacks that grant. The grant reaches all channels of the development type, including `io-sock` on both platforms and PCI and SSH in QEMU. The Pi uses a separate PCI type. Tokio's local socket pair also requires `network/jailroot` for the guest's root network stack. These grants do not enforce a Unix-only protocol restriction. In Unix socket mode the gateway owns the runtime parent and socket directory, both mode 0700. Trusted guest root can still access them.
 
 ### Tested access under immutable QNX policy
 
@@ -44,7 +52,7 @@ On 29 December 2026 the [autonomous KVM test](testing.md#sovd-build-verification
 
 Probes with other clients' manifests reached discovery but failed to open shared memory for Camera and Pose as the gateway, and for PipelineStatus as the viewer. Neither diagnostic identity could read managed Status or Lifecycle Control, signal Launch Manager or transition to `vision_development_t`. The diagnostics publisher's type also denied connection to a live development channel. A control probe with the same UID and the development type connected successfully.
 
-The [Pi 5 MoveNet trial](verification/pi5-bring-up.md#local-opensovd-with-live-movenet) on 29 December 2026 verified the real, effective and saved UID/GID pairs and security types of both diagnostics processes before and after estimator recovery. Curl under the gateway identity read the local socket in both phases. The denial probes above ran in KVM only.
+The [Pi 5 MoveNet trial](verification/pi5-bring-up.md#local-opensovd-with-live-movenet) on 29 December 2026 verified the real, effective and saved UID/GID pairs and security types of both diagnostics processes before and after estimator recovery. Curl under the gateway identity read the local socket in both phases. The denial probes above ran in KVM only. On 30 December the [host HTTP trial](verification/pi5-bring-up.md#direct-opensovd-from-the-host) verified the same process credentials and types with a gateway listening on the Pi Ethernet address. This trial established reachability without client authentication on the development link.
 
 ## Implementation in the pinned releases
 

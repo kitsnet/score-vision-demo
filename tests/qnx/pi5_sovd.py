@@ -1,9 +1,10 @@
 # Copyright 2026 Nikita Belenkiy and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Check local OpenSOVD against the live MoveNet pipeline over the Pi UART."""
+"""Compare local or host OpenSOVD reads with the Pi's MoveNet records over UART."""
 
 from contextlib import contextmanager
+from ipaddress import IPv4Address
 import json
 from pathlib import Path
 import re
@@ -11,6 +12,7 @@ import shlex
 import time
 from typing import NamedTuple
 
+from apps.sovd_client.http_client import read_status
 from tests.lifecycle import ESTIMATOR
 from tests.qnx.guest_target import check_users
 from tests.qnx.pi5_recovery import frames, pose_baseline, verify_recovery
@@ -40,9 +42,22 @@ def process(console, role, identity):
     return pid
 
 
+def ethernet_address(console):
+    output = console.shell("ifconfig cgem0")
+    addresses = re.findall(r"^\s*inet +([0-9.]+) +netmask ", output, re.M)
+    if len(addresses) != 1:
+        raise ValueError("expected one cgem0 IPv4 address")
+    address = IPv4Address(addresses[0])
+    if address.is_loopback or address.is_unspecified or address.is_multicast:
+        raise ValueError("expected a unicast Ethernet address")
+    return str(address)
+
+
 @contextmanager
-def running(console, role, identity):
+def running(console, role, identity, host=None):
     mode = "gateway" if role == GATEWAY else "diagnostics"
+    if host:
+        mode = f"http {host}"
     log = f"/var/score-vision/{role}.log"
     console.shell(f"{BIN}/start-sovd {mode} </dev/null >{log} 2>&1 & {role}_job=$!")
     console.shell(f"waitfor {log} 3 && sleep 1")
@@ -67,7 +82,7 @@ def running(console, role, identity):
         )
 
 
-def reading(console, scenario):
+def local_status(console, scenario):
     identity = scenario.identities[GATEWAY]
     credentials = f"{identity['uid']}:{identity['gid']}"
     command = shlex.join(["on", "-T", identity["security_type"], "-u", credentials, *curl_command(SOCKET, RESOURCE)])
@@ -75,8 +90,15 @@ def reading(console, scenario):
     output = console.shell(r"printf '\nSOVD_%s\n' BEGIN && " + command + " && echo")
     match = re.search(r"^SOVD_BEGIN\n(.*?)\n200\n", output, re.M | re.S)
     assert match, output
-    camera, pose = pipeline_status(json.loads(match[1]))
+    return json.loads(match[1])
+
+
+def reading(console, scenario, host=None):
+    status = read_status(host, 8080) if host else local_status(console, scenario)
+    camera, pose = pipeline_status(status)
     assert camera and pose, (camera, pose)
+    if host:
+        print("Host HTTP 200", json.dumps(status["data"]), flush=True)
     epoch, sequence = int(camera["epoch"]), int(camera["sequence"])
     estimator, source = int(pose["estimator_epoch"]), int(pose["sequence"])
     assert min(epoch, sequence, estimator, source) > 0
@@ -92,27 +114,30 @@ def reading(console, scenario):
     return Reading(epoch, sequence, estimator, source)
 
 
-def verify_sovd(console, manager, initial, inspect, fault):
+def verify_sovd(console, manager, initial, inspect, fault, *, http=False):
     baseline = pose_baseline(console, initial.log)[2]
     console.shell("test ! -e /var/score-vision/diagnostics && waitfor /dev/socket 5")
+    host = ethernet_address(console) if http else None
     identities = initial.identities
     with (
         running(console, PUBLISHER, identities[PUBLISHER]) as publisher,
-        running(console, GATEWAY, identities[GATEWAY]) as gateway,
+        running(console, GATEWAY, identities[GATEWAY], host) as gateway,
     ):
-        console.shell(f"waitfor {SOCKET} 5")
-        first = reading(console, initial)
+        if not host:
+            console.shell(f"waitfor {SOCKET} 5")
+        first = reading(console, initial, host)
         assert first.camera == baseline.camera_epoch and first.estimator == baseline.estimator_epoch
         assert first.pose > baseline.sequence
         current = inspect(previous=initial)
-        result = f"Local SOVD, publisher {publisher}, gateway {gateway}"
+        transport = "Host HTTP over cgem0" if host else "Local SOVD"
+        result = f"{transport}, publisher {publisher}, gateway {gateway}"
         if fault:
             evidence = verify_recovery(console, manager, current, "movenet-headless", *fault)
             current = inspect(previous=current, replaced=(ESTIMATOR,))
             result += f"\nEstimator SIGKILL, {evidence}"
         else:
             time.sleep(1)
-        second = reading(console, current)
+        second = reading(console, current, host)
         assert second.camera == first.camera and (second.estimator != first.estimator) == bool(fault), (first, second)
         assert second.frame > first.frame and second.pose > first.pose, (first, second)
         for role, pid, services in ((PUBLISHER, publisher, ["Camera", "Pose"]), (GATEWAY, gateway, ["PipelineStatus"])):

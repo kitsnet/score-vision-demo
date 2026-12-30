@@ -8,21 +8,26 @@ deployment=/opt/score-vision/lifecycle
 . "$deployment/etc/identities.sh"
 cd /var/score-vision
 umask 077
-case "$1" in
-    diagnostics)
+case "$#:${1:-}" in
+    1:diagnostics)
         export MW_LOG_CONFIG_FILE="$deployment/etc/logging/vision_diagnostics.json"
         exec on -T "$vision_diagnostics_type" -u "$vision_diagnostics_credentials" \
             "$deployment/bin/vision_diagnostics" etc/vision_diagnostics.json
         ;;
-    gateway)
+    1:gateway|2:http)
         export MW_LOG_CONFIG_FILE="$deployment/etc/logging/sovd_gateway.json"
         test -r "$MW_LOG_CONFIG_FILE"
-        if [ ! -d diagnostics ]; then
-            mkdir diagnostics
-            chown "$sovd_gateway_credentials" diagnostics
+        if [ "$1" = http ]; then
+            set -- --http "$2:8080"
+        else
+            if [ ! -d diagnostics ]; then
+                mkdir diagnostics
+                chown "$sovd_gateway_credentials" diagnostics
+            fi
+            set -- /var/score-vision/diagnostics/private
         fi
         exec on -T "$sovd_gateway_type" -u "$sovd_gateway_credentials" \
-            "$deployment/bin/sovd_gateway" etc/sovd_gateway.json /var/score-vision/diagnostics/private
+            "$deployment/bin/sovd_gateway" etc/sovd_gateway.json "$@"
         ;;
     *) exit 2 ;;
 esac
